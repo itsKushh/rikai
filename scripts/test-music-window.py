@@ -141,6 +141,7 @@ def run(exe, out):
                 expect(page.locator("h1")).to_have_text("Musique en direct")
                 expect(page.locator(".mw-copy strong")).to_have_text("Lisière")
                 page.evaluate("document.fonts.ready")
+                preview_x = page.locator(".music-preview").bounding_box()["x"]
                 page.screenshot(path=out / "appearance.png")
                 page.locator('[data-act="fonts"]').click()
                 expect(page.locator("#notice")).to_contain_text("Familles disponibles")
@@ -152,6 +153,10 @@ def run(exe, out):
                 page.locator('[data-act="test-exit"]').click()
                 expect(page.locator(".music-stage-note")).to_have_text("Sortie")
                 page.wait_for_timeout(950)
+                assert (
+                    abs(page.locator(".music-preview").bounding_box()["x"] - preview_x)
+                    < 1
+                ), "The preview shifted between settings tabs"
                 page.screenshot(path=out / "animations.png")
                 handle = window_for(proc.pid)
                 assert handle, "Native Rikai window missing"

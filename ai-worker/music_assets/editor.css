@@ -956,8 +956,12 @@ textarea::placeholder {
   }
 }
 
+html {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
 body {
-  overflow: auto;
+  overflow: visible;
 }
 main {
   overflow: visible;
