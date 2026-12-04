@@ -66,6 +66,12 @@ impl Desk {
                 TRANSLATE,
             ),
             (
+                Page::Music,
+                "Musique en direct",
+                "Afficher le morceau Spotify en cours dans une scène OBS.",
+                AUDIO,
+            ),
+            (
                 Page::Follow,
                 "Suivi entre échanges",
                 "Comparer les passages de deux enregistrements.",
@@ -105,6 +111,45 @@ impl Desk {
                                             .items_center()
                                             .child(glyph(SESSION, 20., p.text))
                                             .child("TXT"),
+                                    )
+                            } else if page == Page::Music {
+                                row()
+                                    .gap_1()
+                                    .items_center()
+                                    .child({
+                                        static ART: std::sync::OnceLock<Arc<Image>> =
+                                            std::sync::OnceLock::new();
+                                        img(ART
+                                            .get_or_init(|| {
+                                                Arc::new(Image::from_bytes(
+                                                    ImageFormat::Jpeg,
+                                                    include_bytes!(
+                                                        "../../../ai-worker/music_assets/cover1.jpg"
+                                                    )
+                                                    .to_vec(),
+                                                ))
+                                            })
+                                            .clone())
+                                        .size(px(37.))
+                                        .rounded(px(5.))
+                                    })
+                                    .child(
+                                        col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .w(px(42.))
+                                                    .h(px(3.))
+                                                    .rounded_full()
+                                                    .bg(rgb(p.text)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(26.))
+                                                    .h(px(3.))
+                                                    .rounded_full()
+                                                    .bg(rgb(p.muted)),
+                                            ),
                                     )
                             } else if page == Page::Live {
                                 col()

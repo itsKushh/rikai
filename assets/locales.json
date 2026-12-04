@@ -4233,5 +4233,47 @@
   "Прослушать фрагмент",
   "クリップを再生",
   "播放片段"
+ ],
+ "Musique en direct": [
+  "Live music",
+  "Música en directo",
+  "Музыка в эфире",
+  "配信用音楽",
+  "直播音乐"
+ ],
+ "Afficher le morceau Spotify en cours dans une scène OBS.": [
+  "Show the current Spotify track in an OBS scene.",
+  "Muestra la canción de Spotify en una escena de OBS.",
+  "Показывать текущий трек Spotify в сцене OBS.",
+  "OBS のシーンに Spotify で再生中の曲を表示します。",
+  "在 OBS 场景中显示 Spotify 正在播放的曲目。"
+ ],
+ "Personnalisez le widget musical de votre scène OBS.": [
+  "Customize the music widget for your OBS scene.",
+  "Personaliza el widget de música de tu escena de OBS.",
+  "Настройте музыкальный виджет для сцены OBS.",
+  "OBS シーンの音楽ウィジェットを設定します。",
+  "自定义 OBS 场景中的音乐组件。"
+ ],
+ "Ouverture du module…": [
+  "Opening module…",
+  "Abriendo el módulo…",
+  "Открываем модуль…",
+  "モジュールを開いています…",
+  "正在打开模块…"
+ ],
+ "Installer WebView2": [
+  "Install WebView2",
+  "Instalar WebView2",
+  "Установить WebView2",
+  "WebView2 をインストール",
+  "安装 WebView2"
+ ],
+ "Réessayer": [
+  "Retry",
+  "Reintentar",
+  "Повторить",
+  "再試行",
+  "重试"
  ]
 }

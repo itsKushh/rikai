@@ -179,7 +179,7 @@ impl Desk {
             p,
             "navigation-pill",
             match page {
-                Page::Modules | Page::Live | Page::Media | Page::Follow => 1,
+                Page::Modules | Page::Music | Page::Live | Page::Media | Page::Follow => 1,
                 Page::Library | Page::Project | Page::Detail => 2,
                 Page::Profiles => 3,
                 _ => 0,
@@ -196,7 +196,7 @@ impl Desk {
                 || (target == Page::Home && page == Page::New)
                 || (target == Page::Library && matches!(page, Page::Detail | Page::Project))
                 || (target == Page::Modules
-                    && matches!(page, Page::Live | Page::Media | Page::Follow));
+                    && matches!(page, Page::Live | Page::Media | Page::Follow | Page::Music));
             if locked {
                 nav = nav.child(
                     div()
@@ -271,7 +271,7 @@ impl Desk {
         let mut path = vec![(Page::Home, tr("Espace de travail").to_owned())];
         match page {
             Page::New => path.push((page, tr("Enregistrer").into())),
-            Page::Modules | Page::Media | Page::Follow | Page::Live => {
+            Page::Modules | Page::Music | Page::Media | Page::Follow | Page::Live => {
                 path.push((Page::Modules, tr("Modules").into()));
                 if page != Page::Modules {
                     path.push((
@@ -279,6 +279,7 @@ impl Desk {
                         tr(match page {
                             Page::Media => "Export audio et vidéo vers texte",
                             Page::Follow => "Suivi entre échanges",
+                            Page::Music => "Musique en direct",
                             _ => "Traduction en direct",
                         })
                         .into(),
@@ -795,9 +796,26 @@ impl Render for Desk {
         let inspector = self.inspector_panel(page, drawer, cx);
         let standalone = matches!(
             page,
-            Page::Modules | Page::Media | Page::Follow | Page::Project | Page::Library | Page::Live
+            Page::Modules
+                | Page::Music
+                | Page::Media
+                | Page::Follow
+                | Page::Project
+                | Page::Library
+                | Page::Live
         ) || page == Page::Home && self.library.is_empty() && home;
-        let layout = if page == Page::Live
+        let show_music = page == Page::Music
+            && !drawer
+            && visibility <= 0.001
+            && !modal
+            && self.project_form.is_none()
+            && !self.busy();
+        if !show_music && let Some(view) = &self.music.surface {
+            view.hide();
+        }
+        let layout = if show_music {
+            self.music_layout(window, cx)
+        } else if page == Page::Live
             && !(drawer && self.section >= 6)
             && let Some(l) = self.live_view.clone()
         {

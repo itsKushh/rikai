@@ -102,6 +102,8 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 use view::live;
+#[path = "music.rs"]
+mod music;
 #[path = "services.rs"]
 mod services;
 #[path = "system_load.rs"]
@@ -109,6 +111,7 @@ mod system_load;
 #[path = "taskbar.rs"]
 mod taskbar;
 enum Event {
+    MusicService(Result<music::Service>),
     MarkAudio(u64, i64, Result<tempfile::TempDir>),
     MediaProbe(PathBuf, Result<(tempfile::TempDir, Value)>),
     Imported(String, String, Value, Result<(tempfile::TempDir, Value)>),
@@ -164,6 +167,7 @@ const RECORD_TABS: [&str; 6] = [
 const REVIEW_TAB: u8 = 3;
 
 struct Desk {
+    music: music::Music,
     taskbar: Option<taskbar::DownloadButton>,
     live_view: Option<Entity<live::Live>>,
     live_active: bool,
@@ -376,6 +380,7 @@ impl Desk {
             ));
         });
         let mut s = Self {
+            music: music::Music::default(),
             taskbar,
             live_view: None,
             live_active: false,
@@ -536,6 +541,12 @@ impl Desk {
             cx.notify();
         })
         .detach();
+        if std::env::args_os().any(|arg| arg == "--module=spotify") {
+            s.page = Page::Music;
+            s.start_music();
+        } else {
+            s.resume_music();
+        }
         s.update_request("check_update");
         cx.observe(&s.vocabulary, |_, _, cx| cx.notify()).detach();
         s.excerpts = s.db.excerpts("").unwrap_or_default();
@@ -734,6 +745,7 @@ impl Desk {
         self.db.set_pref("settings", &self.settings.to_string())
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
+        self.check_music(cx);
         if self.page == Page::Settings
             && self
                 .last_measure
@@ -784,6 +796,13 @@ impl Desk {
     }
     fn apply(&mut self, event: Event, cx: &App) -> Result<()> {
         match event {
+            Event::MusicService(result) => {
+                self.music.starting = false;
+                match result {
+                    Ok(service) => self.music.service = Some(service),
+                    Err(e) => self.music.error = format!("{e:#}"),
+                }
+            }
             Event::Sources(result) => {
                 self.scanning = false;
                 if self.preview.is_some() {
@@ -1394,6 +1413,9 @@ impl Desk {
         self.project_choice = false;
         self.quick_start = false;
         self.model_choice = false;
+        if page == Page::Music {
+            self.start_music();
+        }
         if page == Page::Modules {
             self.compared.clear();
             self.selected_items.clear();

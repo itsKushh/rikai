@@ -26,7 +26,7 @@ enum Button {
     IdleTab,
 }
 
-fn action(
+pub(super) fn action(
     label: impl Into<String>,
     primary: bool,
     cx: &Context<Desk>,
@@ -1352,6 +1352,7 @@ impl Desk {
                 Page::Media=>("Export audio et vidéo vers texte".into(),self.media_config(cx)),
                 Page::Project=>(self.folder_title(),self.project_page(cx)),
                 Page::Follow=>("Suivi entre échanges".into(),self.follow_page(cx)),
+                Page::Music=>("Musique en direct".into(),col()),
                 Page::Live=>("Traduction en direct".into(),col()),
                 Page::Library => ("Bibliothèque".into(),self.archive_page(cx)),
                 Page::Detail => (

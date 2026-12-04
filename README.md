@@ -50,6 +50,14 @@ Ouvrez **Modules → Traduction en direct**. Dans les **Paramètres** du module,
 
 Pour distinguer plusieurs personnes sur un même micro, installez **Identification des voix** dans **Paramètres → Dépendances**, puis cochez **Identifier les intervenants** dans **Traduction → Paramètres → Voix**. Les numéros restent associés aux voix pendant la session. Lorsqu’une réplique est marquée **Intervenant incertain**, Rikai réexamine le contexte sonore récent de la même source. Une attribution plus précise apparaît directement sur la ligne, en conservant son texte et sa traduction. Si plusieurs personnes parlent en même temps, Rikai peut signaler **Voix superposées**. Les suggestions de noms utilisent uniquement les profils vocaux locaux préalablement autorisés, lorsque **Proposer les voix connues** est activé.
 
+## Afficher Spotify dans OBS
+
+Ouvrez **Modules → Musique en direct**, puis **Connecter Spotify**. Dans votre application Spotify Developer Dashboard, autorisez l’adresse de retour exacte `http://127.0.0.1:43821/`. Saisissez son Client ID public dans Rikai et autorisez la lecture du morceau en cours dans le navigateur. En mode développement, votre compte doit figurer parmi les utilisateurs autorisés par Spotify.
+
+Copiez l’adresse indiquée dans **Source navigateur OBS** et collez-la dans une source navigateur de **480 × 120 px** sur le même PC. Rikai renouvelle la lecture en arrière-plan pendant que vous utilisez ses autres modules. L’adresse de la source est conservée au redémarrage. L’éditeur utilise Microsoft Edge WebView2. Le raccourci de lancement `rikai.exe --module=spotify` ouvre directement la configuration.
+
+Les boutons de l’aperçu permettent d’essayer les transitions. Les réglages de pause et d’affichage au changement de titre pilotent la sortie à l’antenne. L’illustration Spotify reste intacte. Rikai peut en utiliser la teinte pour le fond et le halo. Les images personnelles et celles de démonstration peuvent également servir de fond flouté. Crédits des images de démonstration : NASA (PIA12348, AS08-14-2383, PIA12110).
+
 ## Modèles et accélération
 
 Les modèles se téléchargent à la demande. Pour la transcription, les profils **Rapide**, **Équilibré**, **Haute qualité** et **Précision Turbo** correspondent respectivement à Whisper base, small, medium et large-v3-turbo. Avec le mode **Français**, le champ **Vocabulaire français** permet d’ajouter noms propres, sigles et expressions pour aider le moteur à réexaminer les passages incertains.

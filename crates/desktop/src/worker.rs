@@ -14,7 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-fn command() -> Result<Command> {
+pub(crate) fn command() -> Result<Command> {
     let installed = std::env::current_exe()?
         .parent()
         .context("Dossier d’installation absent")?

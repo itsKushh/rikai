@@ -4,6 +4,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      music_preview:
+        description: "Capturer et tester l’éditeur Spotify dans l’application Windows installée"
+        type: boolean
+        default: false
       package_run:
         description: "Vérifier à nouveau l’installeur d’une compilation main (facultatif)"
         type: string
@@ -51,6 +55,28 @@ jobs:
       - name: Vérifier l’installation utilisateur et la version du binaire
         shell: pwsh
         run: ./scripts/test-install.ps1
+      - name: Tester le module Spotify dans la fenêtre Windows
+        if: inputs.music_preview
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (-not $runtime) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'Signature WebView2 invalide.' }
+            $setup = Start-Process $bootstrap -ArgumentList '/silent','/install' -PassThru -Wait
+            if ($setup.ExitCode -ne 0) { throw "WebView2 : $($setup.ExitCode)" }
+          }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          uv run --isolated --no-project --python 3.12 --with playwright --with pillow python scripts/test-music-window.py "$env:RUNNER_TEMP/Rikai-install-$version/rikai.exe" dist/music-previews
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.music_preview
+        with:
+          name: Rikai-Music-Previews
+          path: dist/music-previews/*.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: Rikai-Windows-x64

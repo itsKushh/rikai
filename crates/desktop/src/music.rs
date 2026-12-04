@@ -1,0 +1,238 @@
+use super::*;
+use std::cell::Cell;
+use std::io::{BufRead, BufReader};
+use std::os::windows::process::CommandExt;
+use std::process::{Child, Stdio};
+use std::rc::Rc;
+use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+
+fn folder() -> Result<PathBuf> {
+    Ok(
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Profil Windows introuvable")?)
+            .join("Rikai/music"),
+    )
+}
+
+pub(super) struct Service {
+    child: Child,
+    editor: String,
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        self.child.stdin.take();
+        // The helper also watches the pipe if Windows terminates the parent abruptly.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Service {
+    fn start() -> Result<Self> {
+        let child = crate::worker::command()?
+            .arg("--music-service")
+            .arg(folder()?)
+            .creation_flags(0x08000000)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("Démarrage du service musical")?;
+        let mut service = Self {
+            child,
+            editor: String::new(),
+        };
+        let stdout = service
+            .child
+            .stdout
+            .take()
+            .context("Service musical indisponible")?;
+        let (tx, rx) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            let mut line = String::new();
+            let ready = BufReader::new(stdout).read_line(&mut line).map(|_| line);
+            let _ = tx.send(ready);
+        });
+        let response = rx
+            .recv_timeout(Duration::from_secs(30))
+            .context("Le service musical ne répond pas")??;
+        let info: Value =
+            serde_json::from_str(&response).context("Le service musical a quitté au démarrage")?;
+        if let Some(error) = info["error"].as_str() {
+            anyhow::bail!("{error}");
+        }
+        let url = info["editor"]
+            .as_str()
+            .context("Adresse de l’éditeur absente")?;
+        let key = url
+            .strip_prefix("http://127.0.0.1:43821/edit/")
+            .context("Adresse locale invalide")?;
+        ensure!(
+            key.len() >= 32
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+            "Adresse de l’éditeur invalide"
+        );
+        service.editor = url.to_owned();
+        Ok(service)
+    }
+}
+
+pub(super) struct Surface {
+    web: WebView,
+    shown: Cell<bool>,
+    bounds: Cell<Option<Bounds<Pixels>>>,
+    palette: Cell<(bool, &'static str)>,
+}
+
+impl Surface {
+    fn new(url: &str, light: bool, w: &Window, cx: &App) -> Result<Self> {
+        let mut context = WebContext::new(Some(folder()?.join("WebView2")));
+        let language = crate::i18n::code();
+        let fonts = serde_json::to_string(&cx.text_system().all_font_names())?;
+        let allowed = url.to_owned();
+        let init = format!(
+            "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiFonts={fonts};"
+        );
+        let web = WebViewBuilder::new_with_web_context(&mut context)
+            .with_visible(false)
+            .with_focused(false)
+            .with_devtools(false)
+            .with_browser_accelerator_keys(false)
+            .with_initialization_script(init)
+            .with_navigation_handler(move |candidate| candidate == allowed)
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .with_url(url)
+            .build_as_child(w)
+            .context("Ouverture de Microsoft Edge WebView2")?;
+        Ok(Self {
+            web,
+            shown: Cell::new(false),
+            bounds: Cell::new(None),
+            palette: Cell::new((light, language)),
+        })
+    }
+
+    pub(super) fn hide(&self) {
+        if self.shown.replace(false) {
+            let _ = self.web.set_visible(false);
+            let _ = self.web.focus_parent();
+        }
+    }
+
+    fn place(&self, b: Bounds<Pixels>) {
+        if self.bounds.replace(Some(b)) != Some(b) {
+            let bounds = wry::Rect {
+                position: wry::dpi::LogicalPosition::new(
+                    f32::from(b.origin.x),
+                    f32::from(b.origin.y),
+                )
+                .into(),
+                size: wry::dpi::LogicalSize::new(f32::from(b.size.width), f32::from(b.size.height))
+                    .into(),
+            };
+            let _ = self.web.set_bounds(bounds);
+        }
+        if !self.shown.replace(true) {
+            let _ = self.web.set_visible(true);
+        }
+    }
+
+    fn appearance(&self, light: bool) {
+        let language = crate::i18n::code();
+        if self.palette.replace((light, language)) != (light, language) {
+            let _=self.web.evaluate_script(&format!("window.rikaiLight={light};window.rikaiLocale='{language}';window.musicAppearance?.({light},'{language}')"));
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Music {
+    pub(super) service: Option<Service>,
+    pub(super) surface: Option<Rc<Surface>>,
+    pub(super) starting: bool,
+    pub(super) error: String,
+}
+
+impl Desk {
+    pub(super) fn start_music(&mut self) {
+        if self.music.starting || self.music.service.is_some() {
+            return;
+        }
+        self.music.starting = true;
+        self.music.error.clear();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(Event::MusicService(Service::start()));
+        });
+    }
+
+    pub(super) fn check_music(&mut self, cx: &mut Context<Self>) {
+        if self
+            .music
+            .service
+            .as_mut()
+            .is_some_and(|s| s.child.try_wait().is_ok_and(|status| status.is_some()))
+        {
+            self.music.surface = None;
+            self.music.service = None;
+            self.music.error = tr("Service musical indisponible").to_owned();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn resume_music(&mut self) {
+        if folder().is_ok_and(|p| p.join("widget.json").is_file()) {
+            self.start_music()
+        }
+    }
+
+    pub(super) fn music_layout(&mut self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let light = cx.global::<Palette>().base == Palette::new(true).base;
+        if self.music.surface.is_none()
+            && self.music.error.is_empty()
+            && let Some(svc) = &self.music.service
+        {
+            match Surface::new(&svc.editor, light, w, cx) {
+                Ok(surface) => self.music.surface = Some(Rc::new(surface)),
+                Err(err) => self.music.error = format!("{err:#}"),
+            }
+        }
+        if let Some(surface) = self.music.surface.clone() {
+            surface.appearance(light);
+            return canvas(move |bounds, _, _| surface.place(bounds), |_, _, _, _| {})
+                .size_full()
+                .into_any_element();
+        }
+        let mut box_ = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(tr("Musique en direct"));
+        if self.music.error.is_empty() {
+            box_ = box_.child(tr("Ouverture du module…"));
+        } else {
+            box_ = box_
+                .child(self.music.error.clone())
+                .child(super::view::action("Réessayer", false, cx, |s, _| {
+                    s.music.error.clear();
+                    s.start_music();
+                    Ok(())
+                }))
+                .child(super::view::action(
+                    "Installer WebView2",
+                    false,
+                    cx,
+                    |_, cx| {
+                        cx.open_url("https://developer.microsoft.com/microsoft-edge/webview2/");
+                        Ok(())
+                    },
+                ));
+        }
+        box_.into_any_element()
+    }
+}

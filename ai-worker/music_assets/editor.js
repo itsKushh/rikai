@@ -1,0 +1,788 @@
+"use strict";
+const $ = (s) => document.querySelector(s),
+  $$ = (s) => [...document.querySelectorAll(s)];
+const key = location.pathname.split("/").pop(),
+  headers = { "X-Rikai-Editor": key };
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+let locale = window.rikaiLocale || "fr",
+  dict = {},
+  frame,
+  tab = "Apparence",
+  mat = "Transparent",
+  menu,
+  replayTimer,
+  testing = false;
+let noticeTimer,
+  saveTimer,
+  saving = false,
+  revision = -1;
+const patches = new Map(),
+  dirty = new Map();
+const tr = (s) =>
+  dict[s]?.[["en", "es", "ru", "ja", "zh"].indexOf(locale)] || s;
+const icon = (n) =>
+  '<i aria-hidden="true" class="ic" style="--art:url(/asset/' +
+  n +
+  '.svg)"></i>';
+function button(label, act, glyph = "", style = "btn") {
+  return (
+    '<button type="button" class="' +
+    style +
+    '" data-act="' +
+    act +
+    '">' +
+    (glyph ? icon(glyph) : "") +
+    esc(tr(label)) +
+    "</button>"
+  );
+}
+function tool(label, act, glyph) {
+  return (
+    '<button class="quiet square" data-act="' +
+    act +
+    '" aria-label="' +
+    esc(tr(label)) +
+    '" title="' +
+    esc(tr(label)) +
+    '">' +
+    icon(glyph) +
+    "</button>"
+  );
+}
+const tabIcons = {
+  Apparence: "sliders-3-vertical",
+  Animations: "media-play",
+  Visibilité: "clock-rotate-anticlockwise",
+};
+const options = {
+  tone: ["Sombre", "Clair"],
+  font: window.rikaiFonts || ["Inter", "Segoe UI", "Arial"],
+  idleMode: ["Afficher la carte", "Masquer la carte"],
+  enter: widgetMotions,
+  exit: widgetMotions,
+  change: widgetMotions,
+};
+let cfg = {};
+function field(label, k) {
+  return (
+    '<div class="field"><span>' +
+    esc(tr(label)) +
+    '</span><button class="choice" data-choice="' +
+    k +
+    '" aria-label="' +
+    esc(tr(label)) +
+    '" aria-haspopup="listbox" aria-expanded="false"><span>' +
+    esc(k === "font" ? cfg[k] : tr(cfg[k])) +
+    "</span>" +
+    icon("chevron-down") +
+    "</button></div>"
+  );
+}
+function toggle(label, k, disabled = false) {
+  return (
+    '<label class="graphics"><input type="checkbox" role="switch" data-check="' +
+    k +
+    '" ' +
+    (cfg[k] ? "checked " : "") +
+    (disabled ? "disabled" : "") +
+    "><span>" +
+    esc(tr(label)) +
+    "</span></label>"
+  );
+}
+function range(label, k, min, max, step, unit) {
+  return (
+    '<div class="budget"><span><label for="range-' +
+    k +
+    '">' +
+    esc(tr(label)) +
+    '</label><output for="range-' +
+    k +
+    '">' +
+    cfg[k] +
+    " " +
+    unit +
+    '</output></span><input id="range-' +
+    k +
+    '" type="range" min="' +
+    min +
+    '" max="' +
+    max +
+    '" step="' +
+    step +
+    '" value="' +
+    cfg[k] +
+    '" data-range="' +
+    k +
+    '" data-unit="' +
+    unit +
+    '" style="--fill:' +
+    (100 * (cfg[k] - min)) / (max - min) +
+    '%"></div>'
+  );
+}
+function textField(label, k) {
+  return (
+    '<label class="field">' +
+    esc(tr(label)) +
+    '<input maxlength="100" data-text="' +
+    k +
+    '" value="' +
+    esc(cfg[k]) +
+    '"></label>'
+  );
+}
+function section(title, body) {
+  return (
+    '<section class="prefsection"><h3>' +
+    esc(tr(title)) +
+    "</h3>" +
+    body +
+    "</section>"
+  );
+}
+function controls() {
+  if (tab === "Animations") {
+    const motion = (name, k) =>
+      '<div class="motion-row">' +
+      field(name, k) +
+      button("", "test-" + k, "media-play", "btn square") +
+      "</div>";
+    return (
+      section(
+        "Transitions",
+        motion("Entrée", "enter") +
+          motion("Sortie", "exit") +
+          motion("Changement de morceau", "change"),
+      ) +
+      section(
+        "Durée du mouvement",
+        range("Durée", "duration", 100, 1000, 20, "ms") +
+          "<small>" +
+          esc(tr("Choisissez une transition pour la voir dans l’aperçu.")) +
+          "</small>",
+      )
+    );
+  }
+  if (tab === "Visibilité") {
+    return (
+      section(
+        "Pendant la lecture",
+        toggle("Masquer en pause", "hidePause") +
+          (cfg.hidePause
+            ? range("Délai après la pause", "pauseDelay", 0, 30, 1, "s")
+            : "") +
+          toggle("Afficher uniquement au changement de morceau", "onlyChange") +
+          (cfg.onlyChange
+            ? range("Durée d’affichage", "showFor", 1, 60, 1, "s")
+            : ""),
+      ) +
+      section(
+        "Aucune musique",
+        field("Widget au repos", "idleMode") +
+          (cfg.idleMode === "Afficher la carte"
+            ? textField("Titre de remplacement", "idleTitle") +
+              textField("Artiste de remplacement", "idleArtist") +
+              '<div class="music-artline">' +
+              (cfg.idleArt
+                ? '<img alt="" src="' + esc(widgetArt(cfg.idleArt)) + '">'
+                : "") +
+              button(
+                cfg.idleArt ? "Changer la pochette" : "Choisir une pochette",
+                "upload",
+                "folder-open",
+              ) +
+              (cfg.idleArt
+                ? tool("Retirer la pochette", "remove", "xmark")
+                : "") +
+              "</div>"
+            : ""),
+      )
+    );
+  }
+  return (
+    section(
+      "Couleurs",
+      field("Thème du widget", "tone") +
+        toggle("Couleur de la pochette", "dynamic") +
+        (cfg.dynamic
+          ? ""
+          : '<label class="field">' +
+            esc(tr("Teinte personnalisée")) +
+            '<input type="color" data-color value="' +
+            esc(cfg.color) +
+            '"></label>'),
+    ) +
+    section(
+      "Pochette",
+      toggle("Halo derrière la pochette", "glow") +
+        toggle("Fond de pochette flouté", "blur", frame.track.spotify) +
+        (frame.track.spotify
+          ? "<small>" +
+            esc(
+              tr("La pochette Spotify est affichée dans sa forme originale."),
+            ) +
+            "</small>"
+          : "") +
+        range("Espacement des panneaux", "gap", 0, 16, 1, "px"),
+    ) +
+    section(
+      "Typographie",
+      field("Famille de caractères", "font") +
+        range("Taille du titre", "size", 14, 28, 1, "px") +
+        range("Taille de l’artiste", "artistSize", 10, 18, 1, "px"),
+    )
+  );
+}
+function updateControls() {
+  $("#controls").innerHTML = controls();
+  for (const [k, l] of [
+    ["enter", "Entrée"],
+    ["exit", "Sortie"],
+    ["change", "Changement de morceau"],
+  ]) {
+    const b = $('[data-act="test-' + k + '"]');
+    if (b) b.title = b.ariaLabel = tr("Rejouer") + " · " + tr(l);
+  }
+}
+function syncPill() {
+  const t = $(".tab[aria-selected=true]"),
+    p = $(".strip-pill");
+  if (t && p) {
+    p.style.transform = "translateX(" + t.offsetLeft + "px)";
+    p.style.width = t.offsetWidth + "px";
+  }
+}
+function layout() {
+  closeMenu(false);
+  const tabs = Object.entries(tabIcons)
+    .map(
+      ([name, glyph], i) =>
+        '<button role="tab" class="tab" id="mt-' +
+        i +
+        '" aria-controls="controls" aria-selected="' +
+        (name === tab) +
+        '" tabindex="' +
+        (name === tab ? 0 : -1) +
+        '" data-tab="' +
+        name +
+        '">' +
+        icon(glyph) +
+        esc(tr(name)) +
+        "</button>",
+    )
+    .join("");
+  $("#main").innerHTML =
+    '<section class="spotify-page"><div class="pagehead"><div><h1>' +
+    esc(tr("Musique en direct")) +
+    "</h1><p>" +
+    esc(tr("Personnalisez le widget musical de votre scène OBS.")) +
+    "</p></div>" +
+    button(
+      frame.account ? "Spotify connecté" : "Connecter Spotify",
+      "account",
+      "music-note",
+      frame.account ? "btn" : "btn primary",
+    ) +
+    "</div>" +
+    '<div class="music-layout"><section class="panel reader music-config"><div class="strip-scroll"><div class="tabs strip" role="tablist"><i class="strip-pill"></i>' +
+    tabs +
+    '</div></div><div class="music-controls" id="controls" role="tabpanel"></div></section>' +
+    '<aside class="music-side"><section class="panel music-preview"><div class="music-pane-head"><h2>' +
+    icon("layout-sidebar") +
+    esc(tr("Aperçu OBS")) +
+    '</h2><div class="music-bg-picker">' +
+    ["Transparent", "Sombre", "Clair"]
+      .map(
+        (m, i) =>
+          '<button data-mat="' +
+          m +
+          '" aria-label="' +
+          esc(tr("Fond de l’aperçu") + " · " + tr(m)) +
+          '" title="' +
+          esc(tr(m)) +
+          '" aria-pressed="' +
+          (mat === m) +
+          '"><i class="' +
+          ["transparent", "dark", "lightmat"][i] +
+          '"></i></button>',
+      )
+      .join("") +
+    "</div></div>" +
+    '<div class="music-stage" data-mat="' +
+    mat +
+    '"><div class="music-widget"></div><span class="music-stage-note" aria-live="polite"></span></div><div class="music-preview-foot"><div><strong id="music-status"></strong><small id="music-caption"></small></div><div class="actions" id="music-transport"></div></div></section>' +
+    '<section class="panel music-source"><div><h3>' +
+    esc(tr("Source navigateur OBS")) +
+    "</h3><small>" +
+    esc(tr("Adresse locale en lecture seule")) +
+    "</small></div>" +
+    button("Copier l’adresse", "copy", "duplicate") +
+    "</section></aside></div></section>";
+  updateControls();
+  syncPill();
+  paint();
+  $("#controls").setAttribute(
+    "aria-labelledby",
+    $(".tab[aria-selected=true]").id,
+  );
+}
+function paint(event = "", preview = false) {
+  const root = $(".music-widget");
+  if (!root || (!preview && testing)) return;
+  let track = frame.track;
+  if (preview && event === "change")
+    track =
+      track.title === "Clair de Terre"
+        ? {
+            title: "Lisière",
+            artist: "Sillage",
+            art: "/asset/cover1.jpg",
+            tint: "#a48cca",
+          }
+        : {
+            title: "Clair de Terre",
+            artist: "Atlas nocturne",
+            art: "/asset/cover2.jpg",
+            tint: "#6b8eb2",
+          };
+  if (!preview && frame.play === "idle")
+    track = {
+      ...track,
+      title: cfg.idleTitle,
+      artist: cfg.idleArtist,
+      art: cfg.idleArt,
+      tint: cfg.idleTint,
+    };
+  widgetView(root, { track, cfg });
+  animateWidget(
+    root,
+    event,
+    cfg[{ in: "enter", out: "exit", change: "change" }[event]],
+    cfg.duration,
+    preview ? event !== "out" : frame.visible,
+  );
+  const status = tr(
+    { playing: "En lecture", paused: "En pause", idle: "Aucune lecture" }[
+      frame.play
+    ],
+  );
+  $("#music-status").textContent = frame.account
+    ? status
+    : tr("Morceau d’exemple");
+  $("#music-caption").textContent =
+    tr(frame.message) ||
+    (frame.account ? "Spotify" : status + " · " + tr("Démonstration"));
+  $(".music-stage-note").textContent = preview
+    ? tr(
+        { in: "Entrée", out: "Sortie", change: "Changement de morceau" }[event],
+      )
+    : frame.visible
+      ? ""
+      : tr("Widget masqué");
+  const content = frame.account
+    ? ""
+    : tool(
+        frame.play === "playing" ? "Simuler une pause" : "Simuler la lecture",
+        "play",
+        frame.play === "playing" ? "media-pause" : "media-play",
+      ) +
+      tool("Simuler le morceau suivant", "next", "arrow") +
+      tool("Simuler aucune lecture", "idle", "shape-square");
+  if ($("#music-transport").innerHTML !== content)
+    $("#music-transport").innerHTML = content;
+}
+function apply(frameNew) {
+  if (frameNew.rev <= revision && frame) return;
+  const first = !frame,
+    newLayout = first || frameNew.account !== frame.account;
+  const artChanged =
+    !first && Boolean(frameNew.track.spotify) !== Boolean(frame.track.spotify);
+  const event =
+    !first && frame.sequence !== frameNew.sequence ? frameNew.event : "";
+  frame = frameNew;
+  revision = frame.rev;
+  cfg = { ...frame.settings, ...Object.fromEntries(dirty) };
+  if (newLayout) {
+    layout();
+    if (frame.account) $("#music-dialog").close();
+  } else {
+    if (artChanged) updateControls();
+    paint(event);
+  }
+}
+function testMotion(key) {
+  clearTimeout(replayTimer);
+  testing = true;
+  paint({ enter: "in", exit: "out", change: "change" }[key], true);
+  replayTimer = setTimeout(
+    () => {
+      testing = false;
+      paint();
+    },
+    cfg.duration + (key === "change" ? 900 : key === "exit" ? 380 : 60),
+  );
+}
+function change(key, value, rebuild = false) {
+  cfg[key] = value;
+  patches.set(key, value);
+  dirty.set(key, value);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 90);
+  if (rebuild) updateControls();
+  paint();
+}
+async function post(path, data) {
+  const r = await fetch("/api/" + path, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    throw Error(d.error || "Service musical indisponible");
+  }
+  return r.json();
+}
+async function flush() {
+  if (saving || !patches.size) return;
+  saving = true;
+  const batch = new Map(patches);
+  patches.clear();
+  try {
+    const result = await post("settings", Object.fromEntries(batch));
+    for (const [k, v] of batch)
+      if (dirty.get(k) === v && !patches.has(k)) dirty.delete(k);
+    apply(result);
+  } catch (e) {
+    for (const [k, v] of batch) if (!patches.has(k)) patches.set(k, v);
+    notify(e.message);
+    saveTimer = setTimeout(flush, 2000);
+    return;
+  } finally {
+    saving = false;
+  }
+  if (patches.size) flush();
+}
+function notify(msg) {
+  const n = $("#notice");
+  n.textContent = tr(msg);
+  n.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (n.hidden = true), 3200);
+}
+function closeMenu(focus = true) {
+  if (menu) {
+    const b = menu.anchor;
+    menu.remove();
+    menu = null;
+    b.setAttribute("aria-expanded", "false");
+    if (focus) b.focus();
+  }
+}
+function openMenu(anchor) {
+  if (menu?.anchor === anchor) {
+    closeMenu();
+    return;
+  }
+  closeMenu(false);
+  const k = anchor.dataset.choice;
+  let values = options[k];
+  if (k === "font") values = [...new Set(["Inter", cfg.font, ...values])];
+  menu = document.createElement("div");
+  menu.className = "popover";
+  menu.setAttribute("role", "listbox");
+  menu.anchor = anchor;
+  menu.innerHTML = values
+    .map(
+      (v) =>
+        '<button role="option" aria-selected="' +
+        (cfg[k] === v) +
+        '" data-value="' +
+        esc(v) +
+        '">' +
+        esc(k === "font" ? v : tr(v)) +
+        (cfg[k] === v ? icon("check") : "") +
+        "</button>",
+    )
+    .join("");
+  document.body.append(menu);
+  anchor.setAttribute("aria-expanded", "true");
+  const box = anchor.getBoundingClientRect();
+  menu.style.width = box.width + "px";
+  menu.style.left = box.left + "px";
+  menu.style.top =
+    (box.bottom + menu.offsetHeight + 6 < innerHeight
+      ? box.bottom + 5
+      : Math.max(4, box.top - 5 - menu.offsetHeight)) + "px";
+  menu.querySelector("[aria-selected=true]")?.focus({ preventScroll: true });
+}
+function dialog(title, body) {
+  const d = $("#music-dialog");
+  d.setAttribute("aria-label", tr(title));
+  d.innerHTML =
+    '<div class="line"><h2>' +
+    esc(tr(title)) +
+    "</h2>" +
+    tool("Fermer", "close", "xmark") +
+    '</div><div class="stack">' +
+    body +
+    "</div>";
+  if (!d.open) d.showModal();
+}
+function account() {
+  if (frame.account)
+    return dialog(
+      "Compte Spotify",
+      button("Déconnecter Spotify", "disconnect", "music-note"),
+    );
+  dialog(
+    "Connecter Spotify",
+    "<p>" +
+      esc(
+        tr("Autorisez Rikai à lire le morceau en cours dans votre navigateur."),
+      ) +
+      '</p><label class="field">Spotify Client ID<input id="client" autocomplete="off" spellcheck="false" maxlength="32" value="' +
+      esc(frame.client) +
+      '"></label><div class="field">' +
+      esc(
+        tr("Adresse de retour à enregistrer dans Spotify Developer Dashboard"),
+      ) +
+      "<code>" +
+      esc(location.origin + "/") +
+      '</code></div><small id="login-msg" role="status">' +
+      esc(tr(frame.message)) +
+      '</small><div class="actions">' +
+      button("Continuer avec Spotify", "login", "music-note", "btn primary") +
+      "</div>",
+  );
+}
+async function upload(file) {
+  if (!file) return;
+  if (
+    !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+    file.size > 12 * 1024 * 1024
+  )
+    throw Error("Choisissez une image PNG, JPEG ou WebP de moins de 12 Mo.");
+  const img = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 360;
+    const c = canvas.getContext("2d"),
+      n = Math.min(img.width, img.height);
+    c.drawImage(
+      img,
+      (img.width - n) / 2,
+      (img.height - n) / 2,
+      n,
+      n,
+      0,
+      0,
+      360,
+      360,
+    );
+    const d = c.getImageData(0, 0, 360, 360).data;
+    let r = 0,
+      g = 0,
+      b = 0,
+      count = 0;
+    for (let i = 0; i < d.length; i += 64) {
+      r += d[i];
+      g += d[i + 1];
+      b += d[i + 2];
+      count++;
+    }
+    change(
+      "idleTint",
+      "#" +
+        [r, g, b]
+          .map((x) =>
+            Math.round(x / count)
+              .toString(16)
+              .padStart(2, "0"),
+          )
+          .join(""),
+    );
+    change("idleArt", canvas.toDataURL("image/jpeg", 0.84), true);
+  } finally {
+    img.close();
+  }
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button,a");
+  if (menu && !e.target.closest(".popover,[data-choice]")) closeMenu(false);
+  if (!b) return;
+  try {
+    if (b.dataset.tab) {
+      tab = b.dataset.tab;
+      for (const t of $$("[data-tab]")) {
+        const a = b === t;
+        t.tabIndex = a ? 0 : -1;
+        t.setAttribute("aria-selected", String(a));
+      }
+      $("#controls").setAttribute("aria-labelledby", b.id);
+      syncPill();
+      updateControls();
+      return;
+    }
+    if (b.dataset.choice) return openMenu(b);
+    if (b.hasAttribute("data-value")) {
+      const k = menu.anchor.dataset.choice;
+      closeMenu(false);
+      change(k, b.dataset.value, true);
+      $('[data-choice="' + k + '"]').focus();
+      if (["enter", "exit", "change"].includes(k)) testMotion(k);
+      return;
+    }
+    if (b.dataset.mat) {
+      mat = b.dataset.mat;
+      $(".music-stage").dataset.mat = mat;
+      $$("button[data-mat]").forEach((x) =>
+        x.setAttribute("aria-pressed", String(x === b)),
+      );
+      return;
+    }
+    if (b.matches(".mw-credit")) {
+      e.preventDefault();
+      await post("track", {});
+      return;
+    }
+    const a = b.dataset.act;
+    if (!a) return;
+    if (a.startsWith("test-")) return testMotion(a.slice(5));
+    if (a === "account") account();
+    if (a === "close") $("#music-dialog").close();
+    if (a === "login") {
+      const input = $("#client");
+      if (!/^[a-f0-9]{32}$/i.test(input.value.trim())) {
+        input.focus();
+        throw Error("Client ID Spotify invalide");
+      }
+      await post("login", { client: input.value.trim() });
+      $("#login-msg").textContent = tr(
+        "Terminez la connexion dans votre navigateur.",
+      );
+    }
+    if (a === "disconnect") {
+      await post("disconnect", {});
+      $("#music-dialog").close();
+    }
+    if (a === "copy") {
+      try {
+        await navigator.clipboard.writeText(location.origin + frame.source);
+        notify("Adresse copiée.");
+      } catch {
+        dialog(
+          "Source navigateur OBS",
+          '<input readonly value="' +
+            esc(location.origin + frame.source) +
+            '">',
+        );
+        $("#music-dialog input").select();
+      }
+    }
+    if (["next", "play", "idle"].includes(a)) await post("demo", { action: a });
+    if (a === "upload") $("#music-art").click();
+    if (a === "remove") {
+      change("idleTint", "#777789");
+      change("idleArt", "", true);
+    }
+  } catch (e) {
+    if ($("#music-dialog").open && $("#login-msg"))
+      $("#login-msg").textContent = tr(e.message);
+    else notify(e.message);
+  }
+});
+document.addEventListener("input", (e) => {
+  const t = e.target,
+    k = t.dataset.range;
+  if (k) {
+    change(k, t.valueAsNumber);
+    t.style.setProperty(
+      "--fill",
+      (100 * (t.value - t.min)) / (t.max - t.min) + "%",
+    );
+    t.previousElementSibling.querySelector("output").textContent =
+      t.value + " " + t.dataset.unit;
+  }
+  if (t.hasAttribute("data-color")) change("color", t.value);
+  if (t.dataset.text) change(t.dataset.text, t.value);
+  if (t.dataset.check) {
+    change(t.dataset.check, t.checked, true);
+    $('[data-check="' + t.dataset.check + '"]').focus({ preventScroll: true });
+  }
+});
+$("#music-art").onchange = (e) => {
+  upload(e.target.files[0]).catch((e) => notify(e.message));
+  e.target.value = "";
+};
+document.addEventListener("keydown", (e) => {
+  const end = e.key === "Home" || e.key === "End";
+  if (menu) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu();
+      return;
+    }
+    if (e.key === "Tab") {
+      closeMenu(false);
+      return;
+    }
+    if (["ArrowDown", "ArrowUp"].includes(e.key) || end) {
+      const a = [...menu.children],
+        i = a.indexOf(document.activeElement);
+      e.preventDefault();
+      a[
+        end
+          ? e.key === "Home"
+            ? 0
+            : a.length - 1
+          : (i + a.length + (e.key === "ArrowDown" ? 1 : -1)) % a.length
+      ].focus();
+    }
+  } else if (
+    e.target.dataset.tab &&
+    (["ArrowLeft", "ArrowRight"].includes(e.key) || end)
+  ) {
+    const a = $$("[data-tab]"),
+      i = a.indexOf(e.target);
+    e.preventDefault();
+    const n =
+      a[
+        end
+          ? e.key === "Home"
+            ? 0
+            : a.length - 1
+          : (i + a.length + (e.key === "ArrowRight" ? 1 : -1)) % a.length
+      ];
+    n.focus();
+    n.click();
+  }
+});
+window.addEventListener("resize", () => {
+  syncPill();
+  closeMenu(false);
+});
+window.musicAppearance = (light, language) => {
+  document.documentElement.classList.toggle("light", light);
+  locale = language;
+  document.documentElement.lang = language;
+  if (frame) layout();
+};
+(async () => {
+  try {
+    dict = await (await fetch("/asset/music-locales.json")).json();
+  } catch {}
+  window.musicAppearance(!!window.rikaiLight, locale);
+  followFrames("/api/state", headers, apply, () =>
+    notify("Service musical indisponible"),
+  );
+  document.fonts.ready.then(syncPill);
+})();

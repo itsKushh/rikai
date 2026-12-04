@@ -1,0 +1,7 @@
+{
+ "en":"## Live music for OBS\nConnect Spotify in Modules and copy the browser source address into OBS. Customize artwork, type, colors, visibility and transitions. Preview changes inside Rikai. Playback updates continue while you use other modules. The editor uses WebView2 and Spotify OAuth with PKCE.",
+ "es":"## Música en directo para OBS\nConecta Spotify en Módulos y copia la dirección de la fuente de navegador en OBS. Personaliza la portada, la tipografía, los colores, la visibilidad y las transiciones. Comprueba los cambios en Rikai. La música se actualiza aunque cambies de módulo. El editor utiliza WebView2 y OAuth de Spotify con PKCE.",
+ "ru":"## Музыка в эфире для OBS\nПодключите Spotify в разделе модулей и скопируйте адрес источника «Браузер» в OBS. Настройте обложку, шрифты, цвета, видимость и переходы. Результат сразу виден в Rikai. Информация о треке обновляется и в других разделах приложения. Редактор использует WebView2 и Spotify OAuth с PKCE.",
+ "ja":"## OBS の配信用音楽\nモジュールで Spotify に接続し、ブラウザソースのアドレスを OBS に貼り付けます。ジャケット、文字、配色、表示条件、トランジションを設定し、Rikai でプレビューできます。別の画面に移動しても曲情報は更新されます。エディターは WebView2 と PKCE を使った Spotify OAuth を使用します。",
+ "zh":"## OBS 直播音乐\n在模块中连接 Spotify，将浏览器源地址复制到 OBS。可自定义封面、字体、颜色、显示条件和转场，并在 Rikai 中预览效果。切换模块后，曲目信息仍会更新。编辑器使用 WebView2 和带 PKCE 的 Spotify OAuth。"
+}

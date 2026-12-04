@@ -4,6 +4,7 @@ pub(crate) enum Page {
     New,
     Library,
     Modules,
+    Music,
     Media,
     Live,
     Follow,
