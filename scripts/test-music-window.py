@@ -2,6 +2,7 @@
 
 import ctypes
 from ctypes import wintypes
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
-from PIL import ImageGrab
+from PIL import Image, ImageChops, ImageGrab, ImageStat
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -38,6 +39,51 @@ def window_for(pid):
 
     user.EnumWindows(callback_type(visit), 0)
     return windows[0] if windows else None
+
+
+def verify_composited_window(page, handle, out):
+    user = ctypes.windll.user32
+    user.FindWindowExW.argtypes = [
+        wintypes.HWND,
+        wintypes.HWND,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+    ]
+    user.FindWindowExW.restype = wintypes.HWND
+    child = user.FindWindowExW(handle, None, "WRY_WEBVIEW", None)
+    assert child and user.IsWindowVisible(child), "The native editor is hidden"
+    origin = wintypes.POINT(0, 0)
+    user.ClientToScreen(child, ctypes.byref(origin))
+    editor = wintypes.RECT()
+    user.GetClientRect(child, ctypes.byref(editor))
+    scale = editor.right / page.evaluate("innerWidth")
+
+    # A compositor can hide a correct browser surface behind the GPUI scene.
+    # Check pixels from the actual desktop as well as the embedded browser.
+    cover = page.locator(".mw-cover")
+    expected = Image.open(BytesIO(cover.screenshot())).convert("RGB")
+    bounds = cover.bounding_box()
+    box = (
+        round(origin.x + bounds["x"] * scale),
+        round(origin.y + bounds["y"] * scale),
+        round(origin.x + (bounds["x"] + bounds["width"]) * scale),
+        round(origin.y + (bounds["y"] + bounds["height"]) * scale),
+    )
+    rect = wintypes.RECT()
+    user.GetWindowRect(handle, ctypes.byref(rect))
+    capture = ImageGrab.grab(
+        bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True
+    )
+    capture.save(out / "window.png")
+    visible = capture.crop(
+        (box[0] - rect.left, box[1] - rect.top, box[2] - rect.left, box[3] - rect.top)
+    )
+    visible = visible.convert("RGB").resize(expected.size)
+    delta = ImageStat.Stat(ImageChops.difference(visible, expected)).mean
+    assert max(delta) < 14, (
+        f"Native desktop cover differs from WebView2 by {delta}: {box}"
+    )
+    print(f"Album cover visible in native screenshot, mean channel differences {delta}")
 
 
 def run(exe, out):
@@ -109,12 +155,7 @@ def run(exe, out):
                 page.screenshot(path=out / "animations.png")
                 handle = window_for(proc.pid)
                 assert handle, "Native Rikai window missing"
-                rect = wintypes.RECT()
-                ctypes.windll.user32.GetWindowRect(handle, ctypes.byref(rect))
-                ImageGrab.grab(
-                    bbox=(rect.left, rect.top, rect.right, rect.bottom),
-                    all_screens=True,
-                ).save(out / "window.png")
+                verify_composited_window(page, handle, out)
                 page.locator('[data-act="next"]').click()
                 expect(page.locator(".mw-copy strong")).to_have_text("Clair de Terre")
                 page.locator('[data-act="account"]').click()
