@@ -1,4 +1,5 @@
 use super::*;
+use raw_window_handle::{HasWindowHandle, WindowHandle};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
@@ -94,12 +95,12 @@ impl Surface {
         light: bool,
         keys: [String; 2],
         tx: mpsc::Sender<Event>,
-        w: &Window,
-        cx: &App,
+        parent: &WindowHandle<'_>,
+        fonts: Vec<String>,
     ) -> Result<Self> {
         let mut context = WebContext::new(Some(folder()?.join("WebView2")));
         let language = crate::i18n::code();
-        let fonts = serde_json::to_string(&cx.text_system().all_font_names())?;
+        let fonts = serde_json::to_string(&fonts)?;
         let allowed = url.to_owned();
         let trusted = url.to_owned();
         let bindings = serde_json::to_string(&keys)?;
@@ -127,7 +128,7 @@ impl Surface {
             .with_navigation_handler(move |candidate| candidate == allowed)
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
             .with_url(url)
-            .build_as_child(w)
+            .build_as_child(parent)
             .context("Ouverture de Microsoft Edge WebView2")?;
         Ok(Self {
             web,
@@ -192,6 +193,7 @@ pub(super) struct Music {
     pub(super) service: Option<Service>,
     pub(super) surface: Option<Rc<Surface>>,
     pub(super) starting: bool,
+    opening: bool,
     pub(super) error: String,
 }
 
@@ -235,12 +237,46 @@ impl Desk {
         ];
         let light = cx.global::<Palette>().base == Palette::new(true).base;
         if self.music.surface.is_none()
+            && !self.music.opening
             && self.music.error.is_empty()
             && let Some(svc) = &self.music.service
         {
-            match Surface::new(&svc.editor, light, keys.clone(), self.tx.clone(), w, cx) {
-                Ok(surface) => self.music.surface = Some(Rc::new(surface)),
-                Err(err) => self.music.error = format!("{err:#}"),
+            match HasWindowHandle::window_handle(w) {
+                Ok(handle) => {
+                    let raw = handle.as_raw();
+                    let url = svc.editor.clone();
+                    let fonts = cx.text_system().all_font_names();
+                    let tx = self.tx.clone();
+                    let bindings = keys.clone();
+                    self.music.opening = true;
+                    // WebView2 pumps Win32 messages during initialization. Run on the
+                    // UI thread after GPUI has released the current frame and App.
+                    cx.spawn(async move |desk, cx| {
+                        if desk.upgrade().is_none() {
+                            return;
+                        }
+                        // This foreground task runs on the thread of the live Desk window.
+                        // Wry creates its own child HWND before pumping initialization messages.
+                        let parent = unsafe { WindowHandle::borrow_raw(raw) };
+                        let result = Surface::new(&url, light, bindings, tx, &parent, fonts);
+                        let _ = desk.update(cx, move |s, cx| {
+                            s.music.opening = false;
+                            if s.music
+                                .service
+                                .as_ref()
+                                .is_some_and(|svc| svc.editor == url)
+                            {
+                                match result {
+                                    Ok(surface) => s.music.surface = Some(Rc::new(surface)),
+                                    Err(error) => s.music.error = format!("{error:#}"),
+                                }
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+                Err(error) => self.music.error = error.to_string(),
             }
         }
         if let Some(surface) = self.music.surface.clone() {

@@ -55,6 +55,11 @@ jobs:
       - name: Vérifier l’installation utilisateur et la version du binaire
         shell: pwsh
         run: ./scripts/test-install.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rikai-Windows-x64
+          path: dist/Rikai-Setup-x64.exe
+          if-no-files-found: error
       - name: Tester le module Spotify dans la fenêtre Windows
         if: inputs.music_preview
         timeout-minutes: 8
@@ -77,11 +82,6 @@ jobs:
           name: Rikai-Music-Previews
           path: dist/music-previews/*.png
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Rikai-Windows-x64
-          path: dist/Rikai-Setup-x64.exe
-          if-no-files-found: error
 
   installer-test:
     needs: package
