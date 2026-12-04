@@ -587,7 +587,10 @@ textarea::placeholder {
   width: 100%;
   max-width: 1530px;
   margin: auto;
-  padding: clamp(20px, 4.5vh, 52px) clamp(18px, 3.8vw, 64px) 32px;
+  /* The editor sits below the native title bar and breadcrumb. The approved
+     layout sizes its vertical spacing against the entire application window. */
+  --app-height: calc(100vh + 81px);
+  padding: clamp(20px, calc(var(--app-height) * .045), 52px) clamp(18px, 3.8vw, 64px) 32px;
 }
 .spotify-page .pagehead {
   align-items: center;
@@ -683,7 +686,7 @@ textarea::placeholder {
 .music-stage {
   display: grid;
   place-items: center;
-  min-height: clamp(220px, 39vh, 450px);
+  min-height: clamp(220px, calc(var(--app-height) * .39), 450px);
   border: 1px solid var(--edge);
   border-radius: 8px;
   padding: clamp(13px, 3vw, 48px);
@@ -936,7 +939,7 @@ textarea::placeholder {
   .music-controls {
     padding: 14px 10px;
   }
-  .music-widget {
+  .music-stage .music-widget {
     height: 70px;
   }
   .music-pane-head {
@@ -959,9 +962,6 @@ body {
 main {
   overflow: visible;
 }
-.spotify-page {
-  padding-top: clamp(16px, 3.8vh, 40px);
-}
 .music-controls .budget input[type="range"] {
   appearance: none;
   width: 100%;
@@ -978,9 +978,6 @@ main {
 }
 .spotify-page .strip-scroll {
   position: relative;
-}
-.music-preview {
-  position: static;
 }
 .music-pane-head .quiet {
   height: 28px;
