@@ -584,7 +584,7 @@ textarea::placeholder {
   font-variant-numeric: tabular-nums;
 }
 .spotify-page {
-  width: 100%;
+  width: 100vw;
   max-width: 1530px;
   margin: auto;
   /* The editor sits below the native title bar and breadcrumb. The approved
@@ -957,11 +957,11 @@ textarea::placeholder {
 }
 
 html {
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  overflow: hidden;
 }
 body {
-  overflow: visible;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
 }
 main {
   overflow: visible;
