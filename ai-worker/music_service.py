@@ -4,7 +4,6 @@ import ctypes
 from ctypes import wintypes
 import hmac
 import json
-import mimetypes
 import os
 from pathlib import Path
 import re
@@ -159,6 +158,14 @@ class Music:
         folder.mkdir(parents=True, exist_ok=True)
         self.cv = threading.Condition()
         self.settings = DEFAULTS.copy()
+        language = os.environ.get("RIKAI_MUSIC_LOCALE", "fr")
+        if language in ("en", "es", "ru", "ja", "zh"):
+            i = ("en", "es", "ru", "ja", "zh").index(language)
+            labels = json.loads(
+                (ASSETS / "music-locales.json").read_text(encoding="utf-8")
+            )
+            for k in ("idleTitle", "idleArtist"):
+                self.settings[k] = labels[self.settings[k]][i]
         self.client = os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "")
         self.read_key = secrets.token_urlsafe(30)
         path = folder / "widget.json"
@@ -438,7 +445,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.output(
                 200,
                 file.read_bytes(),
-                mimetypes.guess_type(name)[0] or "application/octet-stream",
+                {
+                    ".js": "text/javascript",
+                    ".css": "text/css",
+                    ".svg": "image/svg+xml",
+                    ".ttf": "font/ttf",
+                    ".json": "application/json",
+                    ".jpg": "image/jpeg",
+                }[file.suffix],
                 True,
             )
         self.output(404)

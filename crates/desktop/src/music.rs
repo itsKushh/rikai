@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Stdio};
@@ -30,6 +30,7 @@ impl Drop for Service {
 impl Service {
     fn start() -> Result<Self> {
         let child = crate::worker::command()?
+            .env("RIKAI_MUSIC_LOCALE", crate::i18n::code())
             .arg("--music-service")
             .arg(folder()?)
             .creation_flags(0x08000000)
@@ -83,17 +84,27 @@ pub(super) struct Surface {
     web: WebView,
     shown: Cell<bool>,
     bounds: Cell<Option<Bounds<Pixels>>>,
+    keys: RefCell<[String; 2]>,
     palette: Cell<(bool, &'static str)>,
 }
 
 impl Surface {
-    fn new(url: &str, light: bool, w: &Window, cx: &App) -> Result<Self> {
+    fn new(
+        url: &str,
+        light: bool,
+        keys: [String; 2],
+        tx: mpsc::Sender<Event>,
+        w: &Window,
+        cx: &App,
+    ) -> Result<Self> {
         let mut context = WebContext::new(Some(folder()?.join("WebView2")));
         let language = crate::i18n::code();
         let fonts = serde_json::to_string(&cx.text_system().all_font_names())?;
         let allowed = url.to_owned();
+        let trusted = url.to_owned();
+        let bindings = serde_json::to_string(&keys)?;
         let init = format!(
-            "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiFonts={fonts};"
+            "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiFonts={fonts};window.rikaiKeys={bindings};"
         );
         let web = WebViewBuilder::new_with_web_context(&mut context)
             .with_visible(false)
@@ -101,6 +112,18 @@ impl Surface {
             .with_devtools(false)
             .with_browser_accelerator_keys(false)
             .with_initialization_script(init)
+            .with_ipc_handler(move |req| {
+                if req.uri().to_string() != trusted {
+                    return;
+                }
+                if req.body() == "fonts" {
+                    let _ = tx.send(Event::MusicFonts);
+                } else if let Some(code) = req.body().strip_prefix("shortcut:")
+                    && code.len() <= 96
+                {
+                    let _ = tx.send(Event::MusicShortcut(code.to_owned()));
+                }
+            })
             .with_navigation_handler(move |candidate| candidate == allowed)
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
             .with_url(url)
@@ -110,6 +133,7 @@ impl Surface {
             web,
             shown: Cell::new(false),
             bounds: Cell::new(None),
+            keys: RefCell::new(keys),
             palette: Cell::new((light, language)),
         })
     }
@@ -139,7 +163,23 @@ impl Surface {
         }
     }
 
-    fn appearance(&self, light: bool) {
+    pub(super) fn refresh_fonts(&self, cx: &App) {
+        if let Ok(fonts) = serde_json::to_string(&cx.text_system().all_font_names()) {
+            let _ = self
+                .web
+                .evaluate_script(&format!("window.musicFontsReady?.({fonts})"));
+        }
+    }
+
+    fn appearance(&self, light: bool, keys: [String; 2]) {
+        if keys != *self.keys.borrow() {
+            if let Ok(bindings) = serde_json::to_string(&keys) {
+                let _ = self
+                    .web
+                    .evaluate_script(&format!("window.rikaiKeys={bindings}"));
+            }
+            *self.keys.borrow_mut() = keys;
+        }
         let language = crate::i18n::code();
         if self.palette.replace((light, language)) != (light, language) {
             let _=self.web.evaluate_script(&format!("window.rikaiLight={light};window.rikaiLocale='{language}';window.musicAppearance?.({light},'{language}')"));
@@ -189,18 +229,22 @@ impl Desk {
     }
 
     pub(super) fn music_layout(&mut self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let keys = [
+            self.key_for("record_key").to_owned(),
+            self.key_for("clip_key").to_owned(),
+        ];
         let light = cx.global::<Palette>().base == Palette::new(true).base;
         if self.music.surface.is_none()
             && self.music.error.is_empty()
             && let Some(svc) = &self.music.service
         {
-            match Surface::new(&svc.editor, light, w, cx) {
+            match Surface::new(&svc.editor, light, keys.clone(), self.tx.clone(), w, cx) {
                 Ok(surface) => self.music.surface = Some(Rc::new(surface)),
                 Err(err) => self.music.error = format!("{err:#}"),
             }
         }
         if let Some(surface) = self.music.surface.clone() {
-            surface.appearance(light);
+            surface.appearance(light, keys);
             return canvas(move |bounds, _, _| surface.place(bounds), |_, _, _, _| {})
                 .size_full()
                 .into_any_element();

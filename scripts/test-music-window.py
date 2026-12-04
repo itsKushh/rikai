@@ -57,7 +57,7 @@ def run(exe, out):
                             "locale": "fr",
                             "theme": "Sombre",
                             "hardware_rendering": False,
-                            "auto_updates": False,
+                            "updates_auto": False,
                         }
                     ),
                 ),
@@ -96,6 +96,10 @@ def run(exe, out):
                 expect(page.locator(".mw-copy strong")).to_have_text("Lisière")
                 page.evaluate("document.fonts.ready")
                 page.screenshot(path=out / "appearance.png")
+                page.locator('[data-act="fonts"]').click()
+                expect(page.locator("#notice")).to_contain_text("Familles disponibles")
+                page.locator('[data-act="play"]').hover()
+                expect(page.get_by_role("tooltip")).to_have_text("Simuler une pause")
                 page.get_by_role("tab", name="Animations").click()
                 page.locator('[data-choice="enter"]').click()
                 page.get_by_role("option", name="Échelle").click()
@@ -122,6 +126,11 @@ def run(exe, out):
                     "Verified installed native window, source rendering, settings and playback transitions."
                 )
         finally:
+            if not (out / "window.png").exists():
+                try:
+                    ImageGrab.grab(all_screens=True).save(out / "startup.png")
+                except OSError:
+                    pass
             proc.terminate()
             proc.wait(timeout=15)
             log = folder / "technique.log"

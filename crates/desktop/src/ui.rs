@@ -112,6 +112,8 @@ mod system_load;
 mod taskbar;
 enum Event {
     MusicService(Result<music::Service>),
+    MusicFonts,
+    MusicShortcut(String),
     MarkAudio(u64, i64, Result<tempfile::TempDir>),
     MediaProbe(PathBuf, Result<(tempfile::TempDir, Value)>),
     Imported(String, String, Value, Result<(tempfile::TempDir, Value)>),
@@ -796,6 +798,19 @@ impl Desk {
     }
     fn apply(&mut self, event: Event, cx: &App) -> Result<()> {
         match event {
+            Event::MusicFonts => {
+                if self.page == Page::Music
+                    && let Some(view) = &self.music.surface
+                {
+                    view.refresh_fonts(cx);
+                }
+            }
+            Event::MusicShortcut(code) => {
+                if self.page == Page::Music && !self.release_was_open && self.confirmation.is_none()
+                {
+                    self.use_capture_shortcut(&code, cx);
+                }
+            }
             Event::MusicService(result) => {
                 self.music.starting = false;
                 match result {

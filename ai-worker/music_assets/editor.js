@@ -49,7 +49,7 @@ function tool(label, act, glyph) {
     act +
     '" aria-label="' +
     esc(tr(label)) +
-    '" title="' +
+    '" data-tip="' +
     esc(tr(label)) +
     '">' +
     icon(glyph) +
@@ -236,6 +236,9 @@ function controls() {
     section(
       "Typographie",
       field("Famille de caractères", "font") +
+        "<div>" +
+        button("Charger les polices installées", "fonts", "text", "link") +
+        "</div>" +
         range("Taille du titre", "size", 14, 28, 1, "px") +
         range("Taille de l’artiste", "artistSize", 10, 18, 1, "px"),
     )
@@ -249,7 +252,7 @@ function updateControls() {
     ["change", "Changement de morceau"],
   ]) {
     const b = $('[data-act="test-' + k + '"]');
-    if (b) b.title = b.ariaLabel = tr("Rejouer") + " · " + tr(l);
+    if (b) b.dataset.tip = b.ariaLabel = tr("Rejouer") + " · " + tr(l);
   }
 }
 function syncPill() {
@@ -306,7 +309,7 @@ function layout() {
           m +
           '" aria-label="' +
           esc(tr("Fond de l’aperçu") + " · " + tr(m)) +
-          '" title="' +
+          '" data-tip="' +
           esc(tr(m)) +
           '" aria-pressed="' +
           (mat === m) +
@@ -409,6 +412,8 @@ function apply(frameNew) {
     !first && frame.sequence !== frameNew.sequence ? frameNew.event : "";
   frame = frameNew;
   revision = frame.rev;
+  if (frame.message && $("#login-msg"))
+    $("#login-msg").textContent = tr(frame.message);
   cfg = { ...frame.settings, ...Object.fromEntries(dirty) };
   if (newLayout) {
     layout();
@@ -658,6 +663,13 @@ document.addEventListener("click", async (e) => {
     if (!a) return;
     if (a.startsWith("test-")) return testMotion(a.slice(5));
     if (a === "account") account();
+    if (a === "fonts") {
+      if (window.ipc) window.ipc.postMessage("fonts");
+      else if (window.queryLocalFonts)
+        window.musicFontsReady(
+          (await window.queryLocalFonts()).map((f) => f.family),
+        );
+    }
     if (a === "close") $("#music-dialog").close();
     if (a === "login") {
       const input = $("#client");
@@ -786,3 +798,90 @@ window.musicAppearance = (light, language) => {
   );
   document.fonts.ready.then(syncPill);
 })();
+
+window.musicFontsReady = (fonts) => {
+  options.font = [...new Set(["Inter", ...fonts])].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  notify(tr("Familles disponibles") + " · " + options.font.length);
+};
+document.addEventListener("keydown", (event) => {
+  if (
+    event.repeat ||
+    event.isComposing ||
+    menu ||
+    $("#music-dialog").open ||
+    event.target.closest(
+      "input:not([type=range]):not([type=checkbox]),textarea,[contenteditable=true]",
+    )
+  )
+    return;
+  const aliases = {
+    " ": "space",
+    Escape: "escape",
+    ArrowDown: "down",
+    ArrowUp: "up",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+  };
+  const key = [
+    event.ctrlKey && "ctrl",
+    event.altKey && "alt",
+    event.metaKey && "win",
+    event.shiftKey && "shift",
+    aliases[event.key] || event.key.toLowerCase(),
+  ]
+    .filter(Boolean)
+    .join("-");
+  if (window.rikaiKeys?.includes(key)) {
+    event.preventDefault();
+    window.ipc?.postMessage("shortcut:" + key);
+  }
+});
+$("#music-dialog").addEventListener("click", (event) => {
+  if (event.target !== event.currentTarget) return;
+  const r = event.currentTarget.getBoundingClientRect();
+  if (
+    event.clientX < r.left ||
+    event.clientX > r.right ||
+    event.clientY < r.top ||
+    event.clientY > r.bottom
+  )
+    event.currentTarget.close();
+});
+let tipTimer;
+const hint = document.createElement("div");
+hint.className = "hint";
+hint.hidden = true;
+hint.setAttribute("role", "tooltip");
+document.body.append(hint);
+function hideTip() {
+  clearTimeout(tipTimer);
+  hint.hidden = true;
+}
+document.addEventListener("pointerover", (e) => {
+  const target = e.target.closest("[data-tip]");
+  if (!target) return;
+  hideTip();
+  tipTimer = setTimeout(() => {
+    if (!target.isConnected) return;
+    (target.closest("dialog[open]") || document.body).append(hint);
+    hint.textContent = target.dataset.tip;
+    hint.hidden = false;
+    const b = target.getBoundingClientRect();
+    hint.style.left =
+      Math.max(
+        5,
+        Math.min(
+          innerWidth - hint.offsetWidth - 5,
+          b.left + (b.width - hint.offsetWidth) / 2,
+        ),
+      ) + "px";
+    hint.style.top =
+      (b.bottom + hint.offsetHeight + 8 <= innerHeight
+        ? b.bottom + 6
+        : b.top - hint.offsetHeight - 6) + "px";
+  }, 425);
+});
+for (const event of ["pointerout", "pointerdown", "scroll", "resize"])
+  window.addEventListener(event, hideTip, true);

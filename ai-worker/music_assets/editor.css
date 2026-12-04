@@ -1027,3 +1027,21 @@ main {
     scroll-behavior: auto !important;
   }
 }
+
+@keyframes pop {
+  from {
+    opacity: 0.4;
+    transform: translateY(3px);
+  }
+}
+.hint {
+  position: fixed;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 4px 8px;
+  z-index: 45;
+  color: var(--text);
+  font-size: 11px;
+  pointer-events: none;
+}

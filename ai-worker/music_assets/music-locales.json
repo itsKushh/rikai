@@ -607,5 +607,19 @@
   "Длительность",
   "長さ",
   "时长"
+ ],
+ "Charger les polices installées": [
+  "Load installed fonts",
+  "Cargar fuentes instaladas",
+  "Загрузить установленные шрифты",
+  "インストール済みフォントを読み込む",
+  "加载已安装的字体"
+ ],
+ "Familles disponibles": [
+  "Available font families",
+  "Familias disponibles",
+  "Доступные гарнитуры",
+  "利用可能なフォント",
+  "可用字体"
  ]
 }

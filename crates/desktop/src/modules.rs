@@ -455,7 +455,7 @@ impl Desk {
         .child(label("Durée des extraits"))
         .child(self.budget(budgets::Budget::ClipSeconds, cx))
     }
-    fn key_for(&self, key: &str) -> &str {
+    pub(in crate::ui) fn key_for(&self, key: &str) -> &str {
         self.settings[key]
             .as_str()
             .unwrap_or(if key == "record_key" { "f8" } else { "f9" })
@@ -546,6 +546,10 @@ impl Desk {
         {
             return false;
         }
+        self.use_capture_shortcut(&code, cx)
+    }
+
+    pub(in crate::ui) fn use_capture_shortcut(&mut self, code: &str, cx: &App) -> bool {
         let result = if code == self.key_for("clip_key") && self.ctl.is_some() {
             self.mark_excerpt()
         } else if code == self.key_for("record_key") && !self.busy() {
