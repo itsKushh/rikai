@@ -268,9 +268,21 @@ def run(exe, out, player=None, fixture_env=None):
                 raise RuntimeError("The installed WebView2 editor did not open")
             with sync_playwright() as pw:
                 browser = pw.chromium.connect_over_cdp(endpoint(port))
-                page = next(
-                    p for c in browser.contexts for p in c.pages if "/edit/" in p.url
-                )
+                # A WebView target can appear in /json/list before Playwright
+                # has attached its page and received the first navigation event.
+                cdp = browser.new_browser_cdp_session()
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    cdp.send("Target.getTargets")
+                    pages = [pg for ctx in browser.contexts for pg in ctx.pages]
+                    page = next((pg for pg in pages if "/edit/" in pg.url), None)
+                    if page is not None:
+                        break
+                    time.sleep(0.08)
+                else:
+                    origins = [pg.url.split("/", 3)[:3] for pg in pages]
+                    raise RuntimeError(f"WebView editor did not navigate; origins: {origins}")
+                cdp.detach()
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 expect(page.locator("h1")).to_have_text("Musique en direct")

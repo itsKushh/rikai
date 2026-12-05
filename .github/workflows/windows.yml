@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       package_run:
-        description: "Vérifier à nouveau l’installeur d’une compilation main (facultatif)"
+        description: "Retester un installeur de la même branche (facultatif)"
         type: string
         required: false
   pull_request:
@@ -71,18 +71,7 @@ jobs:
         if: inputs.music_preview
         timeout-minutes: 8
         shell: pwsh
-        run: |
-          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue
-          if (-not $runtime) {
-            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
-            $sig = Get-AuthenticodeSignature $bootstrap
-            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'Signature WebView2 invalide.' }
-            $setup = Start-Process $bootstrap -ArgumentList '/silent','/install' -PassThru -Wait
-            if ($setup.ExitCode -ne 0) { throw "WebView2 : $($setup.ExitCode)" }
-          }
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          uv run --isolated --no-project --python 3.12 --with playwright --with pillow --with cryptography --with requests python scripts/test-music-window.py "$env:RUNNER_TEMP/Rikai-install-$version/rikai.exe" dist/music-previews
+        run: ./scripts/test-spotify-window.ps1
       - uses: actions/upload-artifact@v4
         if: always() && inputs.music_preview
         with:
@@ -111,13 +100,13 @@ jobs:
         run: |
           if ($env:PACKAGE_RUN -notmatch '^[0-9]+$') { throw 'Identifiant de compilation invalide.' }
           $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $run.head_branch -ne 'main' -or $run.event -notin 'push','workflow_dispatch' -or
+          if ($LASTEXITCODE -ne 0 -or $run.head_branch -ne $env:GITHUB_REF_NAME -or $run.event -notin 'push','workflow_dispatch' -or
               $run.path -ne '.github/workflows/windows.yml' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) {
-            throw 'Compilation main de Rikai requise.'
+            throw 'Compilation Rikai de la même branche requise.'
           }
           git merge-base --is-ancestor $run.head_sha HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Révision de compilation étrangère à cet historique.' }
-          git diff --quiet $run.head_sha HEAD -- . ':(exclude).github/workflows/windows.yml' ':(exclude)scripts/test-installer-ui.ps1' ':(exclude)scripts/TestInstallerWindow.cs'
+          git diff --quiet $run.head_sha HEAD -- . ':(exclude).github/workflows/windows.yml' ':(exclude)scripts/test-installer-ui.ps1' ':(exclude)scripts/TestInstallerWindow.cs' ':(exclude)scripts/test-music-window.py' ':(exclude)scripts/test-spotify-window.ps1'
           if ($LASTEXITCODE -ne 0) { throw 'Les sources ont changé. Lancez une nouvelle compilation.' }
       - uses: actions/download-artifact@v4
         with:
@@ -125,6 +114,22 @@ jobs:
           path: dist
           github-token: ${{ github.token }}
           run-id: ${{ inputs.package_run || github.run_id }}
+      - uses: astral-sh/setup-uv@v6
+        if: inputs.package_run && inputs.music_preview
+        with:
+          version: "0.13.9"
+      - name: Vérifier Spotify dans la version installée
+        if: inputs.package_run && inputs.music_preview
+        shell: pwsh
+        run: |
+          ./scripts/test-install.ps1
+          ./scripts/test-spotify-window.ps1
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.package_run && inputs.music_preview
+        with:
+          name: Rikai-Music-Previews
+          path: dist/music-previews/*.png
+          if-no-files-found: warn
       - name: Tester le parcours guidé, son annulation et sa reprise
         timeout-minutes: 10
         shell: powershell
