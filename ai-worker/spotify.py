@@ -240,7 +240,7 @@ def retry_after(response, default):
 
 
 def cover_color(url, http):
-    """Sample an album once for its tint. OBS displays the original artwork."""
+    """Sample an album once for its tint."""
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.hostname not in (
         "i.scdn.co",

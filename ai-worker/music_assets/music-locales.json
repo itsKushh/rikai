@@ -188,13 +188,6 @@
   "ジャケットをぼかした背景",
   "模糊封面背景"
  ],
- "La pochette Spotify est affichée dans sa forme originale.": [
-  "Spotify artwork is shown in its original form.",
-  "La portada de Spotify se muestra en su forma original.",
-  "Обложка Spotify отображается в исходном виде.",
-  "Spotify のジャケットは元の画像のまま表示します。",
-  "Spotify 封面按原样显示。"
- ],
  "Espacement des panneaux": [
   "Panel spacing",
   "Espacio entre paneles",
@@ -600,5 +593,89 @@
   "В этой версии Rikai вход через Spotify недоступен.",
   "このバージョンの Rikai では Spotify に接続できません。",
   "此版本的 Rikai 暂不支持连接 Spotify。"
+ ],
+ "Disposition": [
+  "Layout",
+  "Disposición",
+  "Компоновка",
+  "レイアウト",
+  "布局"
+ ],
+ "Apparence du widget": [
+  "Widget layout",
+  "Diseño del widget",
+  "Вид виджета",
+  "ウィジェットのスタイル",
+  "组件样式"
+ ],
+ "Classique": [
+  "Classic",
+  "Clásico",
+  "Классический",
+  "クラシック",
+  "经典"
+ ],
+ "Compact": [
+  "Compact",
+  "Compacto",
+  "Компактный",
+  "コンパクト",
+  "紧凑"
+ ],
+ "Affiche": [
+  "Poster",
+  "Póster",
+  "Постер",
+  "ポスター",
+  "海报"
+ ],
+ "Vinyle": [
+  "Vinyl",
+  "Vinilo",
+  "Винил",
+  "レコード",
+  "黑胶唱片"
+ ],
+ "Vinyle décalé": [
+  "Offset vinyl",
+  "Vinilo lateral",
+  "Винил сбоку",
+  "左寄せレコード",
+  "左置黑胶"
+ ],
+ "Fond du panneau": [
+  "Panel background",
+  "Fondo del panel",
+  "Фон панели",
+  "パネルの背景",
+  "面板背景"
+ ],
+ "Faire tourner le disque": [
+  "Spin the record",
+  "Girar el disco",
+  "Вращать пластинку",
+  "レコードを回転",
+  "旋转唱片"
+ ],
+ "Sens de rotation": [
+  "Spin direction",
+  "Sentido de giro",
+  "Направление вращения",
+  "回転方向",
+  "旋转方向"
+ ],
+ "Horaire": [
+  "Clockwise",
+  "Horario",
+  "По часовой стрелке",
+  "時計回り",
+  "顺时针"
+ ],
+ "Antihoraire": [
+  "Counterclockwise",
+  "Antihorario",
+  "Против часовой стрелки",
+  "反時計回り",
+  "逆时针"
  ]
 }

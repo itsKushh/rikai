@@ -81,7 +81,7 @@ def spotify_fixture(root):
             title = player["title"]
             print("Fixture returned playback", title, flush=True)
             self.respond({"is_playing": player["playing"], "progress_ms": 1000, "item": {
-                "id": title, "name": title, "artists": [{"name": "Artiste test"}],
+                "id": title, "name": title, "artists": [{"name": player.get("artist", "Artiste test")}],
                 "album": {"images": [{"url": ("https://i.scdn.co/image/0" if title == "Premier morceau" else "https://i.scdn.co/image/1"), "width": 300}]}}})
 
     class FixtureConnection(BaseHTTPRequestHandler):

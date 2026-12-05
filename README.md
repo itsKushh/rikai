@@ -54,9 +54,9 @@ Pour distinguer plusieurs personnes sur un même micro, installez **Identificati
 
 Ouvrez **Modules → Musique en direct**, puis cliquez sur **Connecter Spotify**. Autorisez Rikai à lire le morceau en cours dans le navigateur. La connexion est reconnue automatiquement dans Rikai.
 
-Copiez l’adresse indiquée dans **Source navigateur OBS** et collez-la dans une source navigateur de **480 × 120 px** sur le même PC. Rikai renouvelle la lecture en arrière-plan pendant que vous utilisez ses autres modules. L’adresse de la source est conservée au redémarrage. L’éditeur utilise Microsoft Edge WebView2. Le raccourci de lancement `rikai.exe --module=spotify` ouvre directement la configuration.
+Copiez l’adresse indiquée dans **Source navigateur OBS** et collez-la dans une source navigateur aux dimensions indiquées à côté du bouton de copie (**480 × 120 px** en mode classique) sur le même PC. Rikai renouvelle la lecture en arrière-plan pendant que vous utilisez ses autres modules. L’adresse de la source est conservée au redémarrage. L’éditeur utilise Microsoft Edge WebView2. Le raccourci de lancement `rikai.exe --module=spotify` ouvre directement la configuration.
 
-Les boutons de l’aperçu permettent d’essayer les transitions. Les réglages de pause et d’affichage au changement de titre pilotent la sortie à l’antenne. L’illustration Spotify reste intacte. Rikai peut en utiliser la teinte pour le fond et le halo. Les images personnelles et celles de démonstration peuvent également servir de fond flouté. Crédits des images de démonstration : NASA (PIA12348, AS08-14-2383, PIA12110).
+Les boutons de l’aperçu permettent d’essayer les transitions. Les réglages de pause et d’affichage au changement de titre pilotent la sortie à l’antenne. Dans **Apparence**, choisissez Classique, Compact, Affiche, Vinyle ou Vinyle décalé. Les vinyles peuvent tourner dans les deux sens. Le halo de la pochette et le fond flouté du panneau se règlent séparément. Le titre et les artistes défilent lentement en aller-retour lorsqu’ils dépassent leur espace. Crédits des images de démonstration : NASA (PIA12348, AS08-14-2383, PIA12110).
 
 ### Configuration de l’éditeur pour la distribution
 

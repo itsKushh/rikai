@@ -940,9 +940,7 @@ textarea::placeholder {
   .music-controls {
     padding: 14px 10px;
   }
-  .music-stage .music-widget {
-    height: 70px;
-  }
+
   .music-pane-head {
     padding: 3px 4px 8px;
   }
@@ -1086,4 +1084,10 @@ main {
 }
 @media (prefers-reduced-motion: reduce) {
   .copy-size, .copy-action.copied .copy-size { transition: none; transform: none; }
+}
+
+.music-stage .mw-viewport { position: absolute; inset: 12px; }
+.music-stage { min-height: clamp(258px, calc(var(--app-height) * .39), 450px); }
+@media (max-width: 700px) {
+  .music-stage { min-height: 214px; }
 }

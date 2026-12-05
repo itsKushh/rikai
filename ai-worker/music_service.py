@@ -38,7 +38,12 @@ DEMO = [
         tint="#a27f58",
     ),
 ]
+LAYOUTS = ["Classique", "Compact", "Affiche", "Vinyle", "Vinyle décalé"]
+
 DEFAULTS = dict(
+    layout="Classique",
+    spin=True,
+    direction="Horaire",
     tone="Sombre",
     font="Inter",
     size=21,
@@ -64,6 +69,8 @@ DEFAULTS = dict(
 )
 MOTIONS = ["Fondu", "Glissement", "Échelle", "Aucune"]
 CHOICES = dict(
+    layout=LAYOUTS,
+    direction=["Horaire", "Antihoraire"],
     tone=["Sombre", "Clair"],
     enter=MOTIONS,
     exit=MOTIONS,
@@ -79,6 +86,9 @@ LIMITS = dict(
     showFor=(1, 60),
 )
 VISUAL = (
+    "layout",
+    "spin",
+    "direction",
     "tone",
     "font",
     "size",

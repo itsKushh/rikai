@@ -185,6 +185,40 @@ def verify_native_overlays(page, handle, out):
     expect(page.locator(".music-widget")).to_have_css("--mw-font", '"Consolas"')
 
 
+def verify_widget_layouts(page, obs, player, out):
+    root, blur = obs.locator(".music-widget"), page.locator('[data-check="blur"]')
+    expect(blur).to_be_enabled()
+    blur.uncheck()
+    expect(root.locator(".mw-image")).to_have_css("opacity", "0")
+    blur.check()
+    expect(root.locator(".mw-image")).to_have_css("opacity", "0.64")
+    assert root.locator(".mw-image").evaluate("e => getComputedStyle(e).backgroundImage.includes('i.scdn.co')")
+    assert "Spotify" not in root.inner_text()
+    obs.evaluate("window.originalCover = document.querySelector('.mw-cover')")
+    for label, style in [("Compact", "compact"), ("Affiche", "poster"), ("Vinyle", "vinyl"), ("Vinyle décalé", "offset"), ("Classique", "classic")]:
+        page.locator('[data-choice="layout"]').click()
+        page.get_by_role("option", name=label, exact=True).click()
+        expect(root).to_have_attribute("data-layout", style)
+        obs.wait_for_timeout(650)
+        assert obs.evaluate("window.originalCover === document.querySelector('.mw-cover')")
+        assert abs(root.bounding_box()["x"] - 8) < 1
+        root.screenshot(path=out / f"widget-{style}.png", omit_background=True)
+        if style == "offset":
+            page.locator('[data-choice="direction"]').click()
+            page.get_by_role("option", name="Antihoraire").click()
+            obs.wait_for_function("document.querySelector('.mw-turn').getAnimations().some(a => a.playbackRate === -1)")
+            page.locator('[data-check="spin"]').uncheck()
+            obs.wait_for_function("document.querySelector('.mw-turn').getAnimations().some(a => a.playState === 'paused')")
+    player.update(title="Les longues journées de décembre — " * 4, artist="Ensemble et artistes invités — " * 5)
+    for view in (page, obs):
+        for line in (".mw-title", ".mw-artist"):
+            expect(view.locator(line)).to_have_attribute("data-scroll", "true", timeout=14000)
+            assert view.locator(line).evaluate("e => e.firstElementChild.getAnimations()[0].effect.getTiming().direction") == "alternate"
+        assert abs(view.locator(".music-widget").bounding_box()["x"] - view.locator(".mw-viewport").bounding_box()["x"]) < 1
+    player.update(title="Reprise", artist="Artiste test")
+    expect(obs.locator(".mw-artist")).to_have_attribute("data-scroll", "false", timeout=14000)
+
+
 def verify_following(page, pw, handle, folder, player, out):
     # A second Chromium process is an independent 800 × 600 source, as in OBS.
     state = json.loads((folder / "music/widget.json").read_text(encoding="utf-8"))
@@ -215,6 +249,7 @@ def verify_following(page, pw, handle, folder, player, out):
         wait_editor(handle, True)
         expect(page.locator(".mw-copy strong")).to_have_text("Reprise", timeout=10000)
         native_frame(handle).save(out / "lecture-reprise.png")
+        verify_widget_layouts(page, obs, player, out)
         print("Installed Rikai and independent browser followed track, pause and resume with the account dialog open.")
 
 

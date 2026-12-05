@@ -62,6 +62,8 @@ const tabIcons = {
   Visibilité: "clock-rotate-anticlockwise",
 };
 const options = {
+  layout: Object.keys(widgetLayouts),
+  direction: ["Horaire", "Antihoraire"],
   tone: ["Sombre", "Clair"],
   font: window.rikaiFonts || ["Inter", "Segoe UI", "Arial"],
   idleMode: ["Afficher la carte", "Masquer la carte"],
@@ -86,13 +88,12 @@ function field(label, k) {
     "</button></div>"
   );
 }
-function toggle(label, k, disabled = false) {
+function toggle(label, k) {
   return (
     '<label class="graphics"><input type="checkbox" role="switch" data-check="' +
     k +
     '" ' +
     (cfg[k] ? "checked " : "") +
-    (disabled ? "disabled" : "") +
     "><span>" +
     esc(tr(label)) +
     "</span></label>"
@@ -225,7 +226,20 @@ function controls() {
   }
   return (
     section(
-      "Couleurs",
+      "Disposition",
+      field("Apparence du widget", "layout") +
+        (cfg.layout === "Classique" ? range("Espacement des panneaux", "gap", 0, 16, 1, "px") : ""),
+    ) +
+    section(
+      "Pochette",
+      toggle("Halo derrière la pochette", "glow") +
+        (widgetLayouts[cfg.layout]?.vinyl
+          ? toggle("Faire tourner le disque", "spin") +
+            dependent("spin", cfg.spin, field("Sens de rotation", "direction"))
+          : ""),
+    ) +
+    section(
+      "Fond du panneau",
       field("Thème du widget", "tone") +
         toggle("Couleur de la pochette", "dynamic") +
         dependent(
@@ -236,20 +250,8 @@ function controls() {
             '<input type="color" data-color value="' +
             esc(cfg.color) +
             '"></label>',
-        ),
-    ) +
-    section(
-      "Pochette",
-      toggle("Halo derrière la pochette", "glow") +
-        toggle("Fond de pochette flouté", "blur", frame.track.spotify) +
-        (frame.track.spotify
-          ? "<small>" +
-            esc(
-              tr("La pochette Spotify est affichée dans sa forme originale."),
-            ) +
-            "</small>"
-          : "") +
-        range("Espacement des panneaux", "gap", 0, 16, 1, "px"),
+        ) +
+        toggle("Fond de pochette flouté", "blur"),
     ) +
     section(
       "Typographie",
@@ -282,6 +284,7 @@ function syncPill() {
   }
 }
 function layout() {
+  widgetDispose($(".music-widget"));
   closeMenu(false);
   const tabs = Object.entries(tabIcons)
     .map(
@@ -339,13 +342,13 @@ function layout() {
     "</div></div>" +
     '<div class="music-stage" data-mat="' +
     mat +
-    '"><div class="music-widget"></div><span class="music-stage-note" aria-live="polite"></span></div><div class="music-preview-foot"><div><strong id="music-status"></strong><small id="music-caption"></small></div><div class="actions" id="music-transport"></div></div></section>' +
+    '"><div class="mw-viewport"><div class="music-widget"></div></div><span class="music-stage-note" aria-live="polite"></span></div><div class="music-preview-foot"><div><strong id="music-status"></strong><small id="music-caption"></small><button class="link" data-act="track" hidden>Spotify ↗</button></div><div class="actions" id="music-transport"></div></div></section>' +
     '<section class="panel music-source"><div><h3>' +
     esc(tr("Source navigateur OBS")) +
     "</h3><small>" +
     esc(tr("Adresse locale en lecture seule")) +
     "</small></div>" +
-    '<div class="copy-action"><span class="copy-size" aria-hidden="true">480 × 120 px</span>' +
+    '<div class="copy-action"><span class="copy-size" aria-hidden="true"></span>' +
     button("Copier l’adresse", "copy", "duplicate") +
     "</div></section></aside></div></section>";
   updateControls();
@@ -384,6 +387,7 @@ function paint(event = "", preview = false) {
       tint: cfg.idleTint,
     };
   widgetView(root, { track, cfg });
+  $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
   animateWidget(
     root,
     event,
@@ -402,6 +406,9 @@ function paint(event = "", preview = false) {
   $("#music-caption").textContent =
     tr(frame.message) ||
     (frame.account ? "Spotify" : status + " · " + tr("Démonstration"));
+  const trackLink = $('[data-act="track"]');
+  trackLink.hidden = !frame.track.url || !frame.account;
+  if (!trackLink.hidden && !frame.message) $("#music-caption").textContent = "";
   $(".music-stage-note").textContent = preview
     ? tr(
         { in: "Entrée", out: "Sortie", change: "Changement de morceau" }[event],
@@ -425,8 +432,6 @@ function apply(frameNew) {
   if (frameNew.rev <= revision && frame) return;
   const first = !frame,
     newLayout = first || frameNew.account !== frame.account;
-  const artChanged =
-    !first && Boolean(frameNew.track.spotify) !== Boolean(frame.track.spotify);
   const event =
     !first && frame.sequence !== frameNew.sequence ? frameNew.event : "";
   frame = frameNew;
@@ -436,12 +441,16 @@ function apply(frameNew) {
     notify(frame.message);
   }
   lastMessage = frame.message;
+  const previous = cfg;
   cfg = { ...frame.settings, ...Object.fromEntries(dirty) };
   if (newLayout) {
     layout();
     if (frame.account) accountDialog("closed");
   } else {
-    if (artChanged) updateControls();
+    if (Object.keys(cfg).some(k => cfg[k] !== previous[k])) {
+      closeMenu(false);
+      updateControls();
+    }
     paint(event);
   }
 }
@@ -506,7 +515,7 @@ function notify(msg) {
   const copied = msg === "Adresse copiée.";
   const hint = $(".copy-action");
   hint?.classList.toggle("copied", copied);
-  if (copied) n.setAttribute("aria-label", n.textContent + " 480 × 120 px");
+  if (copied) n.setAttribute("aria-label", n.textContent + " " + $(".copy-size").textContent);
   else n.removeAttribute("aria-label");
   noticeTimer = setTimeout(() => {
     n.hidden = true;
@@ -718,14 +727,10 @@ document.addEventListener("click", async (e) => {
       );
       return;
     }
-    if (b.matches(".mw-credit")) {
-      e.preventDefault();
-      await post("track", {});
-      return;
-    }
     const a = b.dataset.act;
     if (!a) return;
     if (a.startsWith("test-")) return testMotion(a.slice(5));
+    if (a === "track") await post("track", {});
     if (a === "account") await account();
     if (a === "fonts") {
       if (window.ipc) window.ipc.postMessage("fonts");
