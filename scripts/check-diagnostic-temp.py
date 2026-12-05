@@ -1,11 +1,13 @@
 from pathlib import Path
 import tempfile,threading,subprocess,os,time,json
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+requests_seen=[]
 class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
-  elapsed=time.monotonic()-started
-  if elapsed < 4: time.sleep(3)
-  val={'visible':elapsed<8,'track':{'title':'Essai 2' if elapsed>4 else 'Essai','artist':'Artiste'}}
+  requests_seen.append(1)
+  index=len(requests_seen)
+  if index == 1: time.sleep(4)
+  val={'visible':index<4,'track':{'title':'Essai 2' if index>2 else 'Essai','artist':'Artiste'}}
   data=json.dumps(val).encode()
   self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers()
   try:self.wfile.write(data)
@@ -18,7 +20,6 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',4382
  r=subprocess.run([os.environ['COMSPEC'],'/d','/c','scripts\\diagnostic-obs.cmd'],env={**os.environ,'LOCALAPPDATA':tmp,'TEMP':tmp},input=b'\r\n',stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=40)
  print(r.stdout.decode('utf-8','replace').encode('ascii','backslashreplace'),flush=True)
  f=next(base.glob('Rikai-OBS-*.txt')).read_text(encoding='utf-8-sig')
- for token in ['Premier','placeholder']: pass
  assert 'Aucune réponse' in f and 'Visible' in f and 'Masqué' in f and 'Terminé' in f,f
  assert 'a'*40 not in f
  print('Windows CMD: timeout, visible/hidden and persisted transcript verified.')

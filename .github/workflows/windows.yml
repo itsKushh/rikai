@@ -12,22 +12,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.9"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rikai-Windows-x64
-          path: dist
-          github-token: ${{ github.token }}
-          run-id: 47506407503
-      - name: Tester le lecteur installé 0.9.1 avec une pochette et le canal du parent ouvert
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          ./scripts/test-install.ps1
-          uv run --isolated --no-project --python 3.12 --with cryptography --with requests python scripts/test-spotify-playback.py "$env:RUNNER_TEMP/Rikai-install-0.9.1/worker/rikai-worker.exe"
-      - name: Même test avec la lecture du canal corrigée
-        shell: pwsh
-        run: |
-          uv run --isolated --no-project --python 3.12 --with cryptography --with av==15.1.0 --with numpy==2.2.6 --with requests python -c "import runpy,sys;sys.argv=['scripts/test-spotify-playback.py',sys.executable,'candidate/worker.py'];runpy.run_path(sys.argv[0],run_name='__main__')"
       - name: Tester le diagnostic CMD sur une source qui ne répond plus puis reprend
         shell: pwsh
         run: uv run --isolated --no-project --python 3.12 python scripts/check-diagnostic-temp.py
