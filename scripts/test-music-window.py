@@ -3,6 +3,7 @@
 import ctypes
 from ctypes import wintypes
 from io import BytesIO
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -11,11 +12,13 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.request import urlopen
 
 from PIL import Image, ImageChops, ImageGrab, ImageStat
 from playwright.sync_api import sync_playwright, expect
+from spotify_playback import seed, spotify_fixture
 
 
 def endpoint(port):
@@ -119,17 +122,42 @@ def verify_native_overlays(page, handle, out):
     requests = []
 
     def login(route):
-        requests.append(route.request.post_data_json)
-        route.fulfill(json={"ok": True})
+        requests.append(route)  # Hold the browser-launch response until the dialog is drawn.
 
     page.route("**/api/login", login)
     before = native_frame(handle)
-    page.locator('[data-act="account"]').click()
-    wait_editor(handle, False)
-    time.sleep(0.6)
-    modal = native_frame(handle)
+    samples = []
+    done = threading.Event()
+    started = time.monotonic()
+
+    def sample_header():
+        while not done.is_set():
+            region = native_frame(handle).crop((18, 12, 380, 46)).convert("L")
+            samples.append((time.monotonic() - started, ImageStat.Stat(region).stddev[0]))
+            done.wait(0.012)
+
+    sampler = threading.Thread(target=sample_header)
+    sampler.start()
+    try:
+        page.locator('[data-act="account"]').click()
+        wait_editor(handle, False)
+        time.sleep(0.6)
+        modal = native_frame(handle)
+    finally:
+        done.set()
+        sampler.join()
     modal.save(out / "spotify-modal.png")
-    assert requests == [{}]
+    assert len(requests) == 1 and requests[0].request.post_data_json == {}
+    requests[0].fulfill(json={"ok": True})
+    bright = ImageStat.Stat(before.crop((18, 12, 380, 46)).convert("L")).stddev[0]
+    dim = ImageStat.Stat(modal.crop((18, 12, 380, 46)).convert("L")).stddev[0]
+    progress = [(t, (bright - value) / (bright - dim)) for t, value in samples]
+    assert any(.04 < value < .96 for _, value in progress), progress
+    peak = 0
+    for _, value in progress:
+        assert value > peak - .28, progress  # No flash back to unblurred chrome.
+        peak = max(peak, value)
+    print("Spotify backdrop first visible at %.0f ms" % (1000 * next(t for t, v in progress if v > .04)))
     # The title bar and breadcrumb both lose their highlights under the scrim.
     for rect in ((18, 12, 380, 46), (16, 54, 350, 78)):
         bright = before.crop(rect).convert("L")
@@ -157,12 +185,42 @@ def verify_native_overlays(page, handle, out):
     expect(page.locator(".music-widget")).to_have_css("--mw-font", '"Consolas"')
 
 
-def run(exe, out):
+def verify_following(page, pw, handle, folder, player, out):
+    # A second Chromium process is an independent 800 × 600 source, as in OBS.
+    state = json.loads((folder / "music/widget.json").read_text(encoding="utf-8"))
+    with closing(pw.chromium.launch(channel="msedge")) as viewer:
+        obs = viewer.new_page(viewport={"width": 800, "height": 600})
+        obs.goto(endpoint(43821) + "/obs/" + state["source"])
+        for title in ("Premier morceau", "Deuxième morceau"):
+            player["title"] = title
+            for view in (page, obs):
+                expect(view.locator(".mw-copy strong")).to_have_text(title, timeout=16000)
+                expect(view.locator(".music-widget")).to_have_css("opacity", "1")
+        player["playing"] = False
+        expect(page.locator("#music-status")).to_have_text("En pause", timeout=14000)
+        expect(obs.locator(".music-widget")).to_have_css("opacity", "0", timeout=7000)
+        page.locator('[data-act="account"]').click()
+        wait_editor(handle, False)
+        time.sleep(0.45)
+        native_frame(handle).save(out / "compte-spotify.png")
+        player.update(title="Reprise", playing=True)
+        expect(obs.locator(".mw-copy strong")).to_have_text("Reprise", timeout=14000)
+        expect(obs.locator(".music-widget")).to_have_css("opacity", "1")
+        press(0x1B)
+        wait_editor(handle, True)
+        expect(page.locator(".mw-copy strong")).to_have_text("Reprise", timeout=10000)
+        native_frame(handle).save(out / "lecture-reprise.png")
+        print("Installed Rikai and independent browser followed track, pause and resume with the account dialog open.")
+
+
+def run(exe, out, player=None, fixture_env=None):
     out.mkdir(parents=True, exist_ok=True)
     ctypes.windll.user32.SetProcessDPIAware()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp) / "Rikai"
         folder.mkdir()
+        if player is not None:
+            seed(folder / "music")
         with sqlite3.connect(folder / "reunions.sqlite3") as db:
             for path in sorted(Path("migrations").glob("*.sql")):
                 db.executescript(path.read_text(encoding="utf-8"))
@@ -184,6 +242,7 @@ def run(exe, out):
             port = sock.getsockname()[1]
         env = {
             **os.environ,
+            **(fixture_env or {}),
             "LOCALAPPDATA": tmp,
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1 --disable-gpu",
         }
@@ -210,6 +269,12 @@ def run(exe, out):
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 expect(page.locator("h1")).to_have_text("Musique en direct")
+                if player is not None:
+                    handle = window_for(proc.pid)
+                    assert handle
+                    verify_following(page, pw, handle, folder, player, out)
+                    assert not errors, errors
+                    return
                 expect(page.locator(".mw-copy strong")).to_have_text("Lisière")
                 page.evaluate("document.fonts.ready")
                 preview_x = page.locator(".music-preview").bounding_box()["x"]
@@ -253,4 +318,8 @@ def run(exe, out):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]), Path(sys.argv[2]))
+    exe, out = Path(sys.argv[1]), Path(sys.argv[2])
+    run(exe, out)
+    with tempfile.TemporaryDirectory() as root:
+        with spotify_fixture(Path(root)) as (player, env):
+            run(exe, out, player, env)

@@ -579,14 +579,24 @@ function accountDialog(kind) {
     "<p>" + esc(tr("Terminez la connexion dans votre navigateur.")) + "</p>",
   );
 }
+// Capture on intent so the native backdrop is usually ready before the click.
+for (const event of ["pointerover", "focusin", "pointerdown"]) {
+  document.addEventListener(event, (e) => {
+    if (e.target.closest('[data-act="account"]'))
+      window.ipc?.postMessage("music-prepare-dialog");
+  });
+}
 let authorizing = false;
 async function account() {
   if (frame.account) return accountDialog("account");
   if (authorizing) return;
   authorizing = true;
   try {
+    accountDialog("waiting");
     await post("login", {});
-    if (!frame.account) accountDialog("waiting");
+  } catch (error) {
+    accountDialog("closed");
+    throw error;
   } finally {
     authorizing = false;
   }

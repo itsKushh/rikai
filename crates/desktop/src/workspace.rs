@@ -175,9 +175,15 @@ impl Desk {
             && !self.release_was_open
             && self.project_form.is_none()
             && self.music.overlay.is_none()
+            && self.music.last_dialog.is_none()
     }
 
-    fn music_overlay_panel(&self, overlay: music::Overlay, cx: &Context<Self>) -> Div {
+    fn music_overlay_panel(
+        &self,
+        overlay: music::Overlay,
+        visibility: f32,
+        cx: &Context<Self>,
+    ) -> Div {
         use music::Overlay;
         if let Overlay::Fonts(anchor) = overlay {
             return div()
@@ -244,7 +250,7 @@ impl Desk {
                     }),
             );
         preferences_panel::overlay(
-            1.,
+            visibility,
             sheet,
             div()
                 .id("music-account-backdrop")
@@ -806,7 +812,7 @@ impl Render for Desk {
         if self.project_form.is_some() && !self.drawer_focus.contains_focused(window, cx) {
             self.drawer_focus.focus(window, cx);
         }
-        let visibility = preferences_panel::visibility(drawer, window, cx);
+        let visibility = preferences_panel::visibility("drawer-visibility", drawer, window, cx);
         if drawer && !self.drawer_was_open && !update {
             self.drawer_focus.focus(window, cx);
         }
@@ -893,13 +899,38 @@ impl Render for Desk {
             .music
             .overlay
             .filter(|_| page == Page::Music && !drawer && !modal && !self.busy());
+        let account_dialog = music_overlay.filter(|o| !matches!(o, music::Overlay::Fonts(_)));
+        if account_dialog.is_some() {
+            self.music.last_dialog = account_dialog;
+        }
+        let editor_hidden = self.music.surface.as_ref().is_none_or(|v| !v.is_shown());
+        let account_visibility = preferences_panel::visibility(
+            "music-dialog-visibility",
+            account_dialog.is_some() && editor_hidden,
+            window,
+            cx,
+        );
+        let leaving_dialog = account_visibility > 0.001
+            && music_overlay.is_none()
+            && page == Page::Music
+            && !drawer
+            && !modal;
+        if account_dialog.is_none() && !leaving_dialog {
+            self.music.last_dialog = None;
+        }
         let covered = page == Page::Music
             && (music_overlay.is_some()
+                || leaving_dialog
                 || drawer
                 || visibility > 0.001
                 || modal
                 || self.project_form.is_some());
-        self.cover_music(covered);
+        self.cover_music(covered, window, cx);
+        let painted_music_overlay = if editor_hidden {
+            music_overlay.or(self.music.last_dialog)
+        } else {
+            None
+        };
         if page != Page::Music
             && let Some(view) = &self.music.surface
         {
@@ -914,9 +945,7 @@ impl Render for Desk {
                 self.drawer_focus.clone()
             };
             // Transfer focus after WebView2 has yielded it to the native window.
-            if self.music.still.is_some()
-                || self.music.surface.as_ref().is_none_or(|v| !v.is_shown())
-            {
+            if editor_hidden {
                 focus.focus(window, cx);
                 self.music.focus_overlay = false;
             }
@@ -1101,8 +1130,8 @@ impl Render for Desk {
                     )
                 },
             )
-            .when_some(music_overlay, |s, overlay| {
-                s.child(self.music_overlay_panel(overlay, cx))
+            .when_some(painted_music_overlay, |s, overlay| {
+                s.child(self.music_overlay_panel(overlay, account_visibility, cx))
             })
             .when(package, |s| s.child(self.package_modal(cx)))
             .when(update, |s| s.child(self.release_modal(cx)))

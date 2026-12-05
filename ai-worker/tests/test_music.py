@@ -202,7 +202,7 @@ class MusicTests(unittest.TestCase):
                 "item": {"id": "id", "name": "Track", "artists": [{"name": "Artist"}]},
             }
         )
-        self.assertEqual(sp.poll(), 6)
+        self.assertEqual(sp.poll(), 2)
         self.assertEqual(http.endpoint, PLAYER)
         self.assertEqual(http.headers["Authorization"], "Bearer access2")
         self.assertEqual(m.track["artist"], "Artist")

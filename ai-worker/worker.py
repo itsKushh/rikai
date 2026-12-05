@@ -6,6 +6,8 @@ import os
 import sys
 import threading
 
+from parent_pipe import command_lines
+
 if __name__ == "__main__":
     from multiprocessing import freeze_support
 
@@ -69,63 +71,11 @@ def selftest(params, progress):
     )
 
 
-def command_lines():
-    # La lecture bloquante du CRT Windows garde le verrou du descripteur stdin.
-    # Certaines DLL consultent les descripteurs pendant leur initialisation.
-    if sys.platform != "win32":
-        yield from sys.stdin
-        return
-
-    import ctypes
-    import msvcrt
-    from ctypes import wintypes
-
-    handle = wintypes.HANDLE(msvcrt.get_osfhandle(sys.stdin.fileno()))
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.GetFileType.argtypes = [wintypes.HANDLE]
-    kernel.GetFileType.restype = wintypes.DWORD
-    if kernel.GetFileType(handle) != 3:  # FILE_TYPE_PIPE
-        yield from sys.stdin
-        return
-    msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
-    peek = kernel.PeekNamedPipe
-    peek.argtypes = [
-        wintypes.HANDLE,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-        ctypes.POINTER(wintypes.DWORD),
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    peek.restype = wintypes.BOOL
-    available = wintypes.DWORD()
-    pending = bytearray()
-    while not terminal_sent.is_set():
-        if not peek(handle, None, 0, None, ctypes.byref(available), None):
-            error = ctypes.get_last_error()
-            if error in (109, 232, 233):  # canal fermé ou déconnecté
-                break
-            raise ctypes.WinError(error)
-        if not available.value:
-            terminal_sent.wait(0.05)
-            continue
-        chunk = os.read(sys.stdin.fileno(), min(available.value, 65536))
-        if not chunk:
-            break
-        lines = chunk.split(b"\n")
-        pending.extend(lines[0])
-        for tail in lines[1:]:
-            yield bytes(pending)
-            pending = bytearray(tail)
-    if pending:
-        yield bytes(pending)
-
-
 def main():
     job = None
     reader = None
     try:
-        commands = command_lines()
+        commands = command_lines(terminal_sent)
         req = json.loads(next(commands))
         job = req["id"]
         if req["version"] != 1:

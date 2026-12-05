@@ -57,6 +57,11 @@ jobs:
       - name: Vérifier l’installation utilisateur et la version du binaire
         shell: pwsh
         run: ./scripts/test-install.ps1
+      - name: Vérifier le suivi Spotify du moteur installé
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          uv run --isolated --no-project --python 3.12 --with cryptography --with requests python scripts/spotify_playback.py "$env:RUNNER_TEMP/Rikai-install-$version/worker/rikai-worker.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: Rikai-Windows-x64
@@ -77,7 +82,7 @@ jobs:
             if ($setup.ExitCode -ne 0) { throw "WebView2 : $($setup.ExitCode)" }
           }
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          uv run --isolated --no-project --python 3.12 --with playwright --with pillow python scripts/test-music-window.py "$env:RUNNER_TEMP/Rikai-install-$version/rikai.exe" dist/music-previews
+          uv run --isolated --no-project --python 3.12 --with playwright --with pillow --with cryptography --with requests python scripts/test-music-window.py "$env:RUNNER_TEMP/Rikai-install-$version/rikai.exe" dist/music-previews
       - uses: actions/upload-artifact@v4
         if: always() && inputs.music_preview
         with:

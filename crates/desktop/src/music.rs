@@ -92,6 +92,7 @@ impl Service {
 
 pub(super) struct Surface {
     web: WebView,
+    events: async_channel::Sender<Event>,
     shown: Cell<bool>,
     bounds: Cell<Option<Bounds<Pixels>>>,
     keys: RefCell<[String; 2]>,
@@ -103,7 +104,7 @@ impl Surface {
         url: &str,
         light: bool,
         keys: [String; 2],
-        tx: mpsc::Sender<Event>,
+        tx: async_channel::Sender<Event>,
         parent: &WindowHandle<'_>,
         fonts: Vec<String>,
     ) -> Result<Self> {
@@ -116,6 +117,7 @@ impl Surface {
         let init = format!(
             "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiFonts={fonts};window.rikaiKeys={bindings};"
         );
+        let events = tx.clone();
         let web = WebViewBuilder::new_with_web_context(&mut context)
             .with_visible(false)
             .with_focused(false)
@@ -126,8 +128,10 @@ impl Surface {
                 if req.uri().to_string() != trusted {
                     return;
                 }
-                if req.body() == "fonts" {
-                    let _ = tx.send(Event::MusicFonts);
+                if req.body() == "music-prepare-dialog" {
+                    let _ = tx.try_send(Event::MusicPrepareBackdrop);
+                } else if req.body() == "fonts" {
+                    let _ = tx.try_send(Event::MusicFonts);
                 } else if let Some(name) = req.body().strip_prefix("music-dialog:") {
                     let overlay = match name {
                         "waiting" => Some(Overlay::Waiting),
@@ -135,13 +139,14 @@ impl Surface {
                         "closed" => None,
                         _ => return,
                     };
-                    let _ = tx.send(Event::MusicDialog(overlay));
+                    let _ = tx.try_send(Event::MusicDialog(overlay));
                 } else if let Some(coords) = req.body().strip_prefix("music-font:") {
                     if let Ok([x, y]) = serde_json::from_str::<[f32; 2]>(coords)
                         && x.is_finite()
                         && y.is_finite()
                     {
-                        let _ = tx.send(Event::MusicFontPicker(x.clamp(0., 1.), y.clamp(0., 1.)));
+                        let _ =
+                            tx.try_send(Event::MusicFontPicker(x.clamp(0., 1.), y.clamp(0., 1.)));
                     }
                 } else if let Some(key) = req.body().strip_prefix("music-copy:/obs/") {
                     if (32..=80).contains(&key.len())
@@ -149,14 +154,14 @@ impl Surface {
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
                     {
-                        let _ = tx.send(Event::MusicCopy(format!(
+                        let _ = tx.try_send(Event::MusicCopy(format!(
                             "http://127.0.0.1:43821/obs/{key}"
                         )));
                     }
                 } else if let Some(code) = req.body().strip_prefix("shortcut:")
                     && code.len() <= 96
                 {
-                    let _ = tx.send(Event::MusicShortcut(code.to_owned()));
+                    let _ = tx.try_send(Event::MusicShortcut(code.to_owned()));
                 }
             })
             .with_navigation_handler(move |candidate| candidate == allowed)
@@ -166,6 +171,7 @@ impl Surface {
             .context("Ouverture de Microsoft Edge WebView2")?;
         Ok(Self {
             web,
+            events,
             shown: Cell::new(false),
             bounds: Cell::new(None),
             keys: RefCell::new(keys),
@@ -207,7 +213,10 @@ impl Surface {
     // GPUI cannot sample a separate child HWND in its backdrop shader. Capture
     // this local editor once when a native overlay opens, then composite it with
     // the real header and breadcrumb. No desktop capture or on-disk image.
-    fn capture(&self, request: u64, tx: mpsc::Sender<Event>) -> Result<()> {
+    fn capture(&self, request: u64, cx: &Context<Desk>) -> Result<()> {
+        let tx = self.events.clone();
+        let renderer = cx.svg_renderer();
+        let executor = cx.background_executor().clone();
         use webview2_com::{
             CapturePreviewCompletedHandler,
             Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
@@ -237,7 +246,16 @@ impl Surface {
                 ensure!(read as u64 == len);
                 Ok(data)
             })();
-            let _ = tx.send(Event::MusicBackdrop(request, bytes.ok()));
+            executor
+                .spawn(async move {
+                    let image = bytes.ok().and_then(|b| {
+                        Image::from_bytes(ImageFormat::Png, b)
+                            .to_image_data(renderer)
+                            .ok()
+                    });
+                    let _ = tx.try_send(Event::MusicBackdrop(request, image));
+                })
+                .detach();
             Ok(())
         }));
         unsafe {
@@ -309,32 +327,81 @@ pub(super) struct Music {
     pub(super) focus_overlay: bool,
     pub(super) fonts: Vec<String>,
     covered: bool,
+    capturing: bool,
+    cached_bounds: Option<Bounds<Pixels>>,
+    cached_at: Option<Instant>,
+    pub(super) last_dialog: Option<Overlay>,
+    swap_pending: bool,
     request: u64,
-    pub(super) still: Option<Arc<Image>>,
+    pub(super) still: Option<Arc<RenderImage>>,
     pub(super) error: String,
 }
 
 impl Desk {
-    pub(super) fn cover_music(&mut self, covered: bool) {
-        if covered == self.music.covered {
+    pub(super) fn prepare_music_backdrop(&mut self, cx: &Context<Self>) {
+        let Some(view) = &self.music.surface else {
+            return;
+        };
+        if !view.is_shown() || self.music.capturing {
             return;
         }
-        self.music.covered = covered;
-        self.music.request = self.music.request.wrapping_add(1);
-        self.music.still = None;
-        if covered
-            && let Some(view) = &self.music.surface
-            && (!view.shown.get() || view.capture(self.music.request, self.tx.clone()).is_err())
+        let bounds = view.bounds.get();
+        if self.music.cached_bounds == bounds
+            && self.music.still.is_some()
+            && self
+                .music
+                .cached_at
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(350))
         {
-            view.hide();
+            return;
+        }
+        self.music.still = None;
+        self.music.cached_bounds = bounds;
+        self.music.cached_at = Some(Instant::now());
+        self.music.request = self.music.request.wrapping_add(1);
+        self.music.capturing = view.capture(self.music.request, cx).is_ok();
+    }
+
+    pub(super) fn cover_music(&mut self, covered: bool, w: &Window, cx: &mut Context<Self>) {
+        if self.music.covered != covered {
+            self.music.covered = covered;
+            if covered {
+                self.prepare_music_backdrop(cx);
+            } else {
+                self.music.request = self.music.request.wrapping_add(1);
+                self.music.still = None;
+                self.music.capturing = false;
+                self.music.swap_pending = false;
+            }
+        }
+        if covered
+            && !self.music.capturing
+            && !self.music.swap_pending
+            && self.music.surface.as_ref().is_some_and(|v| v.is_shown())
+        {
+            self.music.swap_pending = true;
+            let desk = cx.weak_entity();
+            let request = self.music.request;
+            // Present the decoded frame behind WebView2 first. Swap the HWND
+            // on the next frame before starting the shared backdrop transition.
+            w.on_next_frame(move |_, cx| {
+                let _ = desk.update(cx, |s, cx| {
+                    if s.music.covered && s.music.request == request {
+                        if let Some(view) = &s.music.surface {
+                            view.hide();
+                        }
+                        s.music.swap_pending = false;
+                        cx.notify();
+                    }
+                });
+            });
         }
     }
-    pub(super) fn receive_music_backdrop(&mut self, request: u64, data: Option<Vec<u8>>) {
-        if self.music.covered && self.music.request == request {
-            self.music.still = data.map(|b| Arc::new(Image::from_bytes(ImageFormat::Png, b)));
-            if let Some(view) = &self.music.surface {
-                view.hide();
-            }
+
+    pub(super) fn receive_music_backdrop(&mut self, request: u64, image: Option<Arc<RenderImage>>) {
+        if self.music.request == request {
+            self.music.capturing = false;
+            self.music.still = image;
         }
     }
     pub(super) fn start_music(&mut self) {
@@ -387,7 +454,25 @@ impl Desk {
                     let raw = handle.as_raw();
                     let url = svc.editor.clone();
                     let fonts = cx.text_system().all_font_names();
-                    let tx = self.tx.clone();
+                    let (tx, events) = async_channel::unbounded();
+                    // IPC and capture completion wake GPUI immediately, independently of
+                    // the background job polling interval. The channel closes with the view.
+                    cx.spawn(async move |desk, cx| {
+                        while let Ok(event) = events.recv().await {
+                            if desk
+                                .update(cx, |s, cx| {
+                                    if let Err(e) = s.apply(event, cx) {
+                                        s.message = e.to_string();
+                                    }
+                                    cx.notify();
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
                     let bindings = keys.clone();
                     self.music.opening = true;
                     // WebView2 pumps Win32 messages during initialization. Run on the

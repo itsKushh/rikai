@@ -51,9 +51,9 @@ pub(super) fn sidebar<V: 'static>(
     side
 }
 
-pub(super) fn visibility(open: bool, w: &mut Window, cx: &mut App) -> f32 {
+pub(super) fn visibility(key: &'static str, open: bool, w: &mut Window, cx: &mut App) -> f32 {
     let goal = if open { 1. } else { 0. };
-    let transition = w.use_keyed_transition("drawer-visibility", cx, motion(290), |_, _| 0_f32);
+    let transition = w.use_keyed_transition(key, cx, motion(290), |_, _| 0_f32);
     if *transition.read_goal(cx) != goal {
         transition.update(cx, |v, _| *v = goal);
     }

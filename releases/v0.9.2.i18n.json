@@ -1,0 +1,7 @@
+{
+  "en": "Track changes, pauses and playback resuming are reflected in Rikai and the OBS browser source. Cover colors are sampled in the background. The Spotify account dialog uses the same full-window transition as Settings.",
+  "es": "Los cambios de canción, las pausas y la reanudación se reflejan en Rikai y en la fuente de navegador de OBS. El color de la portada se calcula en segundo plano. El diálogo de Spotify usa la misma transición que los ajustes en toda la ventana.",
+  "ru": "Смена трека, пауза и возобновление воспроизведения отображаются в Rikai и в браузерном источнике OBS. Цвет обложки определяется в фоне. Окно аккаунта Spotify открывается и закрывается с тем же плавным размытием фона, что и настройки.",
+  "ja": "曲の切り替え、一時停止、再生の再開が Rikai と OBS のブラウザソースに反映されます。ジャケットの色はバックグラウンドで抽出されます。Spotify アカウントのダイアログにも設定画面と同じ背景ぼかしとアニメーションを適用しました。",
+  "zh": "切换歌曲、暂停和恢复播放都会同步到 Rikai 预览和 OBS 浏览器源。封面颜色在后台提取。Spotify 账户对话框采用与设置面板相同的全窗口模糊过渡效果。"
+}

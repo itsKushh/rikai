@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "audio-capture"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "hound",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "meeting-storage"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -5207,9 +5207,10 @@ dependencies = [
 
 [[package]]
 name = "rikai"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
+ "async-channel",
  "audio-capture",
  "embed-resource",
  "gpui-ce",

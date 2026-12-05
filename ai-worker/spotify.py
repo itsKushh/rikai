@@ -26,6 +26,9 @@ class Spotify:
         self.wake = threading.Event()
         self.generation = 0
         self.art_colors = {}
+        self.current = None
+        self.pending_color = None
+        self.color_running = False
 
     def begin(self, client, redirect):
         if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
@@ -164,6 +167,7 @@ class Spotify:
                 item = result.get("item")
                 self.status("", True)
                 if not item:
+                    self.current = self.pending_color = None
                     self.playback("idle", "", None, 0)
                     return 6
                 images = (
@@ -187,16 +191,35 @@ class Spotify:
                     "tint": self.art_colors.get(art_url, "#67706c"),
                     "spotify": True,
                 }
+                self.current = (generation, play, identity, track, progress)
                 self.playback(play, identity, track, progress)
-        if art_url and art_url not in self.art_colors:
-            tint = cover_color(art_url, self.http)
+                if art_url and art_url not in self.art_colors:
+                    self.pending_color = art_url
+                    if not self.color_running:
+                        self.color_running = True
+                        threading.Thread(target=self.sample_colors, daemon=True).start()
+        return 2 if play == "playing" else 4
+
+    def sample_colors(self):
+        # One decoder, at most one waiting image. Only the current track may
+        # receive a tint, including after a skip, pause or account change.
+        while True:
             with self.lock:
-                if generation == self.generation:
-                    if len(self.art_colors) >= 24:
-                        self.art_colors.pop(next(iter(self.art_colors)))
-                    self.art_colors[art_url] = tint
-                    self.playback(play, identity, {**track, "tint": tint}, progress)
-        return 6
+                url, self.pending_color = self.pending_color, None
+                if not url:
+                    self.color_running = False
+                    return
+            tint = cover_color(url, self.http)
+            with self.lock:
+                if self.pending_color == url:
+                    self.pending_color = None
+                if len(self.art_colors) >= 24 and url not in self.art_colors:
+                    self.art_colors.pop(next(iter(self.art_colors)))
+                self.art_colors[url] = tint
+                if self.current:
+                    generation, play, identity, track, progress = self.current
+                    if generation == self.generation and track["art"] == url:
+                        self.playback(play, identity, {**track, "tint": tint}, progress)
 
     def run(self):
         while True:
@@ -241,5 +264,5 @@ def cover_color(url, http):
             frame = next(media.decode(video=0))
             pixels = frame.reformat(width=16, height=16, format="rgb24").to_ndarray()
         return "#" + "".join(f"{round(float(v)):02x}" for v in pixels.mean(axis=(0, 1)))
-    except (OSError, ValueError, StopIteration, requests.RequestException):
+    except (ImportError, OSError, ValueError, RuntimeError, StopIteration, requests.RequestException):
         return "#67706c"

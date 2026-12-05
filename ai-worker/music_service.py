@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
+from parent_pipe import command_lines
 from spotify import Spotify
 
 ASSETS = Path(__file__).with_name("music_assets")
@@ -521,9 +522,16 @@ def run(folder):
         print(json.dumps({"error": str(err)}), flush=True)
         return 1
     threading.Thread(target=music.spotify.run, daemon=True).start()
-    threading.Thread(
-        target=lambda: (sys.stdin.buffer.read(), srv.shutdown()), daemon=True
-    ).start()
+    stopping = threading.Event()
+
+    def watch_parent():
+        try:
+            for _ in command_lines(stopping, interval=0.25):
+                pass
+        finally:
+            srv.shutdown()
+
+    threading.Thread(target=watch_parent, daemon=True).start()
     print(
         json.dumps({"editor": "http://" + srv.host + "/edit/" + music.edit_key}),
         flush=True,
@@ -531,5 +539,6 @@ def run(folder):
     try:
         srv.serve_forever()
     finally:
+        stopping.set()
         srv.server_close()
     return 0

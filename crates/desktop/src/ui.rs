@@ -115,7 +115,8 @@ enum Event {
     MusicFonts,
     MusicDialog(Option<music::Overlay>),
     MusicFontPicker(f32, f32),
-    MusicBackdrop(u64, Option<Vec<u8>>),
+    MusicPrepareBackdrop,
+    MusicBackdrop(u64, Option<Arc<RenderImage>>),
     MusicCopy(String),
     MusicShortcut(String),
     MarkAudio(u64, i64, Result<tempfile::TempDir>),
@@ -802,6 +803,7 @@ impl Desk {
     }
     fn apply(&mut self, event: Event, cx: &mut Context<Self>) -> Result<()> {
         match event {
+            Event::MusicPrepareBackdrop => self.prepare_music_backdrop(cx),
             Event::MusicBackdrop(id, bytes) => self.receive_music_backdrop(id, bytes),
             Event::MusicCopy(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
             Event::MusicDialog(overlay) => {
