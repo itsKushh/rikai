@@ -37,7 +37,7 @@ if ($Stage -in 'All','Binaries') {
         $PublisherClient = (Get-Content 'ai-worker/music_assets/spotify-client-id.txt' -Raw).Trim()
     }
     if ($PublisherClient -notmatch '^[0-9a-f]{32}$') {
-        throw 'Identifiant public de l’application Spotify Rikai invalide.'
+        throw "Identifiant public de l’application Spotify Rikai invalide."
     }
     Write-Output 'Connexion Spotify : application éditeur configurée.'
     Run-Checked cargo @('build','--locked','--release','--workspace')
