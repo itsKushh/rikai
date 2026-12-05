@@ -362,14 +362,16 @@ impl Desk {
         self.music.capturing = view.capture(self.music.request, cx).is_ok();
     }
 
-    pub(super) fn cover_music(&mut self, covered: bool, w: &Window, cx: &mut Context<Self>) {
+    pub(super) fn cover_music(&mut self, covered: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.music.covered != covered {
             self.music.covered = covered;
             if covered {
                 self.prepare_music_backdrop(cx);
             } else {
                 self.music.request = self.music.request.wrapping_add(1);
-                self.music.still = None;
+                if let Some(still) = self.music.still.take() {
+                    let _ = w.drop_image(still);
+                }
                 self.music.capturing = false;
                 self.music.swap_pending = false;
             }

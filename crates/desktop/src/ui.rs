@@ -803,7 +803,11 @@ impl Desk {
     }
     fn apply(&mut self, event: Event, cx: &mut Context<Self>) -> Result<()> {
         match event {
-            Event::MusicPrepareBackdrop => self.prepare_music_backdrop(cx),
+            Event::MusicPrepareBackdrop => {
+                if self.music.overlay.is_none() && self.page == Page::Music {
+                    self.prepare_music_backdrop(cx);
+                }
+            }
             Event::MusicBackdrop(id, bytes) => self.receive_music_backdrop(id, bytes),
             Event::MusicCopy(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
             Event::MusicDialog(overlay) => {

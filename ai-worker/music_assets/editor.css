@@ -1057,3 +1057,33 @@ main {
     transition: none;
   }
 }
+
+/* Réserver l'espace avant le clic évite de décaler le bouton ou le texte. */
+.music-source { flex-wrap: wrap; }
+.copy-action {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  isolation: isolate;
+}
+.copy-action .btn { position: relative; z-index: 1; }
+.copy-size {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateX(calc(100% + 8px));
+  pointer-events: none;
+  transition: opacity 180ms ease-in, transform 300ms cubic-bezier(.36,-.22,.7,1);
+}
+.copy-action.copied .copy-size {
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 190ms ease-out, transform 360ms cubic-bezier(.18,.92,.3,1.15);
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-size, .copy-action.copied .copy-size { transition: none; transform: none; }
+}

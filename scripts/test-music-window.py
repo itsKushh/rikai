@@ -190,6 +190,11 @@ def verify_following(page, pw, handle, folder, player, out):
     state = json.loads((folder / "music/widget.json").read_text(encoding="utf-8"))
     with closing(pw.chromium.launch(channel="msedge")) as viewer:
         obs = viewer.new_page(viewport={"width": 800, "height": 600})
+        def cover(route):
+            index = route.request.url[-1]
+            route.fulfill(path=Path(f"ai-worker/music_assets/cover{index}.jpg"), content_type="image/jpeg")
+        for view in (page, obs):
+            view.route("https://i.scdn.co/image/*", cover)
         obs.goto(endpoint(43821) + "/obs/" + state["source"])
         for title in ("Premier morceau", "Deuxième morceau"):
             player["title"] = title

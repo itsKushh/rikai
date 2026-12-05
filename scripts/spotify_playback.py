@@ -52,7 +52,7 @@ def spotify_fixture(root):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(ca, pk)
     player = {"title": "Premier morceau", "playing": True}
-    art = (ROOT / "ai-worker/music_assets/cover1.jpg").read_bytes()
+    covers = [(ROOT / f"ai-worker/music_assets/cover{i}.jpg").read_bytes() for i in range(2)]
 
     class Endpoint(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -74,15 +74,15 @@ def spotify_fixture(root):
             self.respond({"access_token": "fixture-access", "expires_in": 3600})
 
         def do_GET(self):
-            if self.path.startswith("/image/"):
-                return self.respond(art, "image/jpeg")
+            if self.path in ("/image/0", "/image/1"):
+                return self.respond(covers[int(self.path[-1])], "image/jpeg")
             if self.path.split("?")[0] != "/v1/me/player/currently-playing":
                 return self.send_error(404)
             title = player["title"]
             print("Fixture returned playback", title, flush=True)
             self.respond({"is_playing": player["playing"], "progress_ms": 1000, "item": {
                 "id": title, "name": title, "artists": [{"name": "Artiste test"}],
-                "album": {"images": [{"url": "https://i.scdn.co/image/test", "width": 300}]}}})
+                "album": {"images": [{"url": ("https://i.scdn.co/image/0" if title == "Premier morceau" else "https://i.scdn.co/image/1"), "width": 300}]}}})
 
     class FixtureConnection(BaseHTTPRequestHandler):
         def log_message(self, *_):

@@ -345,8 +345,9 @@ function layout() {
     "</h3><small>" +
     esc(tr("Adresse locale en lecture seule")) +
     "</small></div>" +
+    '<div class="copy-action"><span class="copy-size" aria-hidden="true">480 × 120 px</span>' +
     button("Copier l’adresse", "copy", "duplicate") +
-    "</section></aside></div></section>";
+    "</div></section></aside></div></section>";
   updateControls();
   syncPill();
   paint();
@@ -502,7 +503,15 @@ function notify(msg) {
   n.textContent = tr(msg);
   n.hidden = false;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => (n.hidden = true), 3200);
+  const copied = msg === "Adresse copiée.";
+  const hint = $(".copy-action");
+  hint?.classList.toggle("copied", copied);
+  if (copied) n.setAttribute("aria-label", n.textContent + " 480 × 120 px");
+  else n.removeAttribute("aria-label");
+  noticeTimer = setTimeout(() => {
+    n.hidden = true;
+    hint?.classList.remove("copied");
+  }, 3200);
 }
 function closeMenu(focus = true) {
   if (menu) {
