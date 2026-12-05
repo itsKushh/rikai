@@ -203,7 +203,9 @@ class Spotify:
             self.wake.clear()
             try:
                 delay = self.poll()
-            except (requests.RequestException, OSError, ValueError, KeyError):
+            except (requests.RequestException, OSError, ValueError, KeyError) as err:
+                import traceback
+                traceback.print_exc()
                 self.status("Spotify indisponible. Nouvelle tentative en cours.", None)
                 delay = 20
             self.wake.wait(delay)

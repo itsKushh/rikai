@@ -69,6 +69,7 @@ def spotify_fixture(root):
         def do_POST(self):
             if self.path != "/api/token":
                 return self.send_error(404)
+            self.rfile.read(int(self.headers["Content-Length"]))
             print("Fixture received token request", flush=True)
             self.respond({"access_token": "fixture-access", "expires_in": 3600})
 
@@ -94,13 +95,18 @@ def spotify_fixture(root):
             self.end_headers()
             with ctx.wrap_socket(self.connection, server_side=True) as peer:
                 Endpoint(peer, self.client_address, self.server)
+                peer.settimeout(1)
+                try:
+                    peer.unwrap().close()
+                except OSError:
+                    pass
 
     with ThreadingHTTPServer(("127.0.0.1", 0), FixtureConnection) as host:
         threading.Thread(target=host.serve_forever, daemon=True).start()
         proxy = "http://127.0.0.1:" + str(host.server_port)
         try:
-            yield player, {"HTTPS_PROXY": proxy, "HTTP_PROXY": proxy,
-                          "NO_PROXY": "127.0.0.1,localhost", "REQUESTS_CA_BUNDLE": str(ca)}
+            yield player, {"https_proxy": proxy, "http_proxy": proxy, "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy,
+                          "no_proxy": "127.0.0.1,localhost", "NO_PROXY": "127.0.0.1,localhost", "REQUESTS_CA_BUNDLE": str(ca)}
         finally:
             host.shutdown()
 
