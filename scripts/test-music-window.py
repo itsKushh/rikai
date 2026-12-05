@@ -186,6 +186,19 @@ def verify_native_overlays(page, handle, out):
 
 
 def verify_widget_layouts(page, obs, player, out):
+    for view in (page, obs):
+        view.emulate_media(reduced_motion="no-preference")
+
+    def wait_for_spin(predicate):
+        # Poll from the driver. The widget intentionally disallows eval in its page.
+        turn = obs.locator(".mw-turn")
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if turn.evaluate(predicate):
+                return
+            time.sleep(0.08)
+        raise AssertionError(f"Record rotation did not reach the expected state: {predicate}")
+
     root, blur = obs.locator(".music-widget"), page.locator('[data-check="blur"]')
     expect(blur).to_be_enabled()
     blur.uncheck()
@@ -206,9 +219,13 @@ def verify_widget_layouts(page, obs, player, out):
         if style == "offset":
             page.locator('[data-choice="direction"]').click()
             page.get_by_role("option", name="Antihoraire").click()
-            obs.wait_for_function("document.querySelector('.mw-turn').getAnimations().some(a => a.playbackRate === -1)")
+            wait_for_spin("e => e.getAnimations().some(a => a.playbackRate === -1 && a.playState === 'running')")
+            obs.emulate_media(reduced_motion="reduce")
+            wait_for_spin("e => e.getAnimations().some(a => a.playState === 'paused')")
+            obs.emulate_media(reduced_motion="no-preference")
+            wait_for_spin("e => e.getAnimations().some(a => a.playState === 'running')")
             page.locator('[data-check="spin"]').uncheck()
-            obs.wait_for_function("document.querySelector('.mw-turn').getAnimations().some(a => a.playState === 'paused')")
+            wait_for_spin("e => e.getAnimations().some(a => a.playState === 'paused')")
     player.update(title="Les longues journées de décembre — " * 4, artist="Ensemble et artistes invités — " * 5)
     for view in (page, obs):
         for line in (".mw-title", ".mw-artist"):
