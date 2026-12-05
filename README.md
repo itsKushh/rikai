@@ -52,11 +52,15 @@ Pour distinguer plusieurs personnes sur un même micro, installez **Identificati
 
 ## Afficher Spotify dans OBS
 
-Ouvrez **Modules → Musique en direct**, puis **Connecter Spotify**. Dans votre application Spotify Developer Dashboard, autorisez l’adresse de retour exacte `http://127.0.0.1:43821/`. Saisissez son Client ID public dans Rikai et autorisez la lecture du morceau en cours dans le navigateur. En mode développement, votre compte doit figurer parmi les utilisateurs autorisés par Spotify.
+Ouvrez **Modules → Musique en direct**, puis cliquez sur **Connecter Spotify**. Autorisez Rikai à lire le morceau en cours dans le navigateur. La connexion est reconnue automatiquement dans Rikai.
 
 Copiez l’adresse indiquée dans **Source navigateur OBS** et collez-la dans une source navigateur de **480 × 120 px** sur le même PC. Rikai renouvelle la lecture en arrière-plan pendant que vous utilisez ses autres modules. L’adresse de la source est conservée au redémarrage. L’éditeur utilise Microsoft Edge WebView2. Le raccourci de lancement `rikai.exe --module=spotify` ouvre directement la configuration.
 
 Les boutons de l’aperçu permettent d’essayer les transitions. Les réglages de pause et d’affichage au changement de titre pilotent la sortie à l’antenne. L’illustration Spotify reste intacte. Rikai peut en utiliser la teinte pour le fond et le halo. Les images personnelles et celles de démonstration peuvent également servir de fond flouté. Crédits des images de démonstration : NASA (PIA12348, AS08-14-2383, PIA12110).
+
+### Configuration de l’éditeur pour la distribution
+
+Le mainteneur crée une application Spotify pour Rikai, active la Web API et enregistre une fois l’URI de redirection exacte `http://127.0.0.1:43821/`. Dans le dépôt GitHub, la variable Actions `RIKAI_SPOTIFY_CLIENT_ID` fournit son identifiant public à la compilation Windows. Une compilation locale lit la même variable. Rikai utilise PKCE et ouvre le navigateur système. Spotify gère l’accès des comptes selon le mode de l’application (utilisateurs autorisés en mode développement).
 
 ## Modèles et accélération
 

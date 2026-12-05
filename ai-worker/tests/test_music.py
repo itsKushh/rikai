@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import requests
@@ -84,6 +85,44 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(again.read_key, self.music.read_key)
         self.assertNotEqual(again.edit_key, self.music.edit_key)
         self.assertEqual(again.settings["idleTitle"], "À suivre")
+
+    def test_one_click_uses_publisher_identity_and_registered_callback(self):
+        # A previous installation can keep an already authorized legacy session.
+        # All new authorizations, including after logout, use the publisher app.
+        self.music.vault("b" * 32, "legacy-refresh")
+        saved = self.folder / "widget.json"
+        saved.write_text(
+            json.dumps({**json.loads(saved.read_text()), "client": "b" * 32})
+        )
+        with patch.dict("os.environ", {"RIKAI_SPOTIFY_CLIENT_ID": "a" * 32}):
+            music = Music(self.folder, cipher=lambda data, _: data)
+        self.assertTrue(music.account)
+        self.assertEqual(music.spotify.client, "b" * 32)
+        music.spotify.disconnect()
+        self.assertNotIn("client", json.loads(saved.read_text()))
+        srv = Server(music, 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        origin = "http://" + srv.host
+        editor = {"X-Rikai-Editor": music.edit_key, "Origin": origin}
+        with patch("music_service.webbrowser.open", return_value=True) as launch:
+            for body in ({}, {"client": "c" * 32}):
+                self.assertTrue(
+                    requests.post(origin + "/api/login", headers=editor, json=body).ok
+                )
+                q = parse_qs(urlsplit(launch.call_args.args[0]).query)
+                self.assertEqual(q["client_id"], ["a" * 32])
+                self.assertEqual(q["redirect_uri"], [origin + "/"])
+                self.assertEqual(q["code_challenge_method"], ["S256"])
+            music.publisher_client = ""
+            self.assertEqual(
+                requests.post(
+                    origin + "/api/login", headers=editor, json={}
+                ).status_code,
+                400,
+            )
+            self.assertEqual(launch.call_count, 2)
 
     def test_timers_track_changes_and_idle(self):
         m = self.music

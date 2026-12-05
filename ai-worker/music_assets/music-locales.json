@@ -69,40 +69,12 @@
   "Spotify の接続を解除",
   "断开 Spotify"
  ],
- "Autorisez Rikai à lire le morceau en cours dans votre navigateur.": [
-  "Allow Rikai to see what’s playing using your browser.",
-  "Autoriza desde tu navegador a Rikai a consultar qué está sonando.",
-  "Подтвердите в браузере доступ Rikai к информации о текущем треке.",
-  "ブラウザーで Rikai に再生情報の読み取りを許可してください。",
-  "请在浏览器中授权 Rikai 读取当前播放信息。"
- ],
- "Adresse de retour à enregistrer dans Spotify Developer Dashboard": [
-  "Redirect URI to register in Spotify Developer Dashboard",
-  "URI de redirección para registrar en Spotify Developer Dashboard",
-  "Адрес перенаправления для Spotify Developer Dashboard",
-  "Spotify Developer Dashboard に登録するリダイレクト URI",
-  "在 Spotify Developer Dashboard 中注册此重定向 URI"
- ],
- "Continuer avec Spotify": [
-  "Continue with Spotify",
-  "Continuar con Spotify",
-  "Продолжить со Spotify",
-  "Spotify で続行",
-  "使用 Spotify 继续"
- ],
  "Terminez la connexion dans votre navigateur.": [
   "Finish connecting in your browser.",
   "Completa la conexión en el navegador.",
   "Завершите подключение в браузере.",
   "ブラウザーで接続を完了してください。",
   "请在浏览器中完成连接。"
- ],
- "Client ID Spotify invalide": [
-  "Invalid Spotify Client ID",
-  "Client ID de Spotify no válido",
-  "Неверный Client ID Spotify",
-  "Spotify Client ID が無効です",
-  "Spotify Client ID 无效"
  ],
  "Aperçu OBS": [
   "OBS preview",
@@ -621,5 +593,12 @@
   "Доступные гарнитуры",
   "利用可能なフォント",
   "可用字体"
+ ],
+ "La connexion Spotify est indisponible dans cette version de Rikai.": [
+  "Spotify sign-in is unavailable in this version of Rikai.",
+  "La conexión con Spotify no está disponible en esta versión de Rikai.",
+  "В этой версии Rikai вход через Spotify недоступен.",
+  "このバージョンの Rikai では Spotify に接続できません。",
+  "此版本的 Rikai 暂不支持连接 Spotify。"
  ]
 }

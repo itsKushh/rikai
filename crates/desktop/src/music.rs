@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Stdio};
 use std::rc::Rc;
+use wry::WebViewExtWindows;
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 fn folder() -> Result<PathBuf> {
@@ -30,7 +31,11 @@ impl Drop for Service {
 
 impl Service {
     fn start() -> Result<Self> {
-        let child = crate::worker::command()?
+        let mut command = crate::worker::command()?;
+        if let Some(client) = option_env!("RIKAI_SPOTIFY_CLIENT_ID").filter(|s| !s.is_empty()) {
+            command.env("RIKAI_SPOTIFY_CLIENT_ID", client);
+        }
+        let child = command
             .env("RIKAI_MUSIC_LOCALE", crate::i18n::code())
             .arg("--music-service")
             .arg(folder()?)
@@ -119,6 +124,31 @@ impl Surface {
                 }
                 if req.body() == "fonts" {
                     let _ = tx.send(Event::MusicFonts);
+                } else if let Some(name) = req.body().strip_prefix("music-dialog:") {
+                    let overlay = match name {
+                        "waiting" => Some(Overlay::Waiting),
+                        "account" => Some(Overlay::Account),
+                        "closed" => None,
+                        _ => return,
+                    };
+                    let _ = tx.send(Event::MusicDialog(overlay));
+                } else if let Some(coords) = req.body().strip_prefix("music-font:") {
+                    if let Ok([x, y]) = serde_json::from_str::<[f32; 2]>(coords)
+                        && x.is_finite()
+                        && y.is_finite()
+                    {
+                        let _ = tx.send(Event::MusicFontPicker(x.clamp(0., 1.), y.clamp(0., 1.)));
+                    }
+                } else if let Some(key) = req.body().strip_prefix("music-copy:/obs/") {
+                    if (32..=80).contains(&key.len())
+                        && key
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    {
+                        let _ = tx.send(Event::MusicCopy(format!(
+                            "http://127.0.0.1:43821/obs/{key}"
+                        )));
+                    }
                 } else if let Some(code) = req.body().strip_prefix("shortcut:")
                     && code.len() <= 96
                 {
@@ -139,11 +169,81 @@ impl Surface {
         })
     }
 
+    pub(super) fn is_shown(&self) -> bool {
+        self.shown.get()
+    }
+
     pub(super) fn hide(&self) {
         if self.shown.replace(false) {
             let _ = self.web.set_visible(false);
             let _ = self.web.focus_parent();
         }
+    }
+
+    pub(super) fn anchor(&self, x: f32, y: f32) -> Option<Point<Pixels>> {
+        let b = self.bounds.get()?;
+        Some(point(
+            b.origin.x + b.size.width * x,
+            b.origin.y + b.size.height * y,
+        ))
+    }
+
+    pub(super) fn pick_font(&self, name: Option<&str>) {
+        if let Ok(value) = serde_json::to_string(&name) {
+            let _ = self
+                .web
+                .evaluate_script(&format!("window.musicPickFont({value})"));
+        }
+    }
+
+    pub(super) fn disconnect(&self) {
+        let _ = self.web.evaluate_script("window.musicDisconnect()");
+    }
+
+    // GPUI cannot sample a separate child HWND in its backdrop shader. Capture
+    // this local editor once when a native overlay opens, then composite it with
+    // the real header and breadcrumb. No desktop capture or on-disk image.
+    fn capture(&self, request: u64, tx: mpsc::Sender<Event>) -> Result<()> {
+        use webview2_com::{
+            CapturePreviewCompletedHandler,
+            Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        };
+        use windows::Win32::{
+            System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET},
+            UI::Shell::SHCreateMemStream,
+        };
+        let stream = unsafe { SHCreateMemStream(None) }.context("Flux d’aperçu indisponible")?;
+        let source = stream.clone();
+        let done = CapturePreviewCompletedHandler::create(Box::new(move |status| {
+            let bytes = (|| -> Result<Vec<u8>> {
+                status?;
+                let mut len = 0;
+                unsafe {
+                    source.Seek(0, STREAM_SEEK_END, Some(&mut len))?;
+                }
+                ensure!((1..=64 * 1024 * 1024).contains(&len));
+                let mut data = vec![0; len as usize];
+                let mut read = 0;
+                unsafe {
+                    source.Seek(0, STREAM_SEEK_SET, None)?;
+                    source
+                        .Read(data.as_mut_ptr().cast(), len as u32, Some(&mut read))
+                        .ok()?;
+                }
+                ensure!(read as u64 == len);
+                Ok(data)
+            })();
+            let _ = tx.send(Event::MusicBackdrop(request, bytes.ok()));
+            Ok(())
+        }));
+        unsafe {
+            self.web.controller().CoreWebView2()?.CapturePreview(
+                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                &stream,
+                &done,
+            )?;
+        }
+        Ok(())
     }
 
     fn place(&self, b: Bounds<Pixels>) {
@@ -188,16 +288,51 @@ impl Surface {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Overlay {
+    Waiting,
+    Account,
+    Fonts(Point<Pixels>),
+}
+
 #[derive(Default)]
 pub(super) struct Music {
     pub(super) service: Option<Service>,
     pub(super) surface: Option<Rc<Surface>>,
     pub(super) starting: bool,
     opening: bool,
+    pub(super) overlay: Option<Overlay>,
+    pub(super) focus_overlay: bool,
+    pub(super) fonts: Vec<String>,
+    covered: bool,
+    request: u64,
+    pub(super) still: Option<Arc<Image>>,
     pub(super) error: String,
 }
 
 impl Desk {
+    pub(super) fn cover_music(&mut self, covered: bool) {
+        if covered == self.music.covered {
+            return;
+        }
+        self.music.covered = covered;
+        self.music.request = self.music.request.wrapping_add(1);
+        self.music.still = None;
+        if covered
+            && let Some(view) = &self.music.surface
+            && (!view.shown.get() || view.capture(self.music.request, self.tx.clone()).is_err())
+        {
+            view.hide();
+        }
+    }
+    pub(super) fn receive_music_backdrop(&mut self, request: u64, data: Option<Vec<u8>>) {
+        if self.music.covered && self.music.request == request {
+            self.music.still = data.map(|b| Arc::new(Image::from_bytes(ImageFormat::Png, b)));
+            if let Some(view) = &self.music.surface {
+                view.hide();
+            }
+        }
+    }
     pub(super) fn start_music(&mut self) {
         if self.music.starting || self.music.service.is_some() {
             return;
@@ -217,6 +352,8 @@ impl Desk {
             .as_mut()
             .is_some_and(|s| s.child.try_wait().is_ok_and(|status| status.is_some()))
         {
+            self.music.overlay = None;
+            self.music.still = None;
             self.music.surface = None;
             self.music.service = None;
             self.music.error = tr("Service musical indisponible").to_owned();

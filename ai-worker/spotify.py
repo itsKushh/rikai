@@ -29,7 +29,9 @@ class Spotify:
 
     def begin(self, client, redirect):
         if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
-            raise ValueError("Client ID Spotify invalide")
+            raise ValueError(
+                "La connexion Spotify est indisponible dans cette version de Rikai."
+            )
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
         digest = hashlib.sha256(verifier.encode()).digest()
         challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()

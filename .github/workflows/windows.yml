@@ -18,6 +18,8 @@ permissions:
 jobs:
   package:
     if: ${{ !inputs.package_run }}
+    env:
+      RIKAI_SPOTIFY_CLIENT_ID: ${{ vars.RIKAI_SPOTIFY_CLIENT_ID }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:

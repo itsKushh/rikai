@@ -385,7 +385,8 @@ impl Desk {
             .flex()
             .items_center()
             .justify_center()
-            .bg(black().opacity(0.66))
+            .bg(black().opacity(0.67))
+            .backdrop_blur(px(4.))
             .child(
                 p.panel()
                     .id("release-dialog")

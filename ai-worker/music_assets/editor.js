@@ -69,7 +69,7 @@ const options = {
   exit: widgetMotions,
   change: widgetMotions,
 };
-let cfg = {};
+let cfg = {}, lastMessage = "";
 function field(label, k) {
   return (
     '<div class="field"><span>' +
@@ -412,12 +412,15 @@ function apply(frameNew) {
     !first && frame.sequence !== frameNew.sequence ? frameNew.event : "";
   frame = frameNew;
   revision = frame.rev;
-  if (frame.message && $("#login-msg"))
-    $("#login-msg").textContent = tr(frame.message);
+  if (frame.message && frame.message !== lastMessage) {
+    accountDialog("closed");
+    notify(frame.message);
+  }
+  lastMessage = frame.message;
   cfg = { ...frame.settings, ...Object.fromEntries(dirty) };
   if (newLayout) {
     layout();
-    if (frame.account) $("#music-dialog").close();
+    if (frame.account) accountDialog("closed");
   } else {
     if (artChanged) updateControls();
     paint(event);
@@ -542,33 +545,38 @@ function dialog(title, body) {
     "</div>";
   if (!d.open) d.showModal();
 }
-function account() {
-  if (frame.account)
-    return dialog(
-      "Compte Spotify",
-      button("Déconnecter Spotify", "disconnect", "music-note"),
-    );
-  dialog(
-    "Connecter Spotify",
-    "<p>" +
-      esc(
-        tr("Autorisez Rikai à lire le morceau en cours dans votre navigateur."),
-      ) +
-      '</p><label class="field">Spotify Client ID<input id="client" autocomplete="off" spellcheck="false" maxlength="32" value="' +
-      esc(frame.client) +
-      '"></label><div class="field">' +
-      esc(
-        tr("Adresse de retour à enregistrer dans Spotify Developer Dashboard"),
-      ) +
-      "<code>" +
-      esc(location.origin + "/") +
-      '</code></div><small id="login-msg" role="status">' +
-      esc(tr(frame.message)) +
-      '</small><div class="actions">' +
-      button("Continuer avec Spotify", "login", "music-note", "btn primary") +
-      "</div>",
-  );
+function accountDialog(kind) {
+  if (window.ipc) {
+    window.ipc.postMessage("music-dialog:" + kind);
+    return;
+  }
+  if (kind === "closed") return $("#music-dialog").close();
+  if (kind === "account") return dialog("Compte Spotify", button("Déconnecter Spotify", "disconnect", "music-note"));
+  dialog("Connecter Spotify", "<p>" + esc(tr("Terminez la connexion dans votre navigateur.")) + "</p>");
 }
+let authorizing = false;
+async function account() {
+  if (frame.account) return accountDialog("account");
+  if (authorizing) return;
+  authorizing = true;
+  try {
+    await post("login", {});
+    if (!frame.account) accountDialog("waiting");
+  } finally {
+    authorizing = false;
+  }
+}
+window.musicDisconnect = async () => {
+  try {
+    await post("disconnect", {});
+    accountDialog("closed");
+  } catch (e) { notify(e.message); }
+};
+window.musicPickFont = (font) => {
+  if (font) change("font", font, true);
+  document.querySelector('[data-choice="font"]')?.focus({ preventScroll: true });
+};
+
 async function upload(file) {
   if (!file) return;
   if (
@@ -637,6 +645,11 @@ document.addEventListener("click", async (e) => {
       updateControls();
       return;
     }
+    if (b.dataset.choice === "font" && window.ipc) {
+      const r = b.getBoundingClientRect();
+      window.ipc.postMessage("music-font:" + JSON.stringify([r.left / innerWidth, r.bottom / innerHeight]));
+      return;
+    }
     if (b.dataset.choice) return openMenu(b);
     if (b.hasAttribute("data-value")) {
       const k = menu.anchor.dataset.choice;
@@ -662,7 +675,7 @@ document.addEventListener("click", async (e) => {
     const a = b.dataset.act;
     if (!a) return;
     if (a.startsWith("test-")) return testMotion(a.slice(5));
-    if (a === "account") account();
+    if (a === "account") await account();
     if (a === "fonts") {
       if (window.ipc) window.ipc.postMessage("fonts");
       else if (window.queryLocalFonts)
@@ -671,24 +684,11 @@ document.addEventListener("click", async (e) => {
         );
     }
     if (a === "close") $("#music-dialog").close();
-    if (a === "login") {
-      const input = $("#client");
-      if (!/^[a-f0-9]{32}$/i.test(input.value.trim())) {
-        input.focus();
-        throw Error("Client ID Spotify invalide");
-      }
-      await post("login", { client: input.value.trim() });
-      $("#login-msg").textContent = tr(
-        "Terminez la connexion dans votre navigateur.",
-      );
-    }
-    if (a === "disconnect") {
-      await post("disconnect", {});
-      $("#music-dialog").close();
-    }
+    if (a === "disconnect") await window.musicDisconnect();
     if (a === "copy") {
       try {
-        await navigator.clipboard.writeText(location.origin + frame.source);
+        if (window.ipc) window.ipc.postMessage("music-copy:" + frame.source);
+        else await navigator.clipboard.writeText(location.origin + frame.source);
         notify("Adresse copiée.");
       } catch {
         dialog(

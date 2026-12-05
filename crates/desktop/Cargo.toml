@@ -21,6 +21,7 @@ windows = { version="=0.62.2", features=["Win32_Media_Multimedia", "Win32_System
 sysinfo = { version="=0.38.4", default-features=false, features=["system"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt","std"] }
+webview2-com = "=0.39.1"
 wry = { version = "=0.58.2", default-features = false }
 
 [dev-dependencies]

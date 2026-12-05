@@ -170,6 +170,91 @@ impl Desk {
         }
     }
 
+    fn chrome_active(&self) -> bool {
+        !self.drawer_open()
+            && !self.release_was_open
+            && self.project_form.is_none()
+            && self.music.overlay.is_none()
+    }
+
+    fn music_overlay_panel(&self, overlay: music::Overlay, cx: &Context<Self>) -> Div {
+        use music::Overlay;
+        if let Overlay::Fonts(anchor) = overlay {
+            return div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .id("font-picker-outside")
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.close_choice_picker();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div().absolute().left(anchor.x).top(anchor.y).child(
+                        anchored()
+                            .snap_to_window_with_margin(px(10.))
+                            .child(self.searchable_choice_panel(None, cx)),
+                    ),
+                );
+        }
+        let p = *cx.global::<Palette>();
+        let account = overlay == Overlay::Account;
+        let title = if account {
+            "Compte Spotify"
+        } else {
+            "Connecter Spotify"
+        };
+        let sheet = p
+            .panel()
+            .id("music-account-dialog")
+            .track_focus(&self.drawer_focus)
+            .role(Role::Dialog)
+            .aria_label(tr(title))
+            .aria_modal(true)
+            .occlude()
+            .p_4()
+            .gap_3()
+            .w(px(420.))
+            .max_w(relative(0.92))
+            .child(label(title))
+            .when(!account, |d| {
+                d.child(raw_label(tr(
+                    "Terminez la connexion dans votre navigateur.",
+                )))
+            })
+            .child(
+                row()
+                    .justify_end()
+                    .child(action("Fermer", false, cx, |s, _| {
+                        s.music.overlay = None;
+                        Ok(())
+                    }))
+                    .when(account, |d| {
+                        d.child(action("Déconnecter Spotify", true, cx, |s, _| {
+                            if let Some(view) = &s.music.surface {
+                                view.disconnect();
+                            }
+                            Ok(())
+                        }))
+                    }),
+            );
+        preferences_panel::overlay(
+            1.,
+            sheet,
+            div()
+                .id("music-account-backdrop")
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.music.overlay = None;
+                    cx.notify();
+                })),
+        )
+    }
+
     fn toolbar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = *cx.global::<Palette>();
         let compact = window_frame::compact(window);
@@ -220,7 +305,7 @@ impl Desk {
                 ));
             }
         }
-        let mut bar = window_frame::header(p, nav, !self.drawer_open() && !self.release_was_open);
+        let mut bar = window_frame::header(p, nav, self.chrome_active());
         if !locked {
             bar = bar
                 .child(button(
@@ -257,7 +342,7 @@ impl Desk {
         bar.child(window_frame::controls(
             window,
             p,
-            !self.drawer_open(),
+            self.chrome_active(),
             cx.listener(|s, _, w, cx| {
                 if s.can_close(cx) {
                     w.remove_window();
@@ -804,16 +889,46 @@ impl Render for Desk {
                 | Page::Library
                 | Page::Live
         ) || page == Page::Home && self.library.is_empty() && home;
-        let show_music = page == Page::Music
-            && !drawer
-            && visibility <= 0.001
-            && !modal
-            && self.project_form.is_none()
-            && !self.busy();
-        if !show_music && let Some(view) = &self.music.surface {
+        let music_overlay = self
+            .music
+            .overlay
+            .filter(|_| page == Page::Music && !drawer && !modal && !self.busy());
+        let covered = page == Page::Music
+            && (music_overlay.is_some()
+                || drawer
+                || visibility > 0.001
+                || modal
+                || self.project_form.is_some());
+        self.cover_music(covered);
+        if page != Page::Music
+            && let Some(view) = &self.music.surface
+        {
             view.hide();
         }
-        let layout = if show_music {
+        if self.music.focus_overlay
+            && let Some(overlay) = music_overlay
+        {
+            let focus = if matches!(overlay, music::Overlay::Fonts(_)) {
+                self.language_search.read(cx).focus_handle(cx)
+            } else {
+                self.drawer_focus.clone()
+            };
+            // Transfer focus after WebView2 has yielded it to the native window.
+            if self.music.still.is_some()
+                || self.music.surface.as_ref().is_none_or(|v| !v.is_shown())
+            {
+                focus.focus(window, cx);
+                self.music.focus_overlay = false;
+            }
+        }
+        let layout = if covered {
+            div()
+                .size_full()
+                .when_some(self.music.still.clone(), |d, image| {
+                    d.child(img(image).size_full().object_fit(ObjectFit::Fill))
+                })
+                .into_any_element()
+        } else if page == Page::Music && !self.busy() {
             self.music_layout(window, cx)
         } else if page == Page::Live
             && !(drawer && self.section >= 6)
@@ -866,13 +981,20 @@ impl Render for Desk {
         window_frame::surface(p)
             .track_focus(&self.root_focus)
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
+                if s.music.overlay.is_some() && ev.keystroke.key == "escape" {
+                    s.close_choice_picker();
+                    s.music.overlay = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if s.project_form.is_some() && ev.keystroke.key == "escape" {
                     s.project_form = None;
                     cx.stop_propagation();
                     cx.notify();
                     return;
                 }
-                if s.handle_shortcut(ev, w, cx) {
+                if s.music.overlay.is_none() && s.handle_shortcut(ev, w, cx) {
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -896,7 +1018,14 @@ impl Render for Desk {
                     Window::focus_next
                 };
                 step(w, cx);
-                if s.release_was_open || s.drawer_open() || s.project_form.is_some() {
+                if s.release_was_open
+                    || s.drawer_open()
+                    || s.project_form.is_some()
+                    || matches!(
+                        s.music.overlay,
+                        Some(music::Overlay::Account | music::Overlay::Waiting)
+                    )
+                {
                     let modal = if s.release_was_open {
                         &s.release_focus
                     } else {
@@ -973,6 +1102,9 @@ impl Render for Desk {
                     )
                 },
             )
+            .when_some(music_overlay, |s, overlay| {
+                s.child(self.music_overlay_panel(overlay, cx))
+            })
             .when(package, |s| s.child(self.package_modal(cx)))
             .when(update, |s| s.child(self.release_modal(cx)))
     }

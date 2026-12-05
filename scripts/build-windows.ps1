@@ -32,6 +32,13 @@ if ($Stage -in 'All','RustTests') {
     Run-Checked cargo @('test','--locked','--release','-p','gpui_ce_windows','--test','software_device')
 }
 if ($Stage -in 'All','Binaries') {
+    if ($env:RIKAI_SPOTIFY_CLIENT_ID -match '^[0-9a-f]{32}$') {
+        Write-Output 'Connexion Spotify : application éditeur configurée.'
+    } elseif ($env:RIKAI_SPOTIFY_CLIENT_ID -or $env:GITHUB_REF -eq 'refs/heads/main') {
+        throw 'Définissez la variable Actions RIKAI_SPOTIFY_CLIENT_ID avec le Client ID public de Rikai avant la distribution.'
+    } else {
+        Write-Output 'Compilation de développement sans application Spotify éditeur.'
+    }
     Run-Checked cargo @('build','--locked','--release','--workspace')
 }
 if ($Stage -in 'All','Worker') {

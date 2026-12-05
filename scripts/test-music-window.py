@@ -86,6 +86,77 @@ def verify_composited_window(page, handle, out):
     print(f"Album cover visible in native screenshot, mean channel differences {delta}")
 
 
+def native_frame(handle):
+    rect = wintypes.RECT()
+    ctypes.windll.user32.GetWindowRect(handle, ctypes.byref(rect))
+    return ImageGrab.grab(
+        bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True
+    ).convert("RGB")
+
+
+def wait_editor(handle, visible):
+    user = ctypes.windll.user32
+    child = user.FindWindowExW(handle, None, "WRY_WEBVIEW", None)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if bool(user.IsWindowVisible(child)) == visible:
+            return
+        time.sleep(0.06)
+    raise AssertionError(f"Native editor visibility did not become {visible}")
+
+
+def press(key):
+    user = ctypes.windll.user32
+    user.keybd_event(key, 0, 0, 0)
+    user.keybd_event(key, 0, 2, 0)
+
+
+def verify_native_overlays(page, handle, out):
+    user = ctypes.windll.user32
+    user.SetForegroundWindow(handle)
+    # Verify the front end starts OAuth immediately without an ID prompt.
+    # This Windows UI check intercepts the external browser launch only.
+    requests = []
+
+    def login(route):
+        requests.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True})
+
+    page.route("**/api/login", login)
+    before = native_frame(handle)
+    page.locator('[data-act="account"]').click()
+    wait_editor(handle, False)
+    time.sleep(0.6)
+    modal = native_frame(handle)
+    modal.save(out / "spotify-modal.png")
+    assert requests == [{}]
+    # The title bar and breadcrumb both lose their highlights under the scrim.
+    for rect in ((18, 12, 380, 46), (16, 54, 350, 78)):
+        bright = before.crop(rect).convert("L")
+        dim = modal.crop(rect).convert("L")
+        assert ImageStat.Stat(dim).stddev[0] < ImageStat.Stat(bright).stddev[0] * 0.8, (
+            rect
+        )
+    press(0x1B)
+    wait_editor(handle, True)
+    page.get_by_role("tab", name="Apparence").click()
+    page.locator('[data-choice="font"]').click()
+    wait_editor(handle, False)
+    time.sleep(0.35)
+    for letter in "CONSOLAS":
+        press(ord(letter))
+        time.sleep(0.06)
+    time.sleep(0.35)
+    native_frame(handle).save(out / "font-search.png")
+    press(0x0D)
+    wait_editor(handle, True)
+    expect(page.locator('[data-choice="font"] > span')).to_have_text("Consolas")
+    assert "Consolas" not in page.locator('[data-choice="font"]').evaluate(
+        "e => getComputedStyle(e).fontFamily"
+    )
+    expect(page.locator(".music-widget")).to_have_css("--mw-font", '"Consolas"')
+
+
 def run(exe, out):
     out.mkdir(parents=True, exist_ok=True)
     ctypes.windll.user32.SetProcessDPIAware()
@@ -163,10 +234,7 @@ def run(exe, out):
                 verify_composited_window(page, handle, out)
                 page.locator('[data-act="next"]').click()
                 expect(page.locator(".mw-copy strong")).to_have_text("Clair de Terre")
-                page.locator('[data-act="account"]').click()
-                expect(page.locator("#music-dialog code")).to_have_text(
-                    "http://127.0.0.1:43821/"
-                )
+                verify_native_overlays(page, handle, out)
                 assert not errors, errors
                 print(
                     "Verified installed native window, source rendering, settings and playback transitions."

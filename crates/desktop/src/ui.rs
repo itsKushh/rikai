@@ -113,6 +113,10 @@ mod taskbar;
 enum Event {
     MusicService(Result<music::Service>),
     MusicFonts,
+    MusicDialog(Option<music::Overlay>),
+    MusicFontPicker(f32, f32),
+    MusicBackdrop(u64, Option<Vec<u8>>),
+    MusicCopy(String),
     MusicShortcut(String),
     MarkAudio(u64, i64, Result<tempfile::TempDir>),
     MediaProbe(PathBuf, Result<(tempfile::TempDir, Value)>),
@@ -796,8 +800,36 @@ impl Desk {
             self.list_sources();
         }
     }
-    fn apply(&mut self, event: Event, cx: &App) -> Result<()> {
+    fn apply(&mut self, event: Event, cx: &mut Context<Self>) -> Result<()> {
         match event {
+            Event::MusicBackdrop(id, bytes) => self.receive_music_backdrop(id, bytes),
+            Event::MusicCopy(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
+            Event::MusicDialog(overlay) => {
+                if self.page == Page::Music
+                    && !self.release_was_open
+                    && self.confirmation.is_none()
+                    && (overlay.is_some()
+                        || !matches!(self.music.overlay, Some(music::Overlay::Fonts(_))))
+                {
+                    self.music.overlay = overlay;
+                    self.music.focus_overlay = overlay.is_some();
+                }
+            }
+            Event::MusicFontPicker(x, y) => {
+                if self.page == Page::Music
+                    && !self.release_was_open
+                    && self.confirmation.is_none()
+                    && let Some(anchor) = self.music.surface.as_ref().and_then(|v| v.anchor(x, y))
+                {
+                    let mut fonts = cx.text_system().all_font_names();
+                    fonts.sort_by_cached_key(|f| f.to_lowercase());
+                    fonts.dedup();
+                    self.music.fonts = fonts;
+                    self.language_search.update(cx, |v, cx| v.emplace("", cx));
+                    self.music.overlay = Some(music::Overlay::Fonts(anchor));
+                    self.music.focus_overlay = true;
+                }
+            }
             Event::MusicFonts => {
                 if self.page == Page::Music
                     && let Some(view) = &self.music.surface
@@ -806,7 +838,10 @@ impl Desk {
                 }
             }
             Event::MusicShortcut(code) => {
-                if self.page == Page::Music && !self.release_was_open && self.confirmation.is_none()
+                if self.page == Page::Music
+                    && self.music.overlay.is_none()
+                    && !self.release_was_open
+                    && self.confirmation.is_none()
                 {
                     self.use_capture_shortcut(&code, cx);
                 }
@@ -1411,6 +1446,7 @@ impl Desk {
         }
         self.source_menu = None;
         self.record_menu = None;
+        self.music.overlay = None;
         self.language_picker = None;
         if self.busy() {
             return Ok(());

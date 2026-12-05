@@ -166,13 +166,12 @@ class Music:
             )
             for k in ("idleTitle", "idleArtist"):
                 self.settings[k] = labels[self.settings[k]][i]
-        self.client = os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "")
+        self.publisher_client = os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "").strip()
         self.read_key = secrets.token_urlsafe(30)
         path = folder / "widget.json"
         if path.exists():
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.settings.update(validated(saved["settings"]))
-            self.client = saved.get("client") or self.client
             self.read_key = saved["source"]
         self.edit_key = secrets.token_urlsafe(36)
         self.save()
@@ -191,15 +190,15 @@ class Music:
             None,
         )
         self.connection = self.folder / "spotify-session.bin"
-        refresh = ""
+        session_client, refresh = self.publisher_client, ""
         if self.connection.exists():
             try:
                 entry = json.loads(cipher(self.connection.read_bytes(), False))
-                refresh, self.client = entry["refresh"], entry["client"]
+                refresh, session_client = entry["refresh"], entry["client"]
             except (OSError, ValueError, KeyError):
                 self.message = "Session expirée. Reconnectez Spotify."
         self.spotify = Spotify(
-            self.client, refresh, self.vault, self.set_play, self.status
+            session_client, refresh, self.vault, self.set_play, self.status
         )
         if refresh:
             self.status("", True)
@@ -210,7 +209,7 @@ class Music:
         atomic(
             self.folder / "widget.json",
             json.dumps(
-                dict(settings=self.settings, client=self.client, source=self.read_key),
+                dict(settings=self.settings, source=self.read_key),
                 ensure_ascii=False,
             ).encode(),
         )
@@ -225,9 +224,6 @@ class Music:
             )
         else:
             self.connection.unlink(missing_ok=True)
-        with self.cv:
-            self.client = client
-            self.save()
 
     def touch(self, event=None):
         self.rev += 1
@@ -343,7 +339,6 @@ class Music:
                     account=self.account,
                     message=self.message,
                     play=self.play,
-                    client=self.client,
                     source="/obs/" + self.read_key,
                 )
             return frame
@@ -481,7 +476,7 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 music.demo(data["action"])
             elif self.path == "/api/login":
-                url = music.spotify.begin(data["client"], origin + "/")
+                url = music.spotify.begin(music.publisher_client, origin + "/")
                 if not webbrowser.open(url):
                     raise ValueError("Impossible d’ouvrir le navigateur")
             elif self.path == "/api/disconnect":

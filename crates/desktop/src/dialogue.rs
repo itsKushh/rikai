@@ -443,7 +443,6 @@ impl Desk {
     }
 
     fn translation_picker(&self, ix: usize, id: i64, cx: &Context<Self>) -> Div {
-        let p = *cx.global::<Palette>();
         let translate = window_button(
             "Traduire le passage",
             Button::Quiet,
@@ -468,69 +467,7 @@ impl Desk {
             .relative()
             .child(translate)
             .when(self.language_picker == Some(id), |anchor| {
-                let q = self.language_search.read(cx).as_str().trim().to_lowercase();
-                let mut rows = col().gap(px(2.));
-                let mut found = false;
-                for (n, row) in crate::i18n::languages()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, r)| {
-                        q.is_empty() || r.iter().any(|s| s.to_lowercase().contains(&q))
-                    })
-                {
-                    found = true;
-                    let target = row[0].clone();
-                    let native = &row[1];
-                    let local = crate::i18n::language_name(&target);
-                    let item = if local.eq_ignore_ascii_case(native) {
-                        native.clone()
-                    } else {
-                        format!("{local} · {native}")
-                    };
-                    rows = rows.child(
-                        button(item, Button::Quiet, None, false, cx, move |s, _| {
-                            s.start_translation(id, target.clone())
-                        })
-                        .id(("target-language", n))
-                        .justify_start()
-                        .rounded(px(9.)),
-                    );
-                }
-                if !found {
-                    rows = rows.child(tr("Aucune langue trouvée"));
-                }
-                let popup = col()
-                    .id(("languages", ix))
-                    .occlude()
-                    .w(px(272.))
-                    .p(px(6.))
-                    .gap(px(5.))
-                    .rounded(px(16.))
-                    .border_1()
-                    .border_color(rgb(p.edge))
-                    .bg(rgb(p.raised))
-                    .shadow(p.bevel())
-                    .on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                        s.language_picker = None;
-                        cx.notify();
-                    }))
-                    .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
-                        if e.keystroke.key == "escape" {
-                            s.language_picker = None;
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }))
-                    .child(input(
-                        cx,
-                        &self.language_search,
-                        "filter-language",
-                        "Rechercher une langue",
-                    ))
-                    .child(ScrollArea::new("language-results", rows).limited(208.))
-                    .with_animation("language-picker", reveal(cx, 140), |d, t| {
-                        d.relative().top(px(-3. * (1. - t))).opacity(t)
-                    });
+                let popup = self.searchable_choice_panel(Some(id), cx);
                 anchor.child(
                     div().absolute().top_full().right_0().child(deferred(
                         anchored()
@@ -539,6 +476,129 @@ impl Desk {
                             .child(popup),
                     )),
                 )
+            })
+    }
+
+    pub(super) fn close_choice_picker(&mut self) {
+        self.language_picker = None;
+        if matches!(self.music.overlay, Some(music::Overlay::Fonts(_))) {
+            self.music.overlay = None;
+            if let Some(view) = &self.music.surface {
+                view.pick_font(None);
+            }
+        }
+    }
+
+    fn choose_search_result(&mut self, segment: Option<i64>, value: String) -> Result<()> {
+        if let Some(id) = segment {
+            return self.start_translation(id, value);
+        }
+        self.music.overlay = None;
+        if let Some(view) = &self.music.surface {
+            view.pick_font(Some(&value));
+        }
+        Ok(())
+    }
+
+    // Both triggers render this same native popup, including its editable field,
+    // result rows, scrollbar, dismissal and opening motion.
+    pub(super) fn searchable_choice_panel(
+        &self,
+        segment: Option<i64>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let p = *cx.global::<Palette>();
+        let query = self.language_search.read(cx).as_str().trim().to_lowercase();
+        let mut rows = col().gap(px(2.));
+        let mut first = None;
+        let (hint, empty) = if segment.is_some() {
+            for (n, row) in crate::i18n::languages()
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.iter().any(|s| s.to_lowercase().contains(&query)))
+            {
+                let target = row[0].clone();
+                first.get_or_insert_with(|| target.clone());
+                let native = &row[1];
+                let local = crate::i18n::language_name(&target);
+                let name = if local.eq_ignore_ascii_case(native) {
+                    native.clone()
+                } else {
+                    format!("{local} · {native}")
+                };
+                rows = rows.child(
+                    button(name, Button::Quiet, None, false, cx, move |s, _| {
+                        s.choose_search_result(segment, target.clone())
+                    })
+                    .id(("target-language", n))
+                    .justify_start()
+                    .rounded(px(9.)),
+                );
+            }
+            ("Rechercher une langue", "Aucune langue trouvée")
+        } else {
+            for (n, name) in self
+                .music
+                .fonts
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.to_lowercase().contains(&query))
+            {
+                let selected = name.clone();
+                first.get_or_insert_with(|| selected.clone());
+                rows = rows.child(
+                    button(name.clone(), Button::Quiet, None, false, cx, move |s, _| {
+                        s.choose_search_result(segment, selected.clone())
+                    })
+                    .id(("target-font", n))
+                    .justify_start()
+                    .rounded(px(9.))
+                    .font_family(name.clone()),
+                );
+            }
+            ("Rechercher une police", "Aucune police trouvée")
+        };
+        if first.is_none() {
+            rows = rows.child(tr(empty));
+        }
+        col()
+            .id("searchable-choice-panel")
+            .capture_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "enter"
+                    && s.language_search.read(cx).focus_handle(cx).is_focused(w)
+                    && let Some(value) = &first
+                {
+                    if let Err(error) = s.choose_search_result(segment, value.clone()) {
+                        s.message = error.to_string();
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .occlude()
+            .w(px(272.))
+            .p(px(6.))
+            .gap(px(5.))
+            .rounded(px(16.))
+            .border_1()
+            .border_color(rgb(p.edge))
+            .bg(rgb(p.raised))
+            .shadow(p.bevel())
+            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                s.close_choice_picker();
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    s.close_choice_picker();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .child(input(cx, &self.language_search, "filter-language", hint))
+            .child(ScrollArea::new("language-results", rows).limited(208.))
+            .with_animation("language-picker", reveal(cx, 140), |d, t| {
+                d.relative().top(px(-3. * (1. - t))).opacity(t)
             })
     }
 

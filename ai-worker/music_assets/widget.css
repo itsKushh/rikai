@@ -63,10 +63,13 @@
   background-position: center;
   background-size: cover;
   filter: blur(16px);
-  opacity: 0.28;
+  opacity: 0;
   pointer-events: none;
 }
-.music-widget[data-tone="Clair"] .mw-image {
+.music-widget[data-blur="true"] .mw-image {
+  opacity: 0.28;
+}
+.music-widget[data-tone="Clair"][data-blur="true"] .mw-image {
   opacity: 0.14;
 }
 .mw-copy {
@@ -131,4 +134,17 @@
 }
 .mw-credit {
   color: inherit;
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  .music-widget {
+    --appearance-motion: 260ms cubic-bezier(.22,.72,.24,1);
+    transition: color var(--appearance-motion);
+  }
+  .mw-cover, .mw-info {
+    transition: box-shadow var(--appearance-motion), background-color var(--appearance-motion);
+  }
+  .mw-image { transition: opacity var(--appearance-motion); }
+  .mw-copy span { transition: color var(--appearance-motion); }
 }

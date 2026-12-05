@@ -66,8 +66,9 @@ function widgetView(root, model) {
   root.querySelector(".mw-cover").dataset.spotify = String(
     !!t.spotify || !!url,
   );
+  root.dataset.blur = String(!!c.blur && !!art && !t.spotify && !url);
   root.querySelector(".mw-image").style.backgroundImage =
-    c.blur && art && !t.spotify && !url ? 'url("' + art + '")' : "none";
+    art && !t.spotify && !url ? 'url("' + art + '")' : "none";
   root.querySelector("strong").textContent = t.title;
   root.querySelector(".mw-copy span").textContent = t.artist;
   const credit = root.querySelector(".mw-credit");

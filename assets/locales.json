@@ -4275,5 +4275,47 @@
   "Повторить",
   "再試行",
   "重试"
+ ],
+ "Compte Spotify": [
+  "Spotify account",
+  "Cuenta de Spotify",
+  "Аккаунт Spotify",
+  "Spotify アカウント",
+  "Spotify 账户"
+ ],
+ "Connecter Spotify": [
+  "Connect Spotify",
+  "Conectar Spotify",
+  "Подключить Spotify",
+  "Spotify に接続",
+  "连接 Spotify"
+ ],
+ "Déconnecter Spotify": [
+  "Disconnect Spotify",
+  "Desconectar Spotify",
+  "Отключить Spotify",
+  "Spotify の接続を解除",
+  "断开 Spotify"
+ ],
+ "Terminez la connexion dans votre navigateur.": [
+  "Finish connecting in your browser.",
+  "Completa la conexión en el navegador.",
+  "Завершите подключение в браузере.",
+  "ブラウザーで接続を完了してください。",
+  "请在浏览器中完成连接。"
+ ],
+ "Rechercher une police": [
+  "Search fonts",
+  "Buscar una fuente",
+  "Найти шрифт",
+  "フォントを検索",
+  "搜索字体"
+ ],
+ "Aucune police trouvée": [
+  "No fonts found",
+  "No se han encontrado fuentes",
+  "Шрифты не найдены",
+  "フォントが見つかりません",
+  "未找到字体"
  ]
 }
