@@ -2,6 +2,8 @@
 
 import ctypes
 from ctypes import wintypes
+from functools import cache
+import hashlib
 import hmac
 import json
 import os
@@ -342,6 +344,7 @@ class Music:
             frame = dict(
                 rev=self.rev,
                 sequence=self.sequence,
+                build=music_build(),
                 event=self.event,
                 visible=self.visible,
                 cfg={k: cfg[k] for k in VISUAL},
@@ -372,6 +375,14 @@ FILES = {
     "cover1.jpg",
     "cover2.jpg",
 }
+@cache
+def music_build():
+    digest = hashlib.sha256()
+    for name in sorted(p.name for p in ASSETS.iterdir() if p.suffix in {".html", ".js", ".css", ".json"}):
+        digest.update((ASSETS / name).read_bytes())
+    return digest.hexdigest()[:16]
+
+
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; "
@@ -429,7 +440,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/edit/" + music.edit_key or path == "/obs/" + music.read_key:
             page = "editor.html" if path.startswith("/edit/") else "overlay.html"
             return self.output(
-                200, (ASSETS / page).read_bytes(), "text/html; charset=utf-8"
+                200, (ASSETS / page).read_bytes().replace(b"__MUSIC_BUILD__", music_build().encode()),
+                "text/html; charset=utf-8"
             )
         editor = path == "/api/state" and self.editor()
         if editor or path == "/obs/" + music.read_key + "/state":

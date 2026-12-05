@@ -9,6 +9,10 @@ async function followFrames(endpoint, headers, update, offline) {
       if (response.status === 204) continue;
       if (!response.ok) throw Error();
       const frame = await response.json();
+      if (frame.build && frame.build !== document.documentElement.dataset.build) {
+        location.reload();
+        return;
+      }
       if (frame.rev !== revision) update(frame, revision < 0);
       revision = frame.rev;
     } catch {

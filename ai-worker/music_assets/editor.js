@@ -847,7 +847,7 @@ window.musicAppearance = (light, language) => {
 };
 (async () => {
   try {
-    dict = await (await fetch("/asset/music-locales.json")).json();
+    dict = await (await fetch("/asset/music-locales.json?v=" + document.documentElement.dataset.build)).json();
   } catch {}
   window.musicAppearance(!!window.rikaiLight, locale);
   followFrames("/api/state", headers, apply, () =>
