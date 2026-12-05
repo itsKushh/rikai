@@ -84,7 +84,7 @@ impl Desk {
         let _ = w;
         if self.live_view.is_none() {
             let owner = cx.weak_entity();
-            self.live_view = Some(cx.new(|cx| {
+            let live = cx.new(|cx| {
                 Live::new(
                     owner,
                     self.chosen.clone(),
@@ -92,7 +92,14 @@ impl Desk {
                     self.settings["recognize"] == true,
                     cx,
                 )
-            }));
+            });
+            cx.observe(&live, |s, _, cx| {
+                if s.page == Page::Settings && s.settings_origin == Page::Live && s.section >= 6 {
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.live_view = Some(live);
         }
         self.go(Page::Live)
     }
@@ -847,17 +854,21 @@ impl Live {
     }
 }
 
+#[derive(IntoElement)]
+pub(super) struct LivePreferences(pub(super) Entity<Live>, pub(super) usize);
+
+impl RenderOnce for LivePreferences {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.0.update(cx, |live, cx| {
+            live.section = self.1;
+            live.direct_panel(cx)
+        })
+    }
+}
 impl Render for Live {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.global::<Palette>();
         let busy = self.cancel.is_some();
-        if let Some(owner) = self.owner.upgrade() {
-            let owner = owner.read(cx);
-            if owner.page == Page::Settings && owner.section >= 6 {
-                self.section = owner.section - 6;
-                return self.direct_panel(cx);
-            }
-        }
         let action = |title: &str, style, icon| control(title, style, icon, false, cx);
         let primary = if busy && self.stopping {
             disabled_button("Finalisation", p)

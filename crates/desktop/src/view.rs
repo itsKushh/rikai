@@ -833,7 +833,11 @@ impl Desk {
             3 => self.compute_settings(cx),
             6..=8 if self.settings_origin == Page::Live => col()
                 .when(self.section == 7, |d| d.child(self.project_picker(cx)))
-                .children(self.live_view.clone()),
+                .children(
+                    self.live_view
+                        .clone()
+                        .map(|live| live::LivePreferences(live, self.section - 6)),
+                ),
             4 => self.shortcuts_view(cx),
             _ => self.update_settings(cx),
         }

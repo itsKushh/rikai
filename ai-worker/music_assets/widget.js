@@ -77,7 +77,9 @@ function widgetView(root, model) {
   else credit.removeAttribute("href");
 }
 function animateWidget(root, type, style, ms, visible) {
-  for (const a of root.getAnimations()) a.cancel();
+  for (const animation of root.getAnimations()) {
+    if (animation.id === "rikai-widget-motion") animation.cancel();
+  }
   root.style.opacity = visible ? "1" : "0";
   if (
     !type ||
@@ -92,6 +94,7 @@ function animateWidget(root, type, style, ms, visible) {
   if (style === "Échelle") off.transform = "scale(.95)";
   const frames = type === "out" ? [on, off] : [off, on];
   root.animate(frames, {
+    id: "rikai-widget-motion",
     duration: Math.min(1000, Math.max(100, ms)),
     easing: widgetEase,
   });

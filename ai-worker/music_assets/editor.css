@@ -590,7 +590,8 @@ textarea::placeholder {
   /* The editor sits below the native title bar and breadcrumb. The approved
      layout sizes its vertical spacing against the entire application window. */
   --app-height: calc(100vh + 81px);
-  padding: clamp(20px, calc(var(--app-height) * .045), 52px) clamp(18px, 3.8vw, 64px) 32px;
+  padding: clamp(20px, calc(var(--app-height) * 0.045), 52px)
+    clamp(18px, 3.8vw, 64px) 32px;
 }
 .spotify-page .pagehead {
   align-items: center;
@@ -686,7 +687,7 @@ textarea::placeholder {
 .music-stage {
   display: grid;
   place-items: center;
-  min-height: clamp(220px, calc(var(--app-height) * .39), 450px);
+  min-height: clamp(220px, calc(var(--app-height) * 0.39), 450px);
   border: 1px solid var(--edge);
   border-radius: 8px;
   padding: clamp(13px, 3vw, 48px);
@@ -1045,4 +1046,14 @@ main {
   color: var(--text);
   font-size: 11px;
   pointer-events: none;
+}
+
+.dependent:not([hidden]) {
+  display: contents;
+}
+@media (prefers-reduced-motion: reduce) {
+  .graphics input,
+  .graphics input::after {
+    transition: none;
+  }
 }

@@ -69,7 +69,8 @@ const options = {
   exit: widgetMotions,
   change: widgetMotions,
 };
-let cfg = {}, lastMessage = "";
+let cfg = {},
+  lastMessage = "";
 function field(label, k) {
   return (
     '<div class="field"><span>' +
@@ -148,6 +149,17 @@ function section(title, body) {
     "</section>"
   );
 }
+function dependent(key, shown, contents) {
+  return (
+    '<div class="dependent" data-depends="' +
+    key +
+    '"' +
+    (shown ? "" : " hidden") +
+    ">" +
+    contents +
+    "</div>"
+  );
+}
 function controls() {
   if (tab === "Animations") {
     const motion = (name, k) =>
@@ -176,13 +188,17 @@ function controls() {
       section(
         "Pendant la lecture",
         toggle("Masquer en pause", "hidePause") +
-          (cfg.hidePause
-            ? range("Délai après la pause", "pauseDelay", 0, 30, 1, "s")
-            : "") +
+          dependent(
+            "hidePause",
+            cfg.hidePause,
+            range("Délai après la pause", "pauseDelay", 0, 30, 1, "s"),
+          ) +
           toggle("Afficher uniquement au changement de morceau", "onlyChange") +
-          (cfg.onlyChange
-            ? range("Durée d’affichage", "showFor", 1, 60, 1, "s")
-            : ""),
+          dependent(
+            "onlyChange",
+            cfg.onlyChange,
+            range("Durée d’affichage", "showFor", 1, 60, 1, "s"),
+          ),
       ) +
       section(
         "Aucune musique",
@@ -212,13 +228,15 @@ function controls() {
       "Couleurs",
       field("Thème du widget", "tone") +
         toggle("Couleur de la pochette", "dynamic") +
-        (cfg.dynamic
-          ? ""
-          : '<label class="field">' +
+        dependent(
+          "dynamic",
+          !cfg.dynamic,
+          '<label class="field">' +
             esc(tr("Teinte personnalisée")) +
             '<input type="color" data-color value="' +
             esc(cfg.color) +
-            '"></label>'),
+            '"></label>',
+        ),
     ) +
     section(
       "Pochette",
@@ -551,8 +569,15 @@ function accountDialog(kind) {
     return;
   }
   if (kind === "closed") return $("#music-dialog").close();
-  if (kind === "account") return dialog("Compte Spotify", button("Déconnecter Spotify", "disconnect", "music-note"));
-  dialog("Connecter Spotify", "<p>" + esc(tr("Terminez la connexion dans votre navigateur.")) + "</p>");
+  if (kind === "account")
+    return dialog(
+      "Compte Spotify",
+      button("Déconnecter Spotify", "disconnect", "music-note"),
+    );
+  dialog(
+    "Connecter Spotify",
+    "<p>" + esc(tr("Terminez la connexion dans votre navigateur.")) + "</p>",
+  );
 }
 let authorizing = false;
 async function account() {
@@ -570,11 +595,15 @@ window.musicDisconnect = async () => {
   try {
     await post("disconnect", {});
     accountDialog("closed");
-  } catch (e) { notify(e.message); }
+  } catch (e) {
+    notify(e.message);
+  }
 };
 window.musicPickFont = (font) => {
   if (font) change("font", font, true);
-  document.querySelector('[data-choice="font"]')?.focus({ preventScroll: true });
+  document
+    .querySelector('[data-choice="font"]')
+    ?.focus({ preventScroll: true });
 };
 
 async function upload(file) {
@@ -647,7 +676,10 @@ document.addEventListener("click", async (e) => {
     }
     if (b.dataset.choice === "font" && window.ipc) {
       const r = b.getBoundingClientRect();
-      window.ipc.postMessage("music-font:" + JSON.stringify([r.left / innerWidth, r.bottom / innerHeight]));
+      window.ipc.postMessage(
+        "music-font:" +
+          JSON.stringify([r.left / innerWidth, r.bottom / innerHeight]),
+      );
       return;
     }
     if (b.dataset.choice) return openMenu(b);
@@ -688,7 +720,8 @@ document.addEventListener("click", async (e) => {
     if (a === "copy") {
       try {
         if (window.ipc) window.ipc.postMessage("music-copy:" + frame.source);
-        else await navigator.clipboard.writeText(location.origin + frame.source);
+        else
+          await navigator.clipboard.writeText(location.origin + frame.source);
         notify("Adresse copiée.");
       } catch {
         dialog(
@@ -707,9 +740,7 @@ document.addEventListener("click", async (e) => {
       change("idleArt", "", true);
     }
   } catch (e) {
-    if ($("#music-dialog").open && $("#login-msg"))
-      $("#login-msg").textContent = tr(e.message);
-    else notify(e.message);
+    notify(e.message);
   }
 });
 document.addEventListener("input", (e) => {
@@ -727,8 +758,10 @@ document.addEventListener("input", (e) => {
   if (t.hasAttribute("data-color")) change("color", t.value);
   if (t.dataset.text) change(t.dataset.text, t.value);
   if (t.dataset.check) {
-    change(t.dataset.check, t.checked, true);
-    $('[data-check="' + t.dataset.check + '"]').focus({ preventScroll: true });
+    const key = t.dataset.check;
+    change(key, t.checked);
+    const field = $('[data-depends="' + key + '"]');
+    if (field) field.hidden = key === "dynamic" ? t.checked : !t.checked;
   }
 });
 $("#music-art").onchange = (e) => {

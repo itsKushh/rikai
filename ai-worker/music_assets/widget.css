@@ -136,15 +136,21 @@
   color: inherit;
 }
 
-
 @media (prefers-reduced-motion: no-preference) {
   .music-widget {
-    --appearance-motion: 260ms cubic-bezier(.22,.72,.24,1);
+    --appearance-motion: 260ms cubic-bezier(0.22, 0.72, 0.24, 1);
     transition: color var(--appearance-motion);
   }
-  .mw-cover, .mw-info {
-    transition: box-shadow var(--appearance-motion), background-color var(--appearance-motion);
+  .mw-cover,
+  .mw-info {
+    transition:
+      box-shadow var(--appearance-motion),
+      background-color var(--appearance-motion);
   }
-  .mw-image { transition: opacity var(--appearance-motion); }
-  .mw-copy span { transition: color var(--appearance-motion); }
+  .mw-image {
+    transition: opacity var(--appearance-motion);
+  }
+  .mw-copy span {
+    transition: color var(--appearance-motion);
+  }
 }

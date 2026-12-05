@@ -28,7 +28,10 @@ if (document.body.classList.contains("obs")) {
       const event = !first && sequence !== frame.sequence ? frame.event : "";
       sequence = frame.sequence;
       widgetView(root, frame);
-      if (event || !root.getAnimations().length)
+      if (
+        event ||
+        !root.getAnimations().some((a) => a.id === "rikai-widget-motion")
+      )
         animateWidget(
           root,
           event,

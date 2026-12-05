@@ -931,7 +931,6 @@ impl Render for Desk {
         } else if page == Page::Music && !self.busy() {
             self.music_layout(window, cx)
         } else if page == Page::Live
-            && !(drawer && self.section >= 6)
             && let Some(l) = self.live_view.clone()
         {
             col().relative().size_full().child(l).into_any_element()
