@@ -28,3 +28,6 @@ jobs:
         shell: pwsh
         run: |
           uv run --isolated --no-project --python 3.12 --with cryptography --with av==15.1.0 --with numpy==2.2.6 --with requests python -c "import runpy,sys;sys.argv=['scripts/test-spotify-playback.py',sys.executable,'candidate/worker.py'];runpy.run_path(sys.argv[0],run_name='__main__')"
+      - name: Tester le diagnostic CMD sur une source qui ne répond plus puis reprend
+        shell: pwsh
+        run: uv run --isolated --no-project --python 3.12 python scripts/check-diagnostic-temp.py
