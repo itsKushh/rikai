@@ -24,28 +24,24 @@ async function followFrames(endpoint, headers, update, offline) {
 }
 if (document.body.classList.contains("obs")) {
   const root = document.querySelector(".music-widget");
-  let sequence;
+  let sequence, latest;
   followFrames(
     location.pathname + "/state",
     {},
     (frame, first) => {
-      const event = !first && sequence !== frame.sequence ? frame.event : "";
+      const event = first ? (frame.visible ? "in" : "") : sequence !== frame.sequence ? frame.event : "";
       sequence = frame.sequence;
-      widgetView(root, frame);
-      if (
-        event ||
-        !root.getAnimations().some((a) => a.id === "rikai-widget-motion")
-      )
-        animateWidget(
-          root,
-          event,
-          frame.cfg[{ in: "enter", out: "exit", change: "change" }[event]],
-          frame.cfg.duration,
-          frame.visible,
-        );
+      latest = frame;
+      widgetView(root, frame, event);
     },
     () => {
+      latest = null;
+      const view = widgetInstances.get(root);
+      if (view) stopWidgetMotion(view);
       root.style.opacity = 0;
     },
   );
+  window.addEventListener("obsSourceVisibleChanged", (event) => {
+    if (event.detail?.visible && latest?.visible) widgetView(root, latest, "in");
+  });
 }

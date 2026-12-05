@@ -66,9 +66,9 @@ const options = {
   tone: ["Sombre", "Clair"],
   font: window.rikaiFonts || ["Inter", "Segoe UI", "Arial"],
   idleMode: ["Afficher la carte", "Masquer la carte"],
-  enter: widgetMotions,
-  exit: widgetMotions,
-  change: widgetMotions,
+  enter: ["Dépliage", ...widgetMotions],
+  exit: ["Retour en pochette", ...widgetMotions],
+  change: ["Relève verticale", ...widgetMotions],
 };
 let cfg = {},
   lastMessage = "";
@@ -374,7 +374,7 @@ function paint(event = "", preview = false) {
   let track = frame.track;
   if (preview && event === "change")
     track =
-      track.title === "Clair de Terre"
+      root.querySelector(".mw-title strong")?.textContent === "Clair de Terre"
         ? {
             title: "Lisière",
             artist: "Sillage",
@@ -395,15 +395,8 @@ function paint(event = "", preview = false) {
       art: cfg.idleArt,
       tint: cfg.idleTint,
     };
-  widgetView(root, { track, cfg, play: frame.play, visible: preview ? event !== "out" : frame.visible });
+  widgetView(root, { track, cfg, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
-  animateWidget(
-    root,
-    event,
-    cfg[{ in: "enter", out: "exit", change: "change" }[event]],
-    cfg.duration,
-    preview ? event !== "out" : frame.visible,
-  );
   const status = tr(
     { playing: "En lecture", paused: "En pause", idle: "Aucune lecture" }[
       frame.play

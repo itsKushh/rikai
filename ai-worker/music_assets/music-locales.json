@@ -1,4 +1,7 @@
 {
+ "Dépliage": ["Unfold", "Despliegue", "Разворачивание", "展開", "展开"],
+ "Retour en pochette": ["Back into the sleeve", "Volver a la funda", "Обратно в конверт", "ジャケットに収納", "收回封套"],
+ "Relève verticale": ["Vertical roll", "Relevo vertical", "Вертикальная смена", "縦送り", "纵向滚动切换"],
  "Indicateur de lecture animé": ["Animated playback indicator", "Indicador de reproducción animado", "Анимированный индикатор воспроизведения", "再生インジケーターのアニメーション", "动态播放指示条"],
  "Musique en direct": [
   "Live music",

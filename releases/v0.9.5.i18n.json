@@ -1,0 +1,7 @@
+{
+  "en": "Connect Spotify in Modules → Live music and copy the browser source URL into OBS. Choose one of five centered layouts. In Animations, Unfold reveals the cover before the text panel opens. Back into the sleeve retracts the panel before the cover fades. Vertical roll replaces only the lines that change, so the same artist keeps scrolling.",
+  "es": "Conecta Spotify en Módulos → Música en directo y copia la URL en una fuente de navegador de OBS. Elige entre cinco diseños centrados. En Animaciones, Despliegue muestra la portada y abre el panel de texto. Volver a la funda recoge el panel antes de desvanecer la portada. Relevo vertical sustituye solo las líneas que cambian. Si el artista es el mismo, su nombre sigue desplazándose.",
+  "ru": "Подключите Spotify в модуле «Музыка в эфире» и вставьте URL в источник «Браузер» в OBS. Доступны пять вариантов оформления по центру. В разделе анимаций «Разворачивание» сначала показывает обложку, затем раскрывает текст. «Обратно в конверт» сворачивает панель перед исчезновением обложки. «Вертикальная смена» прокручивает только изменившиеся строки. Если исполнитель тот же, его имя продолжает двигаться как прежде.",
+  "ja": "配信用音楽モジュールで Spotify に接続し、URL を OBS のブラウザソースに貼り付けます。中央に表示する 5 種類のレイアウトから選べます。「展開」はジャケットに続いてテキストを表示し、「ジャケットに収納」はパネルを閉じてからジャケットをフェードアウトします。「縦送り」は変わった行だけを入れ替えます。同じアーティストの名前はそのままスクロールを続けます。",
+  "zh": "在直播音乐模块中连接 Spotify，将网址粘贴到 OBS 浏览器源。可选择五种居中布局。在动画设置中，“展开”先显示封面，再展开文字面板。“收回封套”先收起面板，再淡出封面。“纵向滚动切换”只替换发生变化的文字行。同一艺人的名字会继续滚动。"
+}

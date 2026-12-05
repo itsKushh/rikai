@@ -68,12 +68,12 @@ jobs:
           path: dist/Rikai-Setup-x64.exe
           if-no-files-found: error
       - name: Tester le module Spotify dans la fenêtre Windows
-        if: inputs.music_preview
+        if: inputs.music_preview || github.ref == 'refs/heads/main'
         timeout-minutes: 8
         shell: pwsh
         run: ./scripts/test-spotify-window.ps1
       - uses: actions/upload-artifact@v4
-        if: always() && inputs.music_preview
+        if: always() && (inputs.music_preview || github.ref == 'refs/heads/main')
         with:
           name: Rikai-Music-Previews
           path: dist/music-previews/*.png

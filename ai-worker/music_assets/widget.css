@@ -169,7 +169,8 @@
   top: calc(50% - var(--artist-font) * .64 - var(--u));
   font-size: var(--title-font); line-height: 1.24; letter-spacing: -.025em;
 }
-.mw-title strong { font-weight: 690; }
+.mw-departing { position: absolute; top: 0; left: 0; pointer-events: none; }
+.mw-title strong, .mw-title .mw-departing { font-weight: 690; }
 .mw-artist {
   top: calc(50% + var(--title-font) * .62 + var(--u));
   font-size: var(--artist-font); line-height: 1.28; color: var(--mw-sub);

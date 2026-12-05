@@ -312,6 +312,54 @@ def verify_widget_layouts(page, obs, player, out):
     expect(obs.locator(".mw-artist")).to_have_attribute("data-scroll", "false", timeout=14000)
 
 
+def verify_widget_motions(page, obs, player):
+    # Record the keyframes the two real renderers start, including short effects
+    # that may finish between remote driver requests.
+    for view in (page, obs):
+        view.evaluate("""() => {
+            window.motionTrace = [];
+            const original = Element.prototype.animate;
+            Element.prototype.animate = function(frames, options) {
+                if (this.closest('.music-widget')) {
+                    if (this.matches('.mw-info') && frames[0].clipPath)
+                        motionTrace.push(frames.at(-1).clipPath.includes('100%') ? 'close' : 'open');
+                    if (frames[0].translate) {
+                        const row = this.closest('.mw-title') ? 'title' : 'artist';
+                        motionTrace.push(row + (this.classList.contains('mw-departing') ? '-out' : '-in'));
+                    }
+                }
+                return original.call(this, frames, options);
+            };
+        }""")
+    page.get_by_role("tab", name="Animations").click()
+    for key, label, expected in (
+        ("enter", "Dépliage", "open"),
+        ("exit", "Retour en pochette", "close"),
+        ("change", "Relève verticale", "title-in"),
+    ):
+        page.locator(f'[data-choice="{key}"]').click()
+        page.get_by_role("option", name=label, exact=True).click()
+        expect(page.locator(f'[data-choice="{key}"]')).to_contain_text(label)
+        assert expected in page.evaluate("window.motionTrace")
+    expect(page.locator(".music-stage-note")).to_have_text("")
+    assert obs.evaluate("window.motionTrace") == [], "Preview controls changed the OBS source"
+    for view in (page, obs):
+        view.evaluate("window.motionTrace.length = 0")
+    player["title"] = "Nouveau titre du même artiste"
+    for view in (obs, page):
+        expect(view.locator(".mw-title strong")).to_have_text(player["title"], timeout=16000)
+        assert view.evaluate("window.motionTrace") == ["title-out", "title-in"]
+        expect(view.locator(".mw-departing")).to_have_count(0)
+    player["playing"] = False
+    for view in (obs, page):
+        expect(view.locator(".music-widget")).to_have_css("opacity", "0", timeout=16000)
+        assert "close" in view.evaluate("window.motionTrace")
+    player["playing"] = True
+    for view in (obs, page):
+        expect(view.locator(".music-widget")).to_have_css("opacity", "1", timeout=16000)
+        assert "open" in view.evaluate("window.motionTrace")
+
+
 def verify_following(page, pw, handle, folder, player, out):
     # A second Chromium process is an independent 800 × 600 source, as in OBS.
     state = json.loads((folder / "music/widget.json").read_text(encoding="utf-8"))
@@ -345,6 +393,7 @@ def verify_following(page, pw, handle, folder, player, out):
         expect(page.locator(".mw-copy strong")).to_have_text("Reprise", timeout=10000)
         native_frame(handle).save(out / "lecture-reprise.png")
         verify_widget_layouts(page, obs, player, out)
+        verify_widget_motions(page, obs, player)
         print("Installed Rikai and independent browser followed track, pause and resume with the account dialog open.")
 
 

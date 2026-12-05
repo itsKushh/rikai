@@ -46,7 +46,7 @@ function createWidget(root) {
   }));
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const turn = root.querySelector(".mw-turn");
-  const state = { lines, art: null, spin: null, direction: 1, wantsSpin: false };
+  const state = { lines, art: null, spin: null, direction: 1, wantsSpin: false, effects: new Map() };
 
   function updateSpin() {
     if (!state.wantsSpin || motion.matches) {
@@ -119,11 +119,16 @@ function createWidget(root) {
     observer.observe(box);
     observer.observe(text);
   }
-  function motionChanged() { updateSpin(); measure(); }
+  function motionChanged() {
+    if (motion.matches) stopWidgetMotion(state);
+    updateSpin();
+    measure();
+  }
   motion.addEventListener("change", motionChanged);
   state.measure = measure;
   state.updateSpin = updateSpin;
   state.dispose = () => {
+    stopWidgetMotion(state);
     observer.disconnect();
     motion.removeEventListener("change", motionChanged);
     state.spin?.cancel();
@@ -136,7 +141,7 @@ function widgetDispose(root) {
   widgetInstances.get(root)?.dispose();
   widgetInstances.delete(root);
 }
-function widgetView(root, { track, cfg, play, visible }) {
+function widgetView(root, { track, cfg, play, visible }, event = "") {
   const view = widgetInstances.get(root) || createWidget(root);
   const layout = widgetLayouts[cfg.layout] || widgetLayouts.Classique;
   root.dataset.layout = layout.id;
@@ -168,33 +173,78 @@ function widgetView(root, { track, cfg, play, visible }) {
     root.querySelector(".mw-label span").hidden = !!art;
     root.style.setProperty("--mw-art", art ? "url(" + JSON.stringify(art) + ")" : "none");
   }
-  const [title, artist] = view.lines;
-  if (title.text.textContent !== track.title || artist.text.textContent !== track.artist) {
-    title.text.textContent = track.title;
-    artist.text.textContent = track.artist;
-    view.measure();
+  const style = cfg[{ in: "enter", out: "exit", change: "change" }[event]];
+  const interrupted = view.effects.size > 0;
+  const panel = root.querySelector(".mw-info");
+  // Sample an interrupted fold before cancelling it so a quick pause/resume
+  // can reverse from the visible edge of the panel.
+  const fold = style === "Dépliage" || style === "Retour en pochette";
+  const oldClip = interrupted && fold ? getComputedStyle(panel).clipPath : null;
+  const oldOpacity = interrupted && fold ? getComputedStyle(root).opacity : null;
+  if (event) stopWidgetMotion(view);
+  const duration = Math.min(1000, Math.max(100, cfg.duration));
+  const animate = event && style !== "Aucune" && (visible || event === "out")
+    && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const values = [track.title, track.artist];
+  let changed = false;
+  for (const [index, line] of view.lines.entries()) {
+    if (line.text.textContent === values[index]) continue;
+    if (animate && style === "Relève verticale" && line.text.textContent) {
+      rollWidgetLine(view, line, duration);
+    }
+    line.text.textContent = values[index];
+    changed = true;
+  }
+  if (changed) view.measure();
+  root.style.opacity = visible ? "1" : "0";
+  if (!animate) return;
+  if (fold) {
+    const opening = event === "in";
+    const stacked = layout.id === "vinyl" || layout.id === "poster";
+    const closed = stacked ? "inset(0 0 100% 0)" : "inset(0 100% 0 0)";
+    const open = "inset(0% 0% 0% 0%)";
+    const start = oldClip ? (oldClip === "none" ? open : oldClip) : (opening ? closed : open);
+    const alpha = oldOpacity ?? (opening ? 0 : 1);
+    widgetEffect(view, panel, opening
+      ? [{ clipPath: start }, { clipPath: start, offset: .18 }, { clipPath: open }]
+      : [{ clipPath: start }, { clipPath: closed, offset: .78 }, { clipPath: closed }], duration);
+    widgetEffect(view, root, opening
+      ? [{ opacity: alpha }, { opacity: 1, offset: .32 }, { opacity: 1 }]
+      : [{ opacity: alpha }, { opacity: alpha, offset: .78 }, { opacity: 0 }], duration);
+  } else if (style !== "Relève verticale") {
+    const off = { opacity: 0 }, on = { opacity: 1, transform: "none" };
+    if (style === "Glissement") off.transform = "translateX(" + (event === "out" ? 15 : -15) + "px)";
+    if (style === "Échelle") off.transform = "scale(.95)";
+    widgetEffect(view, root, event === "out" ? [on, off] : [off, on], duration);
   }
 }
-function animateWidget(root, type, style, ms, visible) {
-  root.style.opacity = visible ? "1" : "0";
-  if (!type) return;
-  for (const animation of root.getAnimations()) {
-    if (animation.id === "rikai-widget-motion") animation.cancel();
+
+function stopWidgetMotion(view) {
+  for (const [effect, departing] of view.effects) {
+    effect.cancel();
+    departing?.remove();
   }
-  if (
-    style === "Aucune" ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-    return;
-  const off = { opacity: 0 },
-    on = { opacity: 1, transform: "none" };
-  if (style === "Glissement")
-    off.transform = "translateX(" + (type === "out" ? "15" : "-15") + "px)";
-  if (style === "Échelle") off.transform = "scale(.95)";
-  const frames = type === "out" ? [on, off] : [off, on];
-  root.animate(frames, {
-    id: "rikai-widget-motion",
-    duration: Math.min(1000, Math.max(100, ms)),
-    easing: widgetEase,
-  });
+  view.effects.clear();
+}
+
+function widgetEffect(view, element, frames, duration, departing = null) {
+  const effect = element.animate(frames.map(frame => ({ ...frame, easing: widgetEase })), { duration });
+  view.effects.set(effect, departing);
+  effect.onfinish = () => {
+    departing?.remove();
+    view.effects.delete(effect);
+  };
+}
+
+function rollWidgetLine(view, line, duration) {
+  const departing = document.createElement("span");
+  departing.className = "mw-departing";
+  departing.setAttribute("aria-hidden", "true");
+  departing.textContent = line.text.textContent;
+  // Preserve the horizontal offset of the outgoing marquee. The new text
+  // scrolls independently on transform while the transition uses translate.
+  departing.style.transform = getComputedStyle(line.text).transform;
+  line.box.append(departing);
+  widgetEffect(view, departing, [{ translate: "0 0", opacity: 1 }, { translate: "0 -100%", opacity: 0 }], duration, departing);
+  widgetEffect(view, line.text, [{ translate: "0 100%", opacity: 0 }, { translate: "0 0", opacity: 1 }], duration);
 }

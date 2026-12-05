@@ -75,9 +75,9 @@ CHOICES = dict(
     layout=LAYOUTS,
     direction=["Horaire", "Antihoraire"],
     tone=["Sombre", "Clair"],
-    enter=MOTIONS,
-    exit=MOTIONS,
-    change=MOTIONS,
+    enter=["Dépliage", *MOTIONS],
+    exit=["Retour en pochette", *MOTIONS],
+    change=["Relève verticale", *MOTIONS],
     idleMode=["Afficher la carte", "Masquer la carte"],
 )
 LIMITS = dict(
