@@ -1,0 +1,7 @@
+{
+  "en": "Choose a layout from five thumbnails. The widget is centered in OBS, long text keeps scrolling as layouts change, and the poster joins seamlessly. Seven optional bars follow playback and pause. Fonts load in the background and the window opens in the selected theme.",
+  "es": "Elige un diseño entre cinco miniaturas. El widget se centra en OBS, el texto largo sigue desplazándose al cambiar de diseño y el póster se muestra sin separación. Siete barras opcionales siguen la reproducción y la pausa. Las fuentes se cargan en segundo plano y la ventana se abre con el tema elegido.",
+  "ru": "Выберите оформление из пяти миниатюр. Виджет расположен по центру источника OBS. Длинные строки продолжают прокручиваться при смене оформления, а части постера соединяются без зазора. Семь полосок по желанию показывают состояние воспроизведения. Шрифты загружаются в фоне, а при открытии окна сразу отображается выбранная тема.",
+  "ja": "5 種類のサムネイルからレイアウトを選べます。ウィジェットは OBS ソースの中央に表示され、切り替えても長い曲名やアーティスト名はスクロールを続けます。ポスターの境目も滑らかになりました。再生と一時停止に連動する 7 本のバーを表示できます。フォントはバックグラウンドで読み込まれ、起動時から選択中のテーマが表示されます。",
+  "zh": "从五个缩略图中选择布局。组件在 OBS 来源内居中显示，切换布局时长标题和艺人名会继续滚动，海报封面与文字面板无缝衔接。可选的七条指示条随播放和暂停改变状态。字体在后台加载，窗口打开时即显示所选主题。"
+}

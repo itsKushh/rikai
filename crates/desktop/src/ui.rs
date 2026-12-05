@@ -65,11 +65,12 @@ pub fn run() -> Result<()> {
     tracing::info!(build, "Ouverture de la bibliothèque");
     let db = Library::open(&root.join("reunions.sqlite3"))?;
     db.recover()?;
-    let hardware = db
+    let startup_settings = db
         .pref("settings")?
         .and_then(|v| serde_json::from_str::<Value>(&v).ok())
-        .is_none_or(|prefs| prefs["hardware_rendering"] != false);
-    gpui_ce_windows::set_software_rendering(!hardware);
+        .unwrap_or_default();
+    gpui_ce_windows::set_software_rendering(startup_settings["hardware_rendering"] == false);
+    gpui_ce_windows::set_startup_background(Palette::new(startup_settings["light"] == true).base);
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
@@ -113,6 +114,8 @@ mod taskbar;
 enum Event {
     MusicService(Result<music::Service>),
     MusicFonts,
+    MusicFontCatalog(Arc<[String]>),
+    MusicReady,
     MusicDialog(Option<music::Overlay>),
     MusicFontPicker(f32, f32),
     MusicPrepareBackdrop,
@@ -523,8 +526,21 @@ impl Desk {
                 f.update(cx, |f, cx| f.emplace(v, cx));
             }
         }
-        cx.observe(&s.language_search, |_, _, cx| cx.notify())
-            .detach();
+        let mut last_query = String::new();
+        cx.observe(&s.language_search, move |s, field, cx| {
+            let query = field.read(cx).as_str();
+            if query != last_query {
+                last_query = query.to_string();
+                s.music
+                    .font_scroll
+                    .0
+                    .borrow()
+                    .base_handle
+                    .set_offset(point(px(0.), px(0.)));
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(&s.folder_name, |_, _, cx| cx.notify()).detach();
         cx.observe(&s.search, |s, f, cx| {
             let term = f.read(cx).as_str().trim().to_owned();
@@ -560,6 +576,7 @@ impl Desk {
         if let Err(e) = s.refresh("") {
             s.message = e.to_string();
         }
+        s.load_music_fonts(cx);
         cx.spawn(async move |this, cx| {
             let mut delay = 200;
             loop {
@@ -827,20 +844,24 @@ impl Desk {
                     && self.confirmation.is_none()
                     && let Some(anchor) = self.music.surface.as_ref().and_then(|v| v.anchor(x, y))
                 {
-                    let mut fonts = cx.text_system().all_font_names();
-                    fonts.sort_by_cached_key(|f| f.to_lowercase());
-                    fonts.dedup();
-                    self.music.fonts = fonts;
+                    self.music.font_scroll = UniformListScrollHandle::default();
                     self.language_search.update(cx, |v, cx| v.emplace("", cx));
                     self.music.overlay = Some(music::Overlay::Fonts(anchor));
                     self.music.focus_overlay = true;
                 }
             }
+            Event::MusicReady => {}
             Event::MusicFonts => {
-                if self.page == Page::Music
+                self.music.announce_fonts = true;
+                self.load_music_fonts(cx);
+            }
+            Event::MusicFontCatalog(names) => {
+                self.music.loading_fonts = false;
+                self.music.fonts = names;
+                if std::mem::take(&mut self.music.announce_fonts)
                     && let Some(view) = &self.music.surface
                 {
-                    view.refresh_fonts(cx);
+                    view.refresh_fonts(&self.music.fonts);
                 }
             }
             Event::MusicShortcut(code) => {

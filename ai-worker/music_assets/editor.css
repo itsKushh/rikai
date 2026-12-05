@@ -497,7 +497,7 @@ textarea::placeholder {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.prefsection input:not([type="checkbox"]):not([type="range"]),
+.prefsection input:not([type="checkbox"]):not([type="range"]):not([type="radio"]),
 #new-root {
   width: 100%;
   min-width: 0px;
@@ -1091,3 +1091,32 @@ main {
 @media (max-width: 700px) {
   .music-stage { min-height: 214px; }
 }
+.layout-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
+}
+.layout-tile { position: relative; min-width: 0; cursor: pointer; }
+.layout-tile input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.layout-card {
+  display: grid; grid-template-rows: 37px auto; gap: 5px;
+  height: 100%; padding: 8px 5px 6px; border: 1px solid var(--edge);
+  border-radius: 11px; color: var(--muted); background: var(--base);
+  text-align: center; transition: background-color 200ms var(--ease), color 200ms var(--ease), border-color 200ms var(--ease);
+}
+.layout-tile:hover .layout-card, .layout-tile input:checked + .layout-card { color: var(--text); }
+.layout-tile input:checked + .layout-card { background: var(--selected); border-color: var(--muted); }
+.layout-tile input:focus-visible + .layout-card { outline: 2px solid var(--text); outline-offset: 2px; }
+.layout-name { font-size: 11px; line-height: 1.25; align-self: center; }
+.layout-thumb { display: grid; place-items: center; container-type: size; pointer-events: none; }
+.layout-thumb .mw-miniature { color: inherit; }
+.layout-thumb .mw-cover { background: currentColor; }
+.layout-thumb .mw-info { background: color-mix(in srgb, currentColor 32%, transparent); }
+.layout-thumb .mw-copy::before, .layout-thumb .mw-copy::after {
+  content: ""; position: absolute; left: 0; top: 37%; height: 9%; width: 61%;
+  border-radius: 2px; background: currentColor;
+}
+.layout-thumb .mw-copy::after { top: 60%; width: 38%; opacity: .6; }
+.layout-thumb [data-layout="compact"] .mw-copy::before { width: 40%; top: 46%; }
+.layout-thumb [data-layout="compact"] .mw-copy::after { width: 28%; left: 46%; top: 47%; }
+.layout-thumb [data-disc="true"] .mw-cover { background: radial-gradient(circle, currentColor 0 34%, transparent 36%), repeating-radial-gradient(circle, #77777e 0 1px, #39393e 1px 2px); }

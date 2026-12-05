@@ -41,5 +41,6 @@ pub(crate) use wrapper::*;
 // Rikai exposes the startup renderer preference.
 pub use directx_devices::set_software_rendering;
 pub use platform::WindowsPlatform;
+pub use window::set_startup_background;
 
 pub(crate) use windows::Win32::Foundation::HWND;

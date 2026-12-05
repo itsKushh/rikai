@@ -38,9 +38,11 @@ function createWidget(root) {
     <div class="mw-info"><div class="mw-image"></div><div class="mw-copy">
       <div class="mw-line mw-title"><strong></strong></div>
       <div class="mw-line mw-artist"><span></span></div>
+    </div><div class="mw-meter" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
     </div></div>`;
   const lines = [...root.querySelectorAll(".mw-line")].map((box) => ({
-    box, text: box.firstElementChild, animation: null, signature: "",
+    box, text: box.firstElementChild, animation: null, content: null, travel: null,
   }));
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const turn = root.querySelector(".mw-turn");
@@ -62,38 +64,55 @@ function createWidget(root) {
     if (state.spin.playState !== "running") state.spin.play();
   }
 
-  let measureTimer;
-  function measureMarquees() {
+  function measure() {
+    // Update the two existing animation timelines as the viewports morph.
+    // Keep both the direction and the position within the moving/holding phase.
     for (const line of lines) {
-      const travel = line.text.getBoundingClientRect().width - line.box.clientWidth;
-      const overflow = line.box.clientWidth > 0 && travel > 1;
-      const signature = [line.text.textContent, Math.round(travel), overflow, motion.matches].join("|");
-      if (line.signature === signature) continue;
-      line.signature = signature;
-      line.animation?.cancel();
-      line.animation = null;
-      line.box.dataset.scroll = String(overflow && !motion.matches);
-      if (!overflow || motion.matches) continue;
-      const edge = Math.min(9, line.box.clientWidth * 0.08);
-      // Pause at each end with the first and last letters clear of the soft mask.
+      const width = line.text.getBoundingClientRect().width;
+      const key = line.box.classList.contains("mw-title") ? "--title-natural" : "--artist-natural";
+      if (root.style.getPropertyValue(key) !== width + "px") root.style.setProperty(key, width + "px");
+      const box = line.box.getBoundingClientRect().width;
+      const travel = box > 0 ? Math.max(0, width - box) : 0;
+      const overflow = travel > 1 && !motion.matches;
+      const changed = line.content !== line.text.textContent;
+      line.box.dataset.scroll = String(overflow);
+      if (changed || motion.matches) {
+        line.animation?.cancel();
+        line.animation = null;
+        line.travel = null;
+      }
+      line.content = line.text.textContent;
+      if (!line.animation && !overflow) continue;
+      if (line.travel === travel) continue;
+      // Taper the margins down to zero as the complete line comes into view.
+      const edge = Math.min(9, box * .08, travel / 2);
       const duration = Math.max(3600, (travel + edge * 2) / 18 * 1000) + 2400;
       const hold = 1200 / duration;
       const start = "translateX(" + edge + "px)";
       const end = "translateX(" + (-travel - edge) + "px)";
-      line.animation = line.text.animate([
+      const frames = [
         { transform: start, offset: 0 }, { transform: start, offset: hold, easing: "ease-in-out" },
         { transform: end, offset: 1 - hold }, { transform: end, offset: 1 },
-      ], { duration, direction: "alternate", iterations: Infinity, fill: "both" });
+      ];
+      if (line.animation) {
+        const effect = line.animation.effect;
+        const oldDuration = effect.getTiming().duration;
+        const elapsed = line.animation.currentTime || 0;
+        const leg = Math.floor(elapsed / oldDuration);
+        const t = elapsed - leg * oldDuration;
+        const mapped = t < 1200 ? t : t > oldDuration - 1200
+          ? duration - (oldDuration - t)
+          : 1200 + (t - 1200) * (duration - 2400) / (oldDuration - 2400);
+        effect.setKeyframes(frames);
+        effect.updateTiming({ duration });
+        line.animation.currentTime = leg * duration + mapped;
+        if (overflow && line.animation.playState === "paused") line.animation.play();
+        if (!overflow) line.animation.pause();
+      } else {
+        line.animation = line.text.animate(frames, { duration, direction: "alternate", iterations: Infinity, fill: "both" });
+      }
+      line.travel = travel;
     }
-  }
-  function measure() {
-    for (const { box, text } of lines) {
-      const key = box.classList.contains("mw-title") ? "--title-natural" : "--artist-natural";
-      const width = text.getBoundingClientRect().width + "px";
-      if (root.style.getPropertyValue(key) !== width) root.style.setProperty(key, width);
-    }
-    clearTimeout(measureTimer);
-    measureTimer = setTimeout(measureMarquees, 90);
   }
   const observer = new ResizeObserver(measure);
   for (const { box, text } of lines) {
@@ -106,7 +125,6 @@ function createWidget(root) {
   state.updateSpin = updateSpin;
   state.dispose = () => {
     observer.disconnect();
-    clearTimeout(measureTimer);
     motion.removeEventListener("change", motionChanged);
     state.spin?.cancel();
     for (const line of lines) line.animation?.cancel();
@@ -118,11 +136,13 @@ function widgetDispose(root) {
   widgetInstances.get(root)?.dispose();
   widgetInstances.delete(root);
 }
-function widgetView(root, { track, cfg }) {
+function widgetView(root, { track, cfg, play, visible }) {
   const view = widgetInstances.get(root) || createWidget(root);
   const layout = widgetLayouts[cfg.layout] || widgetLayouts.Classique;
   root.dataset.layout = layout.id;
   root.dataset.tone = cfg.tone;
+  root.dataset.indicator = String(cfg.indicator !== false);
+  root.dataset.meterActive = String(play === "playing" && visible !== false);
   root.dataset.glow = String(!!cfg.glow);
   const art = widgetArt(track.art);
   root.dataset.blur = String(!!cfg.blur && !!art);

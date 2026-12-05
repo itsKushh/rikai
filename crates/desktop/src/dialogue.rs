@@ -511,6 +511,7 @@ impl Desk {
         let query = self.language_search.read(cx).as_str().trim().to_lowercase();
         let mut rows = col().gap(px(2.));
         let mut first = None;
+        let mut font_results = None;
         let (hint, empty) = if segment.is_some() {
             for (n, row) in crate::i18n::languages()
                 .iter()
@@ -537,23 +538,53 @@ impl Desk {
             }
             ("Rechercher une langue", "Aucune langue trouvée")
         } else {
-            for (n, name) in self
-                .music
-                .fonts
+            let names = self.music.fonts.clone();
+            let matches: Vec<_> = names
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.to_lowercase().contains(&query))
-            {
-                let selected = name.clone();
-                first.get_or_insert_with(|| selected.clone());
-                rows = rows.child(
-                    button(name.clone(), Button::Quiet, None, false, cx, move |s, _| {
-                        s.choose_search_result(segment, selected.clone())
-                    })
-                    .id(("target-font", n))
-                    .justify_start()
-                    .rounded(px(9.))
-                    .font_family(name.clone()),
+                .filter(|(_, s)| query.is_empty() || s.to_lowercase().contains(&query))
+                .map(|(index, _)| index)
+                .collect();
+            first = matches.first().map(|&ix| names[ix].clone());
+            if !matches.is_empty() {
+                let height = (matches.len().min(7) * 30).min(208) as f32;
+                let axis =
+                    scroller::Axis::Content(self.music.font_scroll.0.borrow().base_handle.clone());
+                let list = uniform_list(
+                    "font-results",
+                    matches.len(),
+                    cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|index| {
+                                let ix = matches[index];
+                                let name = names[ix].clone();
+                                let selected = name.clone();
+                                button(name.clone(), Button::Quiet, None, false, cx, move |s, _| {
+                                    s.choose_search_result(None, selected.clone())
+                                })
+                                .id(("target-font", ix))
+                                .h(px(30.))
+                                .justify_start()
+                                .rounded(px(9.))
+                                .font_family(name)
+                            })
+                            .collect()
+                    }),
+                )
+                .track_scroll(&self.music.font_scroll)
+                .h(px(height))
+                .flex_1();
+                font_results = Some(
+                    div()
+                        .flex()
+                        .child(list)
+                        .child(scroller::rail(
+                            axis,
+                            "Parcourir les polices",
+                            self.scroll_grab.clone(),
+                            p,
+                        ))
+                        .into_any_element(),
                 );
             }
             ("Rechercher une police", "Aucune police trouvée")
@@ -596,7 +627,11 @@ impl Desk {
                 }
             }))
             .child(input(cx, &self.language_search, "filter-language", hint))
-            .child(ScrollArea::new("language-results", rows).limited(208.))
+            .child(font_results.unwrap_or_else(|| {
+                ScrollArea::new("language-results", rows)
+                    .limited(208.)
+                    .into_any_element()
+            }))
             .with_animation("language-picker", reveal(cx, 140), |d, t| {
                 d.relative().top(px(-3. * (1. - t))).opacity(t)
             })

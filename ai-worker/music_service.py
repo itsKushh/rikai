@@ -53,6 +53,7 @@ DEFAULTS = dict(
     gap=6,
     glow=True,
     blur=True,
+    indicator=True,
     dynamic=True,
     color="#73648c",
     enter="Glissement",
@@ -98,6 +99,7 @@ VISUAL = (
     "gap",
     "glow",
     "blur",
+    "indicator",
     "dynamic",
     "color",
     "enter",
@@ -347,6 +349,7 @@ class Music:
                 build=music_build(),
                 event=self.event,
                 visible=self.visible,
+                play=self.play,
                 cfg={k: cfg[k] for k in VISUAL},
                 track=track,
             )
@@ -355,7 +358,6 @@ class Music:
                     settings=cfg,
                     account=self.account,
                     message=self.message,
-                    play=self.play,
                     source="/obs/" + self.read_key,
                 )
             return frame

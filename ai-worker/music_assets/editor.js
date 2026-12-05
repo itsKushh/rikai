@@ -62,7 +62,6 @@ const tabIcons = {
   Visibilité: "clock-rotate-anticlockwise",
 };
 const options = {
-  layout: Object.keys(widgetLayouts),
   direction: ["Horaire", "Antihoraire"],
   tone: ["Sombre", "Clair"],
   font: window.rikaiFonts || ["Inter", "Segoe UI", "Arial"],
@@ -161,6 +160,16 @@ function dependent(key, shown, contents) {
     "</div>"
   );
 }
+function layoutChoices() {
+  const tiles = Object.entries(widgetLayouts).map(([name, layout]) =>
+    '<label class="layout-tile"><input type="radio" name="widget-layout" value="' + esc(name) + '"' +
+    (cfg.layout === name ? ' checked' : '') + '><span class="layout-card"><span class="layout-thumb">' +
+    '<span aria-hidden="true" class="mw-miniature" data-layout="' + layout.id + '" data-disc="' + !!layout.vinyl + '">' +
+    '<span class="mw-cover"></span><span class="mw-info"><span class="mw-copy"></span></span></span></span>' +
+    '<span class="layout-name">' + esc(tr(name)) + '</span></span></label>'
+  ).join("");
+  return '<div class="layout-choices" role="radiogroup" aria-label="' + esc(tr("Apparence du widget")) + '">' + tiles + '</div>';
+}
 function controls() {
   if (tab === "Animations") {
     const motion = (name, k) =>
@@ -227,7 +236,7 @@ function controls() {
   return (
     section(
       "Disposition",
-      field("Apparence du widget", "layout") +
+      layoutChoices() + toggle("Indicateur de lecture animé", "indicator") +
         (cfg.layout === "Classique" ? range("Espacement des panneaux", "gap", 0, 16, 1, "px") : ""),
     ) +
     section(
@@ -284,7 +293,7 @@ function syncPill() {
   }
 }
 function layout() {
-  widgetDispose($(".music-widget"));
+  widgetDispose($(".music-stage .music-widget"));
   closeMenu(false);
   const tabs = Object.entries(tabIcons)
     .map(
@@ -360,7 +369,7 @@ function layout() {
   );
 }
 function paint(event = "", preview = false) {
-  const root = $(".music-widget");
+  const root = $(".music-stage .music-widget");
   if (!root || (!preview && testing)) return;
   let track = frame.track;
   if (preview && event === "change")
@@ -386,7 +395,7 @@ function paint(event = "", preview = false) {
       art: cfg.idleArt,
       tint: cfg.idleTint,
     };
-  widgetView(root, { track, cfg });
+  widgetView(root, { track, cfg, play: frame.play, visible: preview ? event !== "out" : frame.visible });
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
   animateWidget(
     root,
@@ -445,6 +454,7 @@ function apply(frameNew) {
   cfg = { ...frame.settings, ...Object.fromEntries(dirty) };
   if (newLayout) {
     layout();
+    if (first) window.ipc?.postMessage("music-ready");
     if (frame.account) accountDialog("closed");
   } else {
     if (Object.keys(cfg).some(k => cfg[k] !== previous[k])) {
@@ -600,7 +610,7 @@ function accountDialog(kind) {
 // Capture on intent so the native backdrop is usually ready before the click.
 for (const event of ["pointerover", "focusin", "pointerdown"]) {
   document.addEventListener(event, (e) => {
-    if (e.target.closest('[data-act="account"]'))
+    if (e.target.closest('[data-act="account"],[data-choice="font"]'))
       window.ipc?.postMessage("music-prepare-dialog");
   });
 }
@@ -770,6 +780,11 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target,
     k = t.dataset.range;
+  if (t.name === "widget-layout" && t.checked) {
+    change("layout", t.value, true);
+    document.querySelector('.layout-tile input:checked')?.focus({ preventScroll: true });
+    return;
+  }
   if (k) {
     change(k, t.valueAsNumber);
     t.style.setProperty(

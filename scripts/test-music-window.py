@@ -44,6 +44,42 @@ def window_for(pid):
     return windows[0] if windows else None
 
 
+def sample_startup(pid, desktop, theme, out):
+    # Observe the composited desktop, including the native/WebView2 handoff.
+    first_visible = None
+    samples = opaque = 0
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        handle = window_for(pid)
+        if not handle:
+            time.sleep(.025)
+            continue
+        if first_visible is None:
+            first_visible = time.monotonic()
+        ctypes.windll.dwmapi.DwmFlush()
+        rect = wintypes.RECT()
+        ctypes.windll.user32.GetWindowRect(handle, ctypes.byref(rect))
+        x = max(0, rect.left + (rect.right - rect.left) // 2)
+        y = max(0, rect.top + 2 * (rect.bottom - rect.top) // 3)
+        if x + 24 > desktop.width or y + 24 > desktop.height:
+            continue
+        box = (x, y, x + 24, y + 24)
+        tile = ImageGrab.grab(bbox=box).convert("RGB")
+        reference = Image.new("RGB", tile.size, theme)
+        if max(ImageStat.Stat(ImageChops.difference(tile, reference)).mean) < 3:
+            opaque += 1
+            if opaque == 1:
+                native_frame(handle).save(out / ("startup-light.png" if theme[0] > 100 else "startup-dark.png"))
+        if time.monotonic() - first_visible > .12:
+            behind = desktop.crop(box)
+            if max(ImageStat.Stat(ImageChops.difference(behind, reference)).mean) > 8:
+                assert tile.tobytes() != behind.tobytes(), "Desktop visible through the loading surface"
+            samples += 1
+        if time.monotonic() - first_visible >= 1.8:
+            break
+    assert samples and opaque, f"No opaque themed startup frame (samples={samples}, themed={opaque})"
+
+
 def verify_composited_window(page, handle, out):
     user = ctypes.windll.user32
     user.FindWindowExW.argtypes = [
@@ -63,7 +99,7 @@ def verify_composited_window(page, handle, out):
 
     # A compositor can hide a correct browser surface behind the GPUI scene.
     # Check pixels from the actual desktop as well as the embedded browser.
-    cover = page.locator(".mw-cover")
+    cover = page.locator(".music-widget .mw-cover")
     expected = Image.open(BytesIO(cover.screenshot())).convert("RGB")
     bounds = cover.bounding_box()
     box = (
@@ -185,6 +221,20 @@ def verify_native_overlays(page, handle, out):
     expect(page.locator(".music-widget")).to_have_css("--mw-font", '"Consolas"')
 
 
+def verify_center(view):
+    widget = view.locator(".music-widget")
+    area = view.locator(".mw-viewport").bounding_box()
+    box = widget.bounding_box()
+    for pos, dimension in (("x", "width"), ("y", "height")):
+        assert abs(box[pos] + box[dimension] / 2 - area[pos] - area[dimension] / 2) < 1, (area, box)
+    assert widget.evaluate("e => getComputedStyle(e).transformOrigin.split(' ')[0]") == "0px"
+
+
+def select_layout(page, label):
+    page.get_by_role("radiogroup").get_by_text(label, exact=True).click()
+    expect(page.get_by_role("radio", name=label, exact=True)).to_be_checked()
+
+
 def verify_widget_layouts(page, obs, player, out):
     for view in (page, obs):
         view.emulate_media(reduced_motion="no-preference")
@@ -209,12 +259,21 @@ def verify_widget_layouts(page, obs, player, out):
     assert "Spotify" not in root.inner_text()
     obs.evaluate("window.originalCover = document.querySelector('.mw-cover')")
     for label, style in [("Compact", "compact"), ("Affiche", "poster"), ("Vinyle", "vinyl"), ("Vinyle décalé", "offset"), ("Classique", "classic")]:
-        page.locator('[data-choice="layout"]').click()
-        page.get_by_role("option", name=label, exact=True).click()
+        select_layout(page, label)
         expect(root).to_have_attribute("data-layout", style)
         obs.wait_for_timeout(650)
         assert obs.evaluate("window.originalCover === document.querySelector('.mw-cover')")
-        assert abs(root.bounding_box()["x"] - 8) < 1
+        for view in (page, obs):
+            verify_center(view)
+            widget = view.locator(".music-widget")
+            meter = widget.locator(".mw-meter")
+            assert meter.locator("i").count() == 7
+            assert meter.bounding_box()["x"] >= widget.locator(".mw-copy").bounding_box()["x"] + widget.locator(".mw-copy").bounding_box()["width"]
+            if style == "poster":
+                cover, panel = widget.locator(".mw-cover"), widget.locator(".mw-info")
+                expect(cover).to_have_css("border-bottom-left-radius", "0px")
+                expect(panel).to_have_css("border-top-right-radius", "0px")
+                assert abs(cover.bounding_box()["y"] + cover.bounding_box()["height"] - panel.bounding_box()["y"]) < 1
         root.screenshot(path=out / f"widget-{style}.png", omit_background=True)
         if style == "offset":
             page.locator('[data-choice="direction"]').click()
@@ -231,7 +290,24 @@ def verify_widget_layouts(page, obs, player, out):
         for line in (".mw-title", ".mw-artist"):
             expect(view.locator(line)).to_have_attribute("data-scroll", "true", timeout=14000)
             assert view.locator(line).evaluate("e => e.firstElementChild.getAnimations()[0].effect.getTiming().direction") == "alternate"
-        assert abs(view.locator(".music-widget").bounding_box()["x"] - view.locator(".mw-viewport").bounding_box()["x"]) < 1
+        verify_center(view)
+        view.evaluate("""() => {
+            window.marquees = [...document.querySelectorAll('.music-widget .mw-line > *')].map(e => e.getAnimations()[0]);
+            for (const animation of marquees) animation.currentTime = animation.effect.getTiming().duration * 1.48;
+        }""")
+    select_layout(page, "Compact")
+    expect(root).to_have_attribute("data-layout", "compact")
+    obs.wait_for_timeout(800)
+    for view in (page, obs):
+        assert view.evaluate("""() => [...document.querySelectorAll('.music-widget .mw-line > *')].every((e, i) => {
+            const a = e.getAnimations()[0];
+            return a === window.marquees[i] && a.currentTime / a.effect.getTiming().duration > 1.45;
+        })"""), "An existing marquee restarted when its viewport changed"
+    indicator = page.get_by_role("switch", name="Indicateur de lecture animé")
+    indicator.uncheck()
+    expect(root.locator(".mw-meter")).to_have_css("opacity", "0")
+    indicator.check()
+    expect(root.locator(".mw-meter")).to_have_css("opacity", "0.8")
     player.update(title="Reprise", artist="Artiste test")
     expect(obs.locator(".mw-artist")).to_have_attribute("data-scroll", "false", timeout=14000)
 
@@ -254,6 +330,8 @@ def verify_following(page, pw, handle, folder, player, out):
                 expect(view.locator(".music-widget")).to_have_css("opacity", "1")
         player["playing"] = False
         expect(page.locator("#music-status")).to_have_text("En pause", timeout=14000)
+        for view in (page, obs):
+            expect(view.locator(".music-widget .mw-meter i").first).to_have_css("animation-play-state", "paused")
         expect(obs.locator(".music-widget")).to_have_css("opacity", "0", timeout=7000)
         page.locator('[data-act="account"]').click()
         wait_editor(handle, False)
@@ -287,7 +365,7 @@ def run(exe, out, player=None, fixture_env=None):
                     json.dumps(
                         {
                             "locale": "fr",
-                            "theme": "Sombre",
+                            "light": player is not None,
                             "hardware_rendering": False,
                             "updates_auto": False,
                         }
@@ -303,8 +381,10 @@ def run(exe, out, player=None, fixture_env=None):
             "LOCALAPPDATA": tmp,
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1 --disable-gpu",
         }
+        desktop = ImageGrab.grab().convert("RGB")
         proc = subprocess.Popen([exe, "--module=spotify"], env=env)
         try:
+            sample_startup(proc.pid, desktop, (233, 233, 235) if player is not None else (17, 17, 19), out)
             until = time.monotonic() + 70
             while time.monotonic() < until:
                 if proc.poll() is not None:

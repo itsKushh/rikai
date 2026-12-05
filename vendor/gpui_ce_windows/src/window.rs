@@ -31,6 +31,13 @@ use crate::direct_manipulation::DirectManipulationHandler;
 use crate::*;
 use gpui::*;
 
+static STARTUP_BACKGROUND: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Set the opaque RGB color presented before the first scene of each window.
+pub fn set_startup_background(rgb: u32) {
+    let _ = STARTUP_BACKGROUND.set(rgb);
+}
+
 pub(crate) struct WindowsWindow(pub Rc<WindowsWindowInner>);
 
 impl std::ops::Deref for WindowsWindow {
@@ -574,6 +581,17 @@ impl WindowsWindow {
         this.state.border_offset.update(hwnd)?;
         let placement =
             retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
+        if let Some(&rgb) = STARTUP_BACKGROUND.get() {
+            let rect = placement.rcNormalPosition;
+            let extent = size(
+                DevicePixels(rect.right - rect.left),
+                DevicePixels(rect.bottom - rect.top),
+            );
+            this.state
+                .renderer
+                .borrow_mut()
+                .prime_background(rgb, extent)?;
+        }
         if params.show {
             let mut placement = placement;
             if !params.focus {

@@ -90,10 +90,16 @@ impl Service {
     }
 }
 
+fn web_background(light: bool) -> wry::RGBA {
+    let c = Palette::new(light).base;
+    ((c >> 16) as u8, (c >> 8) as u8, c as u8, 255)
+}
+
 pub(super) struct Surface {
     web: WebView,
     events: async_channel::Sender<Event>,
     shown: Cell<bool>,
+    ready: Rc<Cell<bool>>,
     bounds: Cell<Option<Bounds<Pixels>>>,
     keys: RefCell<[String; 2]>,
     palette: Cell<(bool, &'static str)>,
@@ -106,20 +112,21 @@ impl Surface {
         keys: [String; 2],
         tx: async_channel::Sender<Event>,
         parent: &WindowHandle<'_>,
-        fonts: Vec<String>,
     ) -> Result<Self> {
         let mut context = WebContext::new(Some(folder()?.join("WebView2")));
         let language = crate::i18n::code();
-        let fonts = serde_json::to_string(&fonts)?;
         let allowed = url.to_owned();
         let trusted = url.to_owned();
         let bindings = serde_json::to_string(&keys)?;
         let init = format!(
-            "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiFonts={fonts};window.rikaiKeys={bindings};"
+            "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiKeys={bindings};"
         );
         let events = tx.clone();
+        let ready = Rc::new(Cell::new(false));
+        let content_ready = ready.clone();
         let web = WebViewBuilder::new_with_web_context(&mut context)
             .with_visible(false)
+            .with_background_color(web_background(light))
             .with_focused(false)
             .with_devtools(false)
             .with_browser_accelerator_keys(false)
@@ -128,7 +135,10 @@ impl Surface {
                 if req.uri().to_string() != trusted {
                     return;
                 }
-                if req.body() == "music-prepare-dialog" {
+                if req.body() == "music-ready" {
+                    content_ready.set(true);
+                    let _ = tx.try_send(Event::MusicReady);
+                } else if req.body() == "music-prepare-dialog" {
                     let _ = tx.try_send(Event::MusicPrepareBackdrop);
                 } else if req.body() == "fonts" {
                     let _ = tx.try_send(Event::MusicFonts);
@@ -173,6 +183,7 @@ impl Surface {
             web,
             events,
             shown: Cell::new(false),
+            ready,
             bounds: Cell::new(None),
             keys: RefCell::new(keys),
             palette: Cell::new((light, language)),
@@ -281,13 +292,13 @@ impl Surface {
             };
             let _ = self.web.set_bounds(bounds);
         }
-        if !self.shown.replace(true) {
+        if self.ready.get() && !self.shown.replace(true) {
             let _ = self.web.set_visible(true);
         }
     }
 
-    pub(super) fn refresh_fonts(&self, cx: &App) {
-        if let Ok(fonts) = serde_json::to_string(&cx.text_system().all_font_names()) {
+    pub(super) fn refresh_fonts(&self, fonts: &[String]) {
+        if let Ok(fonts) = serde_json::to_string(fonts) {
             let _ = self
                 .web
                 .evaluate_script(&format!("window.musicFontsReady?.({fonts})"));
@@ -305,6 +316,7 @@ impl Surface {
         }
         let language = crate::i18n::code();
         if self.palette.replace((light, language)) != (light, language) {
+            let _ = self.web.set_background_color(web_background(light));
             let _=self.web.evaluate_script(&format!("window.rikaiLight={light};window.rikaiLocale='{language}';window.musicAppearance?.({light},'{language}')"));
         }
     }
@@ -325,7 +337,10 @@ pub(super) struct Music {
     opening: bool,
     pub(super) overlay: Option<Overlay>,
     pub(super) focus_overlay: bool,
-    pub(super) fonts: Vec<String>,
+    pub(super) fonts: Arc<[String]>,
+    pub(super) font_scroll: UniformListScrollHandle,
+    pub(super) loading_fonts: bool,
+    pub(super) announce_fonts: bool,
     covered: bool,
     capturing: bool,
     cached_bounds: Option<Bounds<Pixels>>,
@@ -406,6 +421,28 @@ impl Desk {
             self.music.still = image;
         }
     }
+    pub(super) fn load_music_fonts(&mut self, cx: &Context<Self>) {
+        if self.music.loading_fonts {
+            return;
+        }
+        self.music.loading_fonts = true;
+        let text = cx.text_system().clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let mut names = text.all_font_names();
+            names.sort_by_cached_key(|f| f.to_lowercase());
+            names.dedup();
+            // The first viewport is the only one needed for an instant opening.
+            let first: Vec<_> = names
+                .iter()
+                .take(7)
+                .map(|name| font(name.clone()))
+                .collect();
+            text.prewarm_fonts(&first);
+            let _ = tx.send(Event::MusicFontCatalog(names.into()));
+        });
+    }
+
     pub(super) fn start_music(&mut self) {
         if self.music.starting || self.music.service.is_some() {
             return;
@@ -455,7 +492,6 @@ impl Desk {
                 Ok(handle) => {
                     let raw = handle.as_raw();
                     let url = svc.editor.clone();
-                    let fonts = cx.text_system().all_font_names();
                     let (tx, events) = async_channel::unbounded();
                     // IPC and capture completion wake GPUI immediately, independently of
                     // the background job polling interval. The channel closes with the view.
@@ -486,7 +522,7 @@ impl Desk {
                         // This foreground task runs on the thread of the live Desk window.
                         // Wry creates its own child HWND before pumping initialization messages.
                         let parent = unsafe { WindowHandle::borrow_raw(raw) };
-                        let result = Surface::new(&url, light, bindings, tx, &parent, fonts);
+                        let result = Surface::new(&url, light, bindings, tx, &parent);
                         let _ = desk.update(cx, move |s, cx| {
                             s.music.opening = false;
                             if s.music
@@ -509,12 +545,17 @@ impl Desk {
         }
         if let Some(surface) = self.music.surface.clone() {
             surface.appearance(light, keys);
-            return canvas(move |bounds, _, _| surface.place(bounds), |_, _, _, _| {})
+            return div()
                 .size_full()
+                .bg(rgb(Palette::new(light).base))
+                .child(
+                    canvas(move |bounds, _, _| surface.place(bounds), |_, _, _, _| {}).size_full(),
+                )
                 .into_any_element();
         }
         let mut box_ = div()
             .size_full()
+            .bg(rgb(Palette::new(light).base))
             .flex()
             .flex_col()
             .items_center()

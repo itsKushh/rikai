@@ -77,6 +77,8 @@ pub(crate) struct DirectXRenderer {
     width: u32,
     height: u32,
 
+    startup_color: Option<[f32; 4]>,
+
     /// Whether we want to skip drawing due to device lost events.
     ///
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
@@ -313,6 +315,7 @@ impl DirectXRenderer {
             font_info: Self::get_font_info(),
             width: 1,
             height: 1,
+            startup_color: None,
             skip_draws: false,
             active_render_target: None,
             path_rasterization_vertices: Vec::new(),
@@ -470,7 +473,9 @@ impl DirectXRenderer {
             return Ok(());
         }
         self.render(scene, background_appearance)?;
-        self.present()
+        self.present()?;
+        self.startup_color = None;
+        Ok(())
     }
 
     /// Encodes a complete frame without presenting it. Window drawing and test readback share
@@ -793,6 +798,19 @@ impl DirectXRenderer {
             .context("failed to build RGBA image from DirectX staging readback")
     }
 
+    pub(crate) fn prime_background(&mut self, rgb: u32, size: Size<DevicePixels>) -> Result<()> {
+        self.resize(size)?;
+        let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
+        let color = [channel(16), channel(8), channel(0), 1.];
+        self.startup_color = Some(color);
+        self.pre_draw(&color)?;
+        self.present()?;
+        if let Some(composition) = &self.direct_composition {
+            unsafe { composition.comp_device.WaitForCommitCompletion()? };
+        }
+        Ok(())
+    }
+
     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
         let width = new_size.width.0.max(1) as u32;
         let height = new_size.height.0.max(1) as u32;
@@ -834,6 +852,10 @@ impl DirectXRenderer {
                 .OMSetRenderTargets(Some(slice::from_ref(&resources.render_target_view)), None);
         }
 
+        if let Some(color) = self.startup_color {
+            self.pre_draw(&color)?;
+            self.present()?;
+        }
         Ok(())
     }
 

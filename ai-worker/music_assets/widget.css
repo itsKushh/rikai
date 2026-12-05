@@ -6,17 +6,17 @@
 }
 [hidden] { display: none !important; }
 .obs { margin: 0; background: transparent; overflow: hidden; }
-.obs .mw-viewport { position: fixed; inset: 8px; align-items: flex-start; }
+.obs .mw-viewport { position: fixed; inset: 8px; }
 .obs .music-widget { opacity: 0; }
 .mw-viewport {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   container-type: size;
   min-width: 0;
 }
 .music-widget, .music-widget * { box-sizing: border-box; }
-.music-widget {
+:is(.music-widget, .mw-miniature) {
   /* All five compositions share a sleeve, a panel and two text viewports.
      One design unit shrinks to fit either dimension of the OBS source. */
   --w: 410; --h: 84;
@@ -36,6 +36,7 @@
   width: calc(var(--w) * var(--u));
   height: calc(var(--h) * var(--u));
   min-width: 0;
+  transform-origin: left center;
   isolation: isolate;
   color: var(--mw-fg);
   font: 14px/1.25 var(--mw-font, Inter), "Segoe UI", sans-serif;
@@ -47,21 +48,21 @@
   --mw-fg: #17161d; --mw-sub: #3a3743;
   --art-opacity: .55; --veil: #ffffff60;
 }
-.music-widget[data-layout="compact"] {
+:is(.music-widget, .mw-miniature)[data-layout="compact"] {
   --h: 58; --sleeve: 42; --sx: 8; --sy: 8; --px: 0; --pad: 62;
 }
-.music-widget[data-layout="poster"] {
-  --w: 212; --h: 276; --sleeve: 212; --px: 0; --py: 203; --ph: 73;
+:is(.music-widget, .mw-miniature)[data-layout="poster"] {
+  --w: 212; --h: 276; --sleeve: 212; --px: 0; --py: 212; --ph: 64;
 }
-.music-widget[data-layout="vinyl"] {
+:is(.music-widget, .mw-miniature)[data-layout="vinyl"] {
   --w: 264; --h: 220; --sleeve: 200; --sx: 32;
   --px: 0; --py: 152; --ph: 68; --cut: 24%;
 }
-.music-widget[data-layout="offset"] {
+:is(.music-widget, .mw-miniature)[data-layout="offset"] {
   --w: 410; --h: 118; --sleeve: 106;
   --px: 32; --py: 32; --ph: 86; --pad: 88;
 }
-.music-widget[data-disc="true"] { --sleeve-radius: calc(var(--sleeve) * var(--u) / 2); --label: 51%; }
+:is(.music-widget, .mw-miniature)[data-disc="true"] { --sleeve-radius: calc(var(--sleeve) * var(--u) / 2); --label: 51%; }
 .mw-cover, .mw-halo {
   position: absolute;
   left: calc(var(--sx) * var(--u)); top: calc(var(--sy) * var(--u));
@@ -77,7 +78,7 @@
   box-shadow: 0 3px 14px 0 color-mix(in srgb, var(--mw-tint) 58%, transparent);
 }
 .music-widget[data-glow="true"] .mw-halo { opacity: 1; }
-.music-widget[data-layout="vinyl"] .mw-halo { clip-path: inset(-28px -28px var(--cut) -28px); }
+:is(.music-widget, .mw-miniature)[data-layout="vinyl"] .mw-halo { clip-path: inset(-28px -28px var(--cut) -28px); }
 @property --mw-hole { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .mw-cover {
   z-index: 2;
@@ -86,7 +87,7 @@
   clip-path: inset(0 0 var(--cut) 0);
   mask-image: radial-gradient(circle, transparent calc(var(--mw-hole) - .5px), black var(--mw-hole));
 }
-.music-widget[data-disc="true"] .mw-cover { --mw-hole: calc(var(--sleeve) * var(--u) * .026); }
+:is(.music-widget, .mw-miniature)[data-disc="true"] .mw-cover { --mw-hole: calc(var(--sleeve) * var(--u) * .026); }
 .mw-grooves, .mw-label, .mw-label img, .mw-turn { position: absolute; }
 .mw-grooves {
   inset: 0;
@@ -115,7 +116,7 @@
   background: var(--mw-art, none) center / cover no-repeat;
   transition: opacity var(--morph);
 }
-.music-widget[data-disc="true"] :is(.mw-grooves, .mw-turn) { opacity: 1; }
+:is(.music-widget, .mw-miniature)[data-disc="true"] :is(.mw-grooves, .mw-turn) { opacity: 1; }
 .mw-info {
   position: absolute;
   z-index: 1;
@@ -127,6 +128,14 @@
   box-shadow: inset 0 0 0 1px #ffffff12;
   transition: left var(--morph), top var(--morph), width var(--morph), height var(--morph),
     border-radius var(--morph), background-color var(--morph);
+}
+:is(.music-widget, .mw-miniature)[data-layout="poster"] :is(.mw-cover, .mw-halo) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+:is(.music-widget, .mw-miniature)[data-layout="poster"] .mw-info {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 .mw-image {
   position: absolute;
@@ -165,11 +174,43 @@
   top: calc(50% + var(--title-font) * .62 + var(--u));
   font-size: var(--artist-font); line-height: 1.28; color: var(--mw-sub);
 }
-.music-widget[data-layout="compact"] .mw-title { top: 50%; width: var(--inline-title); }
-.music-widget[data-layout="compact"] .mw-artist {
+:is(.music-widget, .mw-miniature)[data-layout="compact"] .mw-title { top: 50%; width: var(--inline-title); }
+:is(.music-widget, .mw-miniature)[data-layout="compact"] .mw-artist {
   top: 50%; left: calc(var(--inline-title) + var(--gutter)); width: calc(100% - var(--inline-title) - var(--gutter));
 }
+/* Reserve a slot within the panel so the bars never obscure the text or artwork. */
+.music-widget[data-indicator="true"] { --right-pad: 52; }
+.music-widget[data-layout="poster"][data-indicator="true"] { --right-pad: 44; }
+.mw-meter {
+  --bar: calc(2.5 * var(--u));
+  position: absolute;
+  right: calc(14 * var(--u)); top: 50%;
+  height: calc(23 * var(--u));
+  display: flex; align-items: center; gap: calc(2 * var(--u));
+  color: inherit; opacity: 0; pointer-events: none;
+  transform: translateY(-50%) scale(.78);
+  transition: opacity 240ms ease-out, transform var(--morph), right var(--morph);
+}
+[data-layout="poster"] .mw-meter { right: calc(9 * var(--u)); }
+[data-indicator="true"] .mw-meter { opacity: .8; transform: translateY(-50%) scale(1); }
+.mw-meter i {
+  width: var(--bar); height: var(--level, 100%); border-radius: 999px;
+  background: currentColor;
+  animation: mw-pulse var(--cycle, 1.02s) var(--phase, -.4s) ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+.mw-meter i:nth-child(1), .mw-meter i:nth-child(7) { --level: 28%; --cycle: .84s; --phase: -.59s; }
+.mw-meter i:nth-child(2), .mw-meter i:nth-child(6) { --level: 54%; --cycle: .64s; --phase: -.18s; }
+.mw-meter i:nth-child(3), .mw-meter i:nth-child(5) { --level: 81%; --cycle: .92s; --phase: -.76s; }
+[data-meter-active="true"][data-indicator="true"] .mw-meter i { animation-play-state: running; }
+@keyframes mw-pulse {
+  0% { transform: scaleY(.26); }
+  45% { transform: scaleY(.68); }
+  72% { transform: scaleY(.43); }
+  100% { transform: scaleY(1); }
+}
 @media (prefers-reduced-motion: reduce) {
+  .mw-meter i { animation: none; }
   .music-widget, .music-widget * { transition: none; }
 
 }
