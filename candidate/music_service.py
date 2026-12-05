@@ -1,0 +1,544 @@
+"""Local Rikai music editor and read-only OBS source. No AI runtime is loaded."""
+
+import ctypes
+from ctypes import wintypes
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+import webbrowser
+
+from parent_pipe import command_lines
+from spotify import Spotify
+
+ASSETS = Path(__file__).with_name("music_assets")
+APP_ASSETS = (
+    Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "assets"
+)
+DEMO = [
+    dict(title="Lisière", artist="Sillage", art="/asset/cover1.jpg", tint="#a48cca"),
+    dict(
+        title="Clair de Terre",
+        artist="Atlas nocturne",
+        art="/asset/cover2.jpg",
+        tint="#6b8eb2",
+    ),
+    dict(
+        title="Après minuit",
+        artist="Vega Ensemble",
+        art="/asset/cover0.jpg",
+        tint="#a27f58",
+    ),
+]
+DEFAULTS = dict(
+    tone="Sombre",
+    font="Inter",
+    size=21,
+    artistSize=14,
+    gap=6,
+    glow=True,
+    blur=True,
+    dynamic=True,
+    color="#73648c",
+    enter="Glissement",
+    exit="Fondu",
+    change="Fondu",
+    duration=380,
+    hidePause=True,
+    pauseDelay=3,
+    onlyChange=False,
+    showFor=8,
+    idleTitle="Aucune musique",
+    idleArtist="En attente de lecture",
+    idleArt="",
+    idleTint="#777789",
+    idleMode="Afficher la carte",
+)
+MOTIONS = ["Fondu", "Glissement", "Échelle", "Aucune"]
+CHOICES = dict(
+    tone=["Sombre", "Clair"],
+    enter=MOTIONS,
+    exit=MOTIONS,
+    change=MOTIONS,
+    idleMode=["Afficher la carte", "Masquer la carte"],
+)
+LIMITS = dict(
+    size=(14, 28),
+    artistSize=(10, 18),
+    gap=(0, 16),
+    duration=(100, 1000),
+    pauseDelay=(0, 30),
+    showFor=(1, 60),
+)
+VISUAL = (
+    "tone",
+    "font",
+    "size",
+    "artistSize",
+    "gap",
+    "glow",
+    "blur",
+    "dynamic",
+    "color",
+    "enter",
+    "exit",
+    "change",
+    "duration",
+)
+
+
+def atomic(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        name = tmp.name
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        except BaseException:
+            tmp.close()
+            Path(name).unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def protect(data, encrypt):
+    """Encrypt or decrypt the refresh credential for the current Windows user with DPAPI."""
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("length", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    mem = ctypes.create_string_buffer(data)
+    source, dest = Blob(len(data), ctypes.addressof(mem)), Blob()
+    api = ctypes.WinDLL("crypt32", use_last_error=True)
+    func = api.CryptProtectData if encrypt else api.CryptUnprotectData
+    if not func(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(dest)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(dest.data, dest.length)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dest.data))
+
+
+def validated(values):
+    result = {}
+    for k, v in values.items():
+        valid = k in DEFAULTS and type(v) is type(DEFAULTS[k])
+        if valid and k in CHOICES:
+            valid = v in CHOICES[k]
+        if valid and k in LIMITS:
+            valid = LIMITS[k][0] <= v <= LIMITS[k][1]
+        if valid and k in ("color", "idleTint"):
+            valid = re.fullmatch("#[a-fA-F0-9]{6}", v)
+        if valid and k == "idleArt":
+            valid = not v or (
+                len(v) < 500000
+                and re.fullmatch(r"data:image/jpeg;base64,[A-Za-z0-9+/=]+", v)
+            )
+        if valid and k in ("font", "idleTitle", "idleArtist"):
+            valid = len(v) <= 120 and "\x00" not in v
+        if not valid:
+            raise ValueError("Réglage invalide")
+        result[k] = v
+    return result
+
+
+class Music:
+    def __init__(self, folder, clock=time.monotonic, cipher=protect):
+        self.folder, self.clock, self.cipher = folder, clock, cipher
+        folder.mkdir(parents=True, exist_ok=True)
+        self.cv = threading.Condition()
+        self.settings = DEFAULTS.copy()
+        language = os.environ.get("RIKAI_MUSIC_LOCALE", "fr")
+        if language in ("en", "es", "ru", "ja", "zh"):
+            i = ("en", "es", "ru", "ja", "zh").index(language)
+            labels = json.loads(
+                (ASSETS / "music-locales.json").read_text(encoding="utf-8")
+            )
+            for k in ("idleTitle", "idleArtist"):
+                self.settings[k] = labels[self.settings[k]][i]
+        self.publisher_client = (
+            os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "").strip()
+            or (ASSETS / "spotify-client-id.txt").read_text(encoding="ascii").strip()
+        )
+        self.read_key = secrets.token_urlsafe(30)
+        path = folder / "widget.json"
+        if path.exists():
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.settings.update(validated(saved["settings"]))
+            self.read_key = saved["source"]
+        self.edit_key = secrets.token_urlsafe(36)
+        self.save()
+        self.account, self.message = False, ""
+        self.rev, self.sequence, self.event = 1, 0, ""
+        self.index, self.track, self.identity, self.play = (
+            0,
+            DEMO[0],
+            "demo-0",
+            "playing",
+        )
+        self.started, self.paused, self.visible, self.deadline = (
+            clock(),
+            clock(),
+            True,
+            None,
+        )
+        self.connection = self.folder / "spotify-session.bin"
+        session_client, refresh = self.publisher_client, ""
+        if self.connection.exists():
+            try:
+                entry = json.loads(cipher(self.connection.read_bytes(), False))
+                refresh, session_client = entry["refresh"], entry["client"]
+            except (OSError, ValueError, KeyError):
+                self.message = "Session expirée. Reconnectez Spotify."
+        self.spotify = Spotify(
+            session_client, refresh, self.vault, self.set_play, self.status
+        )
+        if refresh:
+            self.status("", True)
+        with self.cv:
+            self.schedule()
+
+    def save(self):
+        atomic(
+            self.folder / "widget.json",
+            json.dumps(
+                dict(settings=self.settings, source=self.read_key),
+                ensure_ascii=False,
+            ).encode(),
+        )
+
+    def vault(self, client, refresh):
+        if refresh:
+            atomic(
+                self.connection,
+                self.cipher(
+                    json.dumps(dict(client=client, refresh=refresh)).encode(), True
+                ),
+            )
+        else:
+            self.connection.unlink(missing_ok=True)
+
+    def touch(self, event=None):
+        self.rev += 1
+        if event is not None:
+            self.sequence += 1
+            self.event = event
+        self.cv.notify_all()
+
+    def status(self, message, account):
+        with self.cv:
+            if self.message == message and (account is None or self.account == account):
+                return
+            self.message = message
+            if account is not None and account != self.account:
+                self.account = account
+                if account:
+                    self.set_play("idle", "", None)
+                else:
+                    self.set_play("playing", f"demo-{self.index}", DEMO[self.index])
+            self.touch()
+
+    def set_play(self, play, identity, track, progress=0):
+        with self.cv:
+            if (self.play, self.identity, self.track) == (play, identity, track):
+                return
+            changed = identity != self.identity
+            if changed:
+                self.started = self.clock() - progress
+            if play == "paused" and self.play != "paused":
+                self.paused = self.clock()
+            self.play, self.identity, self.track = play, identity, track
+            self.schedule("change" if changed and play != "idle" else "")
+
+    def schedule(self, event=""):
+        now, cfg = self.clock(), self.settings
+        deadlines = []
+        if self.play != "idle" and cfg["onlyChange"]:
+            deadlines.append(self.started + cfg["showFor"])
+        if self.play == "paused" and cfg["hidePause"]:
+            deadlines.append(self.paused + cfg["pauseDelay"])
+        self.deadline = min(deadlines) if deadlines else None
+        visible = (
+            (self.deadline is None or now < self.deadline)
+            if self.play != "idle"
+            else cfg["idleMode"] == "Afficher la carte"
+        )
+        if not visible:
+            self.deadline = None
+        if self.visible != visible:
+            event = "in" if visible else "out"
+        self.visible = visible
+        self.touch(event if event else None)
+
+    def change(self, patch):
+        patch = validated(patch)
+        with self.cv:
+            old = self.settings
+            self.settings = {**old, **patch}
+            try:
+                self.save()
+            except OSError:
+                self.settings = old
+                raise
+            self.schedule()
+
+    def demo(self, action):
+        with self.cv:
+            if self.account:
+                raise ValueError("Spotify est connecté")
+            if action == "next":
+                self.index = (self.index + 1) % len(DEMO)
+            play = (
+                "idle"
+                if action == "idle"
+                else "paused"
+                if action == "play" and self.play == "playing"
+                else "playing"
+            )
+            self.set_play(
+                play,
+                "" if play == "idle" else f"demo-{self.index}",
+                None if play == "idle" else DEMO[self.index],
+            )
+
+    def snapshot(self, after, editor):
+        limit = self.clock() + 12
+        with self.cv:
+            while True:
+                now = self.clock()
+                if self.deadline is not None and now >= self.deadline:
+                    self.schedule()
+                if after != self.rev or now >= limit:
+                    break
+                self.cv.wait(max(0.01, min(limit, self.deadline or limit) - now))
+            cfg = self.settings
+            track = self.track or dict(
+                title=cfg["idleTitle"],
+                artist=cfg["idleArtist"],
+                art=cfg["idleArt"],
+                tint=cfg["idleTint"],
+            )
+            frame = dict(
+                rev=self.rev,
+                sequence=self.sequence,
+                event=self.event,
+                visible=self.visible,
+                cfg={k: cfg[k] for k in VISUAL},
+                track=track,
+            )
+            if editor:
+                frame.update(
+                    settings=cfg,
+                    account=self.account,
+                    message=self.message,
+                    play=self.play,
+                    source="/obs/" + self.read_key,
+                )
+            return frame
+
+
+ICONS = set(
+    "sliders-3-vertical xmark music-note media-play media-pause arrow shape-square text folder-open duplicate check chevron-down layout-sidebar clock-rotate-anticlockwise".split()
+)
+FILES = {
+    "editor.css",
+    "widget.css",
+    "widget.js",
+    "editor.js",
+    "viewer.js",
+    "music-locales.json",
+    "cover0.jpg",
+    "cover1.jpg",
+    "cover2.jpg",
+}
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; "
+    "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass  # The editor/source addresses and OAuth callback query are private.
+
+    def output(self, code, body=b"", mime="text/plain; charset=utf-8", cache=False):
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header(
+            "Cache-Control", "private, max-age=3600" if cache else "no-store"
+        )
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if body:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def send_json(self, value, code=200):
+        self.output(
+            code, json.dumps(value, ensure_ascii=False).encode(), "application/json"
+        )
+
+    def local(self):
+        return self.headers.get("Host") == self.server.host
+
+    def editor(self):
+        key = self.headers.get("X-Rikai-Editor", "")
+        return key.isascii() and hmac.compare_digest(key, self.server.music.edit_key)
+
+    def do_GET(self):
+        if not self.local():
+            return self.output(403)
+        music = self.server.music
+        target = urlsplit(self.path)
+        path = target.path
+        args = dict((k, v[0]) for k, v in parse_qs(target.query).items())
+        if path == "/" and ("code" in args or "error" in args):
+            try:
+                music.spotify.callback(args)
+                msg = "Spotify est connecté. Vous pouvez revenir dans Rikai."
+            except (ValueError, KeyError, OSError):
+                msg = "Connexion interrompue. Revenez dans Rikai pour réessayer."
+            return self.output(200, msg.encode())
+        if path == "/edit/" + music.edit_key or path == "/obs/" + music.read_key:
+            page = "editor.html" if path.startswith("/edit/") else "overlay.html"
+            return self.output(
+                200, (ASSETS / page).read_bytes(), "text/html; charset=utf-8"
+            )
+        editor = path == "/api/state" and self.editor()
+        if editor or path == "/obs/" + music.read_key + "/state":
+            try:
+                after = int(args.get("after", "-1"))
+            except ValueError:
+                return self.output(400)
+            result = music.snapshot(after, editor)
+            if result["rev"] == after:
+                return self.output(204)
+            return self.send_json(result)
+        if path.startswith("/asset/"):
+            name = path[7:]
+            if name in FILES:
+                file = ASSETS / name
+            elif name == "Inter.ttf":
+                file = APP_ASSETS / "inter" / name
+            elif name.endswith(".svg") and name[:-4] in ICONS:
+                file = APP_ASSETS / "nucleo" / name
+            else:
+                return self.output(404)
+            return self.output(
+                200,
+                file.read_bytes(),
+                {
+                    ".js": "text/javascript",
+                    ".css": "text/css",
+                    ".svg": "image/svg+xml",
+                    ".ttf": "font/ttf",
+                    ".json": "application/json",
+                    ".jpg": "image/jpeg",
+                }[file.suffix],
+                True,
+            )
+        self.output(404)
+
+    def do_POST(self):
+        origin = "http://" + self.server.host
+        if (
+            not self.local()
+            or self.headers.get("Origin") != origin
+            or not self.editor()
+        ):
+            return self.output(403)
+        music = self.server.music
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if not 0 < n < 550000:
+                return self.output(413)
+            data = json.loads(self.rfile.read(n))
+            if self.path == "/api/settings":
+                music.change(data)
+                return self.send_json(music.snapshot(-1, True))
+            elif self.path == "/api/demo" and data["action"] in (
+                "next",
+                "play",
+                "idle",
+            ):
+                music.demo(data["action"])
+            elif self.path == "/api/login":
+                url = music.spotify.begin(music.publisher_client, origin + "/")
+                if not webbrowser.open(url):
+                    raise ValueError("Impossible d’ouvrir le navigateur")
+            elif self.path == "/api/disconnect":
+                music.spotify.disconnect()
+            elif self.path == "/api/track":
+                with music.cv:
+                    url = (music.track or {}).get("url", "")
+                if (
+                    urlsplit(url).scheme == "https"
+                    and urlsplit(url).hostname == "open.spotify.com"
+                ):
+                    webbrowser.open(url)
+            else:
+                return self.output(404)
+        except (ValueError, AttributeError, TypeError, KeyError) as err:
+            return self.send_json({"error": str(err)}, 400)
+        except OSError:
+            return self.send_json({"error": "Écriture des réglages impossible"}, 500)
+        self.send_json({"ok": True})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = (
+        False  # Never take another instance's callback port on Windows.
+    )
+
+    def __init__(self, music, port=43821):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.music = music
+        self.host = f"127.0.0.1:{self.server_port}"
+
+
+def run(folder):
+    try:
+        music = Music(Path(folder))
+        srv = Server(music)
+    except OSError as err:
+        print(json.dumps({"error": str(err)}), flush=True)
+        return 1
+    threading.Thread(target=music.spotify.run, daemon=True).start()
+    stopping = threading.Event()
+
+    def watch_parent():
+        try:
+            for _ in command_lines(stopping, interval=0.25):
+                pass
+        finally:
+            srv.shutdown()
+
+    threading.Thread(target=watch_parent, daemon=True).start()
+    print(
+        json.dumps({"editor": "http://" + srv.host + "/edit/" + music.edit_key}),
+        flush=True,
+    )
+    try:
+        srv.serve_forever()
+    finally:
+        stopping.set()
+        srv.server_close()
+    return 0

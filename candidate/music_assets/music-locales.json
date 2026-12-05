@@ -1,0 +1,604 @@
+{
+ "Musique en direct": [
+  "Live music",
+  "Música en directo",
+  "Музыка в эфире",
+  "配信用音楽",
+  "直播音乐"
+ ],
+ "Afficher le morceau Spotify en cours dans une scène OBS.": [
+  "Show the current Spotify track in an OBS scene.",
+  "Muestra la canción de Spotify en una escena de OBS.",
+  "Показывать текущий трек Spotify в сцене OBS.",
+  "OBS のシーンに Spotify で再生中の曲を表示します。",
+  "在 OBS 场景中显示 Spotify 正在播放的曲目。"
+ ],
+ "Personnalisez le widget musical de votre scène OBS.": [
+  "Customize the music widget for your OBS scene.",
+  "Personaliza el widget de música de tu escena de OBS.",
+  "Настройте музыкальный виджет для сцены OBS.",
+  "OBS シーンの音楽ウィジェットを設定します。",
+  "自定义 OBS 场景中的音乐组件。"
+ ],
+ "Ouverture du module…": [
+  "Opening module…",
+  "Abriendo el módulo…",
+  "Открываем модуль…",
+  "モジュールを開いています…",
+  "正在打开模块…"
+ ],
+ "Installer WebView2": [
+  "Install WebView2",
+  "Instalar WebView2",
+  "Установить WebView2",
+  "WebView2 をインストール",
+  "安装 WebView2"
+ ],
+ "Réessayer": [
+  "Retry",
+  "Reintentar",
+  "Повторить",
+  "再試行",
+  "重试"
+ ],
+ "Connecter Spotify": [
+  "Connect Spotify",
+  "Conectar Spotify",
+  "Подключить Spotify",
+  "Spotify に接続",
+  "连接 Spotify"
+ ],
+ "Spotify connecté": [
+  "Spotify connected",
+  "Spotify conectado",
+  "Spotify подключён",
+  "Spotify 接続済み",
+  "已连接 Spotify"
+ ],
+ "Compte Spotify": [
+  "Spotify account",
+  "Cuenta de Spotify",
+  "Аккаунт Spotify",
+  "Spotify アカウント",
+  "Spotify 账户"
+ ],
+ "Déconnecter Spotify": [
+  "Disconnect Spotify",
+  "Desconectar Spotify",
+  "Отключить Spotify",
+  "Spotify の接続を解除",
+  "断开 Spotify"
+ ],
+ "Terminez la connexion dans votre navigateur.": [
+  "Finish connecting in your browser.",
+  "Completa la conexión en el navegador.",
+  "Завершите подключение в браузере.",
+  "ブラウザーで接続を完了してください。",
+  "请在浏览器中完成连接。"
+ ],
+ "Aperçu OBS": [
+  "OBS preview",
+  "Vista previa de OBS",
+  "Предпросмотр OBS",
+  "OBS プレビュー",
+  "OBS 预览"
+ ],
+ "Source navigateur OBS": [
+  "OBS browser source",
+  "Fuente de navegador de OBS",
+  "Источник «Браузер» в OBS",
+  "OBS ブラウザソース",
+  "OBS 浏览器源"
+ ],
+ "Adresse locale en lecture seule": [
+  "Read-only local address",
+  "Dirección local de solo lectura",
+  "Локальный адрес только для чтения",
+  "読み取り専用のローカルアドレス",
+  "只读本地地址"
+ ],
+ "Copier l’adresse": [
+  "Copy address",
+  "Copiar dirección",
+  "Скопировать адрес",
+  "アドレスをコピー",
+  "复制地址"
+ ],
+ "Adresse copiée.": [
+  "Address copied.",
+  "Dirección copiada.",
+  "Адрес скопирован.",
+  "アドレスをコピーしました。",
+  "地址已复制。"
+ ],
+ "Fond de l’aperçu": [
+  "Preview background",
+  "Fondo de la vista previa",
+  "Фон предпросмотра",
+  "プレビューの背景",
+  "预览背景"
+ ],
+ "Transparent": [
+  "Transparent",
+  "Transparente",
+  "Прозрачный",
+  "透明",
+  "透明"
+ ],
+ "Animations": [
+  "Animations",
+  "Animaciones",
+  "Анимации",
+  "アニメーション",
+  "动画"
+ ],
+ "Visibilité": [
+  "Visibility",
+  "Visibilidad",
+  "Видимость",
+  "表示条件",
+  "可见性"
+ ],
+ "Couleurs": [
+  "Colors",
+  "Colores",
+  "Цвета",
+  "配色",
+  "颜色"
+ ],
+ "Thème du widget": [
+  "Widget theme",
+  "Tema del widget",
+  "Тема виджета",
+  "ウィジェットのテーマ",
+  "组件主题"
+ ],
+ "Couleur de la pochette": [
+  "Use cover colors",
+  "Usar colores de la portada",
+  "Цвет обложки",
+  "ジャケットの色を使用",
+  "使用封面颜色"
+ ],
+ "Teinte personnalisée": [
+  "Custom tint",
+  "Tono personalizado",
+  "Свой оттенок",
+  "カスタムカラー",
+  "自定义色调"
+ ],
+ "Pochette": [
+  "Cover artwork",
+  "Portada",
+  "Обложка",
+  "ジャケット",
+  "封面"
+ ],
+ "Halo derrière la pochette": [
+  "Cover glow",
+  "Resplandor de la portada",
+  "Свечение за обложкой",
+  "ジャケットの光彩",
+  "封面光晕"
+ ],
+ "Fond de pochette flouté": [
+  "Blurred cover background",
+  "Fondo de portada difuminado",
+  "Размытая обложка на фоне",
+  "ジャケットをぼかした背景",
+  "模糊封面背景"
+ ],
+ "La pochette Spotify est affichée dans sa forme originale.": [
+  "Spotify artwork is shown in its original form.",
+  "La portada de Spotify se muestra en su forma original.",
+  "Обложка Spotify отображается в исходном виде.",
+  "Spotify のジャケットは元の画像のまま表示します。",
+  "Spotify 封面按原样显示。"
+ ],
+ "Espacement des panneaux": [
+  "Panel spacing",
+  "Espacio entre paneles",
+  "Расстояние между панелями",
+  "パネル間隔",
+  "面板间距"
+ ],
+ "Typographie": [
+  "Typography",
+  "Tipografía",
+  "Оформление текста",
+  "文字設定",
+  "字体设置"
+ ],
+ "Famille de caractères": [
+  "Font family",
+  "Familia tipográfica",
+  "Гарнитура",
+  "フォント",
+  "字体"
+ ],
+ "Taille du titre": [
+  "Title size",
+  "Tamaño del título",
+  "Размер названия",
+  "タイトルのサイズ",
+  "标题大小"
+ ],
+ "Taille de l’artiste": [
+  "Artist name size",
+  "Tamaño del artista",
+  "Размер имени исполнителя",
+  "アーティスト名のサイズ",
+  "艺人名称大小"
+ ],
+ "Transitions": [
+  "Transitions",
+  "Transiciones",
+  "Переходы",
+  "トランジション",
+  "转场"
+ ],
+ "Entrée": [
+  "Entrance",
+  "Entrada",
+  "Появление",
+  "表示時",
+  "入场"
+ ],
+ "Sortie": [
+  "Exit",
+  "Salida",
+  "Исчезновение",
+  "非表示時",
+  "退场"
+ ],
+ "Changement de morceau": [
+  "Track change",
+  "Cambio de canción",
+  "Смена трека",
+  "曲の切り替え",
+  "曲目切换"
+ ],
+ "Fondu": [
+  "Fade",
+  "Fundido",
+  "Затухание",
+  "フェード",
+  "淡入淡出"
+ ],
+ "Glissement": [
+  "Slide",
+  "Deslizamiento",
+  "Сдвиг",
+  "スライド",
+  "滑动"
+ ],
+ "Échelle": [
+  "Scale",
+  "Escala",
+  "Масштаб",
+  "拡大縮小",
+  "缩放"
+ ],
+ "Aucune": [
+  "None",
+  "Ninguna",
+  "Нет",
+  "なし",
+  "无"
+ ],
+ "Rejouer": [
+  "Replay",
+  "Repetir",
+  "Повторить",
+  "再生",
+  "重播"
+ ],
+ "Durée du mouvement": [
+  "Animation timing",
+  "Tiempo de animación",
+  "Время анимации",
+  "アニメーションの時間",
+  "动画时长"
+ ],
+ "Choisissez une transition pour la voir dans l’aperçu.": [
+  "Select a transition to preview it.",
+  "Elige una transición para verla en la vista previa.",
+  "Выберите переход для предпросмотра.",
+  "トランジションを選ぶとプレビューで再生されます。",
+  "选择转场以预览效果。"
+ ],
+ "Pendant la lecture": [
+  "During playback",
+  "Durante la reproducción",
+  "Во время воспроизведения",
+  "再生中の動作",
+  "播放期间"
+ ],
+ "Masquer en pause": [
+  "Hide on pause",
+  "Ocultar en pausa",
+  "Скрывать на паузе",
+  "一時停止中は非表示",
+  "暂停时隐藏"
+ ],
+ "Délai après la pause": [
+  "Delay after pause",
+  "Espera tras pausar",
+  "Задержка после паузы",
+  "一時停止後の待ち時間",
+  "暂停后延迟"
+ ],
+ "Afficher uniquement au changement de morceau": [
+  "Only show on track change",
+  "Mostrar solo al cambiar de canción",
+  "Показывать только при смене трека",
+  "曲が変わったときだけ表示",
+  "仅在切歌时显示"
+ ],
+ "Durée d’affichage": [
+  "Display duration",
+  "Tiempo en pantalla",
+  "Время показа",
+  "表示時間",
+  "显示时长"
+ ],
+ "Aucune musique": [
+  "No music playing",
+  "No hay música",
+  "Музыка не играет",
+  "再生中の曲はありません",
+  "暂无音乐播放"
+ ],
+ "Widget au repos": [
+  "Idle widget",
+  "Widget en reposo",
+  "Виджет при простое",
+  "待機時の表示",
+  "空闲状态"
+ ],
+ "Afficher la carte": [
+  "Show card",
+  "Mostrar tarjeta",
+  "Показать карточку",
+  "カードを表示",
+  "显示卡片"
+ ],
+ "Masquer la carte": [
+  "Hide card",
+  "Ocultar tarjeta",
+  "Скрыть карточку",
+  "カードを非表示",
+  "隐藏卡片"
+ ],
+ "Titre de remplacement": [
+  "Fallback title",
+  "Título alternativo",
+  "Название по умолчанию",
+  "代替タイトル",
+  "备用标题"
+ ],
+ "Artiste de remplacement": [
+  "Fallback artist",
+  "Artista alternativo",
+  "Исполнитель по умолчанию",
+  "代替アーティスト名",
+  "备用艺人名"
+ ],
+ "Changer la pochette": [
+  "Change cover",
+  "Cambiar portada",
+  "Сменить обложку",
+  "ジャケットを変更",
+  "更换封面"
+ ],
+ "Choisir une pochette": [
+  "Choose cover",
+  "Elegir portada",
+  "Выбрать обложку",
+  "ジャケットを選択",
+  "选择封面"
+ ],
+ "Retirer la pochette": [
+  "Remove cover",
+  "Quitar portada",
+  "Убрать обложку",
+  "ジャケットを削除",
+  "移除封面"
+ ],
+ "En attente de lecture": [
+  "Waiting for playback",
+  "Esperando reproducción",
+  "Ожидание воспроизведения",
+  "再生待機中",
+  "等待播放"
+ ],
+ "En lecture": [
+  "Playing",
+  "En reproducción",
+  "Воспроизведение",
+  "再生中",
+  "正在播放"
+ ],
+ "En pause": [
+  "Paused",
+  "En pausa",
+  "На паузе",
+  "一時停止中",
+  "已暂停"
+ ],
+ "Aucune lecture": [
+  "Nothing playing",
+  "Sin reproducción",
+  "Ничего не играет",
+  "停止中",
+  "未播放"
+ ],
+ "Morceau d’exemple": [
+  "Sample track",
+  "Canción de ejemplo",
+  "Пример трека",
+  "サンプル曲",
+  "示例曲目"
+ ],
+ "Démonstration": [
+  "Demo",
+  "Demostración",
+  "Демонстрация",
+  "デモ",
+  "演示"
+ ],
+ "Widget masqué": [
+  "Widget hidden",
+  "Widget oculto",
+  "Виджет скрыт",
+  "ウィジェットは非表示です",
+  "组件已隐藏"
+ ],
+ "Simuler une pause": [
+  "Simulate pause",
+  "Simular pausa",
+  "Проверить паузу",
+  "一時停止を試す",
+  "模拟暂停"
+ ],
+ "Simuler la lecture": [
+  "Simulate playback",
+  "Simular reproducción",
+  "Проверить воспроизведение",
+  "再生を試す",
+  "模拟播放"
+ ],
+ "Simuler le morceau suivant": [
+  "Simulate next track",
+  "Simular canción siguiente",
+  "Проверить смену трека",
+  "次の曲を試す",
+  "模拟下一首"
+ ],
+ "Simuler aucune lecture": [
+  "Simulate idle",
+  "Simular inactividad",
+  "Проверить простой",
+  "待機状態を試す",
+  "模拟空闲"
+ ],
+ "Service musical indisponible": [
+  "Music service unavailable",
+  "Servicio de música no disponible",
+  "Музыкальный сервис недоступен",
+  "音楽サービスを利用できません",
+  "音乐服务不可用"
+ ],
+ "Compte refusé. Vérifiez les utilisateurs autorisés dans Spotify.": [
+  "Account refused. Check Spotify’s list of authorized users.",
+  "Cuenta rechazada. Revisa los usuarios autorizados en Spotify.",
+  "Доступ отклонён. Проверьте разрешённых пользователей Spotify.",
+  "アクセスが拒否されました。Spotify の許可ユーザーを確認してください。",
+  "账户被拒绝，请检查 Spotify 的授权用户名单。"
+ ],
+ "Quota Spotify atteint. Reprise différée.": [
+  "Spotify quota reached. Retrying later.",
+  "Cuota de Spotify alcanzada. Se reintentará más tarde.",
+  "Достигнут лимит Spotify. Повторим позже.",
+  "Spotify の上限に達しました。後で再試行します。",
+  "已达 Spotify 配额，稍后重试。"
+ ],
+ "Spotify indisponible. Nouvelle tentative en cours.": [
+  "Spotify unavailable. Retrying.",
+  "Spotify no está disponible. Reintentando.",
+  "Spotify недоступен. Повторяем попытку.",
+  "Spotify に接続できません。再試行します。",
+  "Spotify 不可用，正在重试。"
+ ],
+ "Renouvellement Spotify différé": [
+  "Spotify session renewal delayed",
+  "Renovación de sesión aplazada",
+  "Обновление сессии Spotify отложено",
+  "Spotify セッションの更新を延期しました",
+  "Spotify 会话续期已推迟"
+ ],
+ "Session expirée. Reconnectez Spotify.": [
+  "Session expired. Reconnect Spotify.",
+  "Sesión caducada. Vuelve a conectar Spotify.",
+  "Сессия истекла. Подключите Spotify снова.",
+  "セッションが切れました。再接続してください。",
+  "会话已过期，请重新连接 Spotify。"
+ ],
+ "Connexion Spotify annulée": [
+  "Spotify connection cancelled",
+  "Conexión a Spotify cancelada",
+  "Подключение к Spotify отменено",
+  "Spotify への接続がキャンセルされました",
+  "已取消连接 Spotify"
+ ],
+ "Connexion Spotify refusée": [
+  "Spotify connection refused",
+  "Conexión a Spotify rechazada",
+  "Spotify отклонил подключение",
+  "Spotify への接続が拒否されました",
+  "Spotify 连接被拒绝"
+ ],
+ "Choisissez une image PNG, JPEG ou WebP de moins de 12 Mo.": [
+  "Choose a PNG, JPEG or WebP under 12 MB.",
+  "Elige un PNG, JPEG o WebP de menos de 12 MB.",
+  "Выберите PNG, JPEG или WebP до 12 МБ.",
+  "12 MB 未満の PNG、JPEG、WebP を選んでください。",
+  "请选择小于 12 MB 的 PNG、JPEG 或 WebP 图片。"
+ ],
+ "Apparence": [
+  "Appearance",
+  "Apariencia",
+  "Оформление",
+  "外観",
+  "外观"
+ ],
+ "Sombre": [
+  "Dark",
+  "Oscuro",
+  "Тёмная",
+  "ダーク",
+  "深色"
+ ],
+ "Clair": [
+  "Light",
+  "Claro",
+  "Светлая",
+  "ライト",
+  "浅色"
+ ],
+ "Fermer": [
+  "Close",
+  "Cerrar",
+  "Закрыть",
+  "閉じる",
+  "关闭"
+ ],
+ "Durée": [
+  "Duration",
+  "Duración",
+  "Длительность",
+  "長さ",
+  "时长"
+ ],
+ "Charger les polices installées": [
+  "Load installed fonts",
+  "Cargar fuentes instaladas",
+  "Загрузить установленные шрифты",
+  "インストール済みフォントを読み込む",
+  "加载已安装的字体"
+ ],
+ "Familles disponibles": [
+  "Available font families",
+  "Familias disponibles",
+  "Доступные гарнитуры",
+  "利用可能なフォント",
+  "可用字体"
+ ],
+ "La connexion Spotify est indisponible dans cette version de Rikai.": [
+  "Spotify sign-in is unavailable in this version of Rikai.",
+  "La conexión con Spotify no está disponible en esta versión de Rikai.",
+  "В этой версии Rikai вход через Spotify недоступен.",
+  "このバージョンの Rikai では Spotify に接続できません。",
+  "此版本的 Rikai 暂不支持连接 Spotify。"
+ ]
+}

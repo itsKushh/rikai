@@ -1,12 +1,11 @@
 """Run the shipping music worker with its parent pipe held open and synthetic Spotify playback."""
-from contextlib import contextmanager, closing
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import queue
-import socket
 import ssl
 import subprocess
 import sys
@@ -18,7 +17,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ai-worker"))
@@ -40,6 +39,10 @@ def spotify_fixture(root):
             .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(hours=2))
             .add_extension(x509.SubjectAlternativeName([x509.DNSName(h) for h in sorted(hosts)]), False)
             .add_extension(x509.BasicConstraints(ca=True, path_length=None), True)
+            .add_extension(x509.KeyUsage(True, False, True, False, False, True, True, None, None), True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), False)
             .sign(key, hashes.SHA256()))
     ca = root / "fixture.pem"
     ca.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
@@ -66,6 +69,7 @@ def spotify_fixture(root):
         def do_POST(self):
             if self.path != "/api/token":
                 return self.send_error(404)
+            print("Fixture received token request", flush=True)
             self.respond({"access_token": "fixture-access", "expires_in": 3600})
 
         def do_GET(self):
@@ -74,6 +78,7 @@ def spotify_fixture(root):
             if self.path.split("?")[0] != "/v1/me/player/currently-playing":
                 return self.send_error(404)
             title = player["title"]
+            print("Fixture returned playback", title, flush=True)
             self.respond({"is_playing": player["playing"], "progress_ms": 1000, "item": {
                 "id": title, "name": title, "artists": [{"name": "Artiste test"}],
                 "album": {"images": [{"url": "https://i.scdn.co/image/test", "width": 300}]}}})
@@ -120,7 +125,7 @@ def await_frame(url, key, predicate, label, timeout=16):
             print(label, flush=True)
             return last
         time.sleep(0.2)
-    raise RuntimeError(f"{label} timed out; last title = {last and last['track']['title']!r}")
+    raise RuntimeError(f"{label} timed out; last status = {last and (last['track']['title'], last.get('message'))!r}")
 
 
 def run(command):
