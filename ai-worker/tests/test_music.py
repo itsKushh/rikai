@@ -86,6 +86,12 @@ class MusicTests(unittest.TestCase):
         self.assertNotEqual(again.edit_key, self.music.edit_key)
         self.assertEqual(again.settings["idleTitle"], "À suivre")
 
+    def test_release_contains_publisher_client_without_environment_setup(self):
+        with patch.dict("os.environ", {"RIKAI_SPOTIFY_CLIENT_ID": ""}):
+            music = Music(self.folder)
+        self.assertRegex(music.publisher_client, r"^[0-9a-f]{32}$")
+        self.assertEqual(music.spotify.client, music.publisher_client)
+
     def test_one_click_uses_publisher_identity_and_registered_callback(self):
         # A previous installation can keep an already authorized legacy session.
         # All new authorizations, including after logout, use the publisher app.

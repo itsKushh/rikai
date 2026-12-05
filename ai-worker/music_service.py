@@ -166,7 +166,10 @@ class Music:
             )
             for k in ("idleTitle", "idleArtist"):
                 self.settings[k] = labels[self.settings[k]][i]
-        self.publisher_client = os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "").strip()
+        self.publisher_client = (
+            os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "").strip()
+            or (ASSETS / "spotify-client-id.txt").read_text(encoding="ascii").strip()
+        )
         self.read_key = secrets.token_urlsafe(30)
         path = folder / "widget.json"
         if path.exists():

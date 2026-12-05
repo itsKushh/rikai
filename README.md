@@ -60,7 +60,7 @@ Les boutons de l’aperçu permettent d’essayer les transitions. Les réglages
 
 ### Configuration de l’éditeur pour la distribution
 
-Le mainteneur crée une application Spotify pour Rikai, active la Web API et enregistre une fois l’URI de redirection exacte `http://127.0.0.1:43821/`. Dans le dépôt GitHub, la variable Actions `RIKAI_SPOTIFY_CLIENT_ID` fournit son identifiant public à la compilation Windows. Une compilation locale lit la même variable. Rikai utilise PKCE et ouvre le navigateur système. Spotify gère l’accès des comptes selon le mode de l’application (utilisateurs autorisés en mode développement).
+Le mainteneur crée une application Spotify pour Rikai, active la Web API et enregistre une fois l’URI de redirection exacte `http://127.0.0.1:43821/`. L’identifiant public de l’application Rikai est livré avec le logiciel dans `ai-worker/music_assets/spotify-client-id.txt`. Un éditeur qui distribue sa propre version peut le remplacer à la compilation via la variable `RIKAI_SPOTIFY_CLIENT_ID`. Rikai utilise PKCE et ouvre le navigateur système. Spotify gère l’accès des comptes selon le mode de l’application (utilisateurs autorisés en mode développement).
 
 ## Modèles et accélération
 
