@@ -213,6 +213,7 @@
   display: flex;
   position: relative;
   flex-direction: column;
+  align-items: stretch;
   gap: 7px;
   text-align: left;
   width: 100%;
@@ -236,6 +237,10 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
+}
+.tn-match-meta,
+.tn-duel-row {
+  width: 100%;
 }
 .tn-duel-row {
   gap: 8px;

@@ -45,6 +45,12 @@ def capture_window(page, pid, path):
     user.GetWindowRect(hwnd, ctypes.byref(window))
     assert origin.y > window.top + 35, "Missing native header and breadcrumb"
     cell = page.locator(".tn-match").first
+    for selector in (".tn-match-meta > :last-child", ".tn-duel-row b"):
+        right_inset = cell.evaluate("""(card, selector) =>
+            card.getBoundingClientRect().right -
+            card.querySelector(selector).getBoundingClientRect().right
+        """, selector)
+        assert 12 <= right_inset <= 14, f"{selector} is {right_inset}px from the card edge"
     expected = Image.open(BytesIO(cell.screenshot())).convert("RGB")
     box = cell.bounding_box()
     scale = client.right / page.evaluate("innerWidth")
