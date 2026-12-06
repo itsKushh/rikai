@@ -111,18 +111,21 @@ mod services;
 mod system_load;
 #[path = "taskbar.rs"]
 mod taskbar;
+#[path = "tournament.rs"]
+mod tournament;
 enum Event {
     MusicService(Result<music::Service>),
     MusicFonts,
     MusicFontCatalog(Arc<[String]>),
-    MusicReady,
+    EditorReady,
+    TournamentDialog(bool),
     MusicDialog(Option<music::Overlay>),
     MusicJournal(music::Journal),
     MusicFontPicker(f32, f32),
     MusicPrepareBackdrop,
     MusicBackdrop(u64, Option<Arc<RenderImage>>),
     MusicCopy(String),
-    MusicShortcut(String),
+    EditorShortcut(String),
     MarkAudio(u64, i64, Result<tempfile::TempDir>),
     MediaProbe(PathBuf, Result<(tempfile::TempDir, Value)>),
     Imported(String, String, Value, Result<(tempfile::TempDir, Value)>),
@@ -179,6 +182,7 @@ const REVIEW_TAB: u8 = 3;
 
 struct Desk {
     music: music::Music,
+    tournament: tournament::TournamentEditor,
     taskbar: Option<taskbar::DownloadButton>,
     live_view: Option<Entity<live::Live>>,
     live_active: bool,
@@ -393,6 +397,7 @@ impl Desk {
         });
         let mut s = Self {
             music: music::Music::default(),
+            tournament: tournament::TournamentEditor::default(),
             taskbar,
             live_view: None,
             live_active: false,
@@ -574,6 +579,9 @@ impl Desk {
             s.start_music();
         } else {
             s.resume_music();
+            if std::env::args_os().any(|arg| arg == "--module=tournament") {
+                s.page = Page::Tournament;
+            }
         }
         s.update_request("check_update");
         cx.observe(&s.vocabulary, |_, _, cx| cx.notify()).detach();
@@ -827,7 +835,7 @@ impl Desk {
         match event {
             Event::MusicPrepareBackdrop => {
                 if self.music.overlay.is_none() && self.page == Page::Music {
-                    self.prepare_music_backdrop(cx);
+                    self.prepare_editor_backdrop(cx);
                 }
             }
             Event::MusicBackdrop(id, bytes) => self.receive_music_backdrop(id, bytes),
@@ -868,7 +876,8 @@ impl Desk {
                     self.music.focus_overlay = true;
                 }
             }
-            Event::MusicReady => {}
+            Event::EditorReady => {}
+            Event::TournamentDialog(open) => self.tournament.dialog = open,
             Event::MusicFonts => {
                 self.music.announce_fonts = true;
                 self.load_music_fonts(cx);
@@ -882,9 +891,9 @@ impl Desk {
                     view.refresh_fonts(&self.music.fonts);
                 }
             }
-            Event::MusicShortcut(code) => {
-                if self.page == Page::Music
-                    && self.music.overlay.is_none()
+            Event::EditorShortcut(code) => {
+                if ((self.page == Page::Music && self.music.overlay.is_none())
+                    || (self.page == Page::Tournament && !self.tournament.dialog))
                     && !self.release_was_open
                     && self.confirmation.is_none()
                 {

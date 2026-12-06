@@ -106,7 +106,14 @@ impl Surface {
         tx: async_channel::Sender<Event>,
         parent: &WindowHandle<'_>,
     ) -> Result<Self> {
-        let mut context = WebContext::new(Some(folder()?.join("WebView2")));
+        let tournament = url == tournament::URL;
+        let profile = if tournament {
+            PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Profil Windows introuvable")?)
+                .join("Rikai/tournaments")
+        } else {
+            folder()?
+        };
+        let mut context = WebContext::new(Some(profile.join("WebView2")));
         let language = crate::i18n::code();
         let allowed = url.to_owned();
         let trusted = url.to_owned();
@@ -117,7 +124,7 @@ impl Surface {
         let events = tx.clone();
         let ready = Rc::new(Cell::new(false));
         let content_ready = ready.clone();
-        let web = WebViewBuilder::new_with_web_context(&mut context)
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_visible(false)
             .with_background_color(web_background(light))
             .with_focused(false)
@@ -128,9 +135,25 @@ impl Surface {
                 if req.uri().to_string() != trusted {
                     return;
                 }
+                if tournament {
+                    let event = match req.body().as_str() {
+                        "editor-ready" => {
+                            content_ready.set(true);
+                            Event::EditorReady
+                        }
+                        "tournament-dialog:open" => Event::TournamentDialog(true),
+                        "tournament-dialog:closed" => Event::TournamentDialog(false),
+                        code if code.starts_with("shortcut:") && code.len() <= 105 => {
+                            Event::EditorShortcut(code[9..].to_owned())
+                        }
+                        _ => return,
+                    };
+                    let _ = tx.try_send(event);
+                    return;
+                }
                 if req.body() == "music-ready" {
                     content_ready.set(true);
-                    let _ = tx.try_send(Event::MusicReady);
+                    let _ = tx.try_send(Event::EditorReady);
                 } else if req.body() == "music-prepare-dialog" {
                     let _ = tx.try_send(Event::MusicPrepareBackdrop);
                 } else if req.body() == "fonts" {
@@ -170,11 +193,17 @@ impl Surface {
                 } else if let Some(code) = req.body().strip_prefix("shortcut:")
                     && code.len() <= 96
                 {
-                    let _ = tx.try_send(Event::MusicShortcut(code.to_owned()));
+                    let _ = tx.try_send(Event::EditorShortcut(code.to_owned()));
                 }
             })
             .with_navigation_handler(move |candidate| candidate == allowed)
-            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+        let builder = if tournament {
+            builder.with_custom_protocol("rikai".into(), tournament::asset)
+        } else {
+            builder
+        };
+        let web = builder
             .with_url(url)
             .build_as_child(parent)
             .context("Ouverture de Microsoft Edge WebView2")?;
@@ -216,6 +245,11 @@ impl Surface {
         }
     }
 
+    pub(super) fn dismiss_tournament_dialog(&self) {
+        let _ = self
+            .web
+            .evaluate_script("document.querySelector('#tour-dialog')?.close()");
+    }
     pub(super) fn journal_closed(&self) {
         let _ = self.web.evaluate_script("window.musicJournalClosed?.()");
     }
@@ -328,7 +362,7 @@ impl Surface {
         let language = crate::i18n::code();
         if self.palette.replace((light, language)) != (light, language) {
             let _ = self.web.set_background_color(web_background(light));
-            let _=self.web.evaluate_script(&format!("window.rikaiLight={light};window.rikaiLocale='{language}';window.musicAppearance?.({light},'{language}')"));
+            let _=self.web.evaluate_script(&format!("window.rikaiLight={light};window.rikaiLocale='{language}';window.musicAppearance?.({light},'{language}');window.applyTournamentTheme?.({light},'{language}')"));
         }
     }
 }
@@ -371,6 +405,7 @@ pub(super) struct Music {
     pub(super) loading_fonts: bool,
     pub(super) announce_fonts: bool,
     covered: bool,
+    backdrop_page: Option<Page>,
     capturing: bool,
     cached_bounds: Option<Bounds<Pixels>>,
     cached_at: Option<Instant>,
@@ -382,8 +417,16 @@ pub(super) struct Music {
 }
 
 impl Desk {
-    pub(super) fn prepare_music_backdrop(&mut self, cx: &Context<Self>) {
-        let Some(view) = &self.music.surface else {
+    fn editor_surface(&self) -> Option<&Rc<Surface>> {
+        match self.workspace_page() {
+            Page::Tournament => self.tournament.surface.as_ref(),
+            Page::Music => self.music.surface.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn prepare_editor_backdrop(&mut self, cx: &Context<Self>) {
+        let Some(view) = self.editor_surface().cloned() else {
             return;
         };
         if !view.is_shown() || self.music.capturing {
@@ -406,11 +449,28 @@ impl Desk {
         self.music.capturing = view.capture(self.music.request, cx).is_ok();
     }
 
-    pub(super) fn cover_music(&mut self, covered: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn cover_editor(
+        &mut self,
+        page: Page,
+        covered: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.music.backdrop_page.replace(page) != Some(page) {
+            self.music.cached_bounds = None;
+            self.music.cached_at = None;
+            self.music.capturing = false;
+            self.music.swap_pending = false;
+            self.music.covered = false;
+            self.music.request = self.music.request.wrapping_add(1);
+            if let Some(still) = self.music.still.take() {
+                let _ = w.drop_image(still);
+            }
+        }
         if self.music.covered != covered {
             self.music.covered = covered;
             if covered {
-                self.prepare_music_backdrop(cx);
+                self.prepare_editor_backdrop(cx);
             } else {
                 self.music.request = self.music.request.wrapping_add(1);
                 if let Some(still) = self.music.still.take() {
@@ -423,7 +483,7 @@ impl Desk {
         if covered
             && !self.music.capturing
             && !self.music.swap_pending
-            && self.music.surface.as_ref().is_some_and(|v| v.is_shown())
+            && self.editor_surface().is_some_and(|v| v.is_shown())
         {
             self.music.swap_pending = true;
             let desk = cx.weak_entity();
@@ -433,7 +493,7 @@ impl Desk {
             w.on_next_frame(move |_, cx| {
                 let _ = desk.update(cx, |s, cx| {
                     if s.music.covered && s.music.request == request {
-                        if let Some(view) = &s.music.surface {
+                        if let Some(view) = s.editor_surface() {
                             view.hide();
                         }
                         s.music.swap_pending = false;
@@ -506,21 +566,39 @@ impl Desk {
         }
     }
 
-    pub(super) fn music_layout(&mut self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn editor_layout(
+        &mut self,
+        page: Page,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let keys = [
             self.key_for("record_key").to_owned(),
             self.key_for("clip_key").to_owned(),
         ];
         let light = cx.global::<Palette>().base == Palette::new(true).base;
-        if self.music.surface.is_none()
-            && !self.music.opening
-            && self.music.error.is_empty()
-            && let Some(svc) = &self.music.service
+        let tournament = page == Page::Tournament;
+        let (start_url, opening, error) = if tournament {
+            (
+                Some(tournament::URL.to_owned()),
+                self.tournament.opening,
+                &self.tournament.error,
+            )
+        } else {
+            (
+                self.music.service.as_ref().map(|svc| svc.editor.clone()),
+                self.music.opening,
+                &self.music.error,
+            )
+        };
+        if self.editor_surface().is_none()
+            && !opening
+            && error.is_empty()
+            && let Some(url) = start_url
         {
             match HasWindowHandle::window_handle(w) {
                 Ok(handle) => {
                     let raw = handle.as_raw();
-                    let url = svc.editor.clone();
                     let (tx, events) = async_channel::unbounded();
                     // IPC and capture completion wake GPUI immediately, independently of
                     // the background job polling interval. The channel closes with the view.
@@ -541,7 +619,11 @@ impl Desk {
                     })
                     .detach();
                     let bindings = keys.clone();
-                    self.music.opening = true;
+                    if tournament {
+                        self.tournament.opening = true;
+                    } else {
+                        self.music.opening = true;
+                    }
                     // WebView2 pumps Win32 messages during initialization. Run on the
                     // UI thread after GPUI has released the current frame and App.
                     cx.spawn(async move |desk, cx| {
@@ -553,6 +635,15 @@ impl Desk {
                         let parent = unsafe { WindowHandle::borrow_raw(raw) };
                         let result = Surface::new(&url, light, bindings, tx, &parent);
                         let _ = desk.update(cx, move |s, cx| {
+                            if tournament {
+                                s.tournament.opening = false;
+                                match result {
+                                    Ok(surface) => s.tournament.surface = Some(Rc::new(surface)),
+                                    Err(err) => s.tournament.error = format!("{err:#}"),
+                                }
+                                cx.notify();
+                                return;
+                            }
                             s.music.opening = false;
                             if s.music
                                 .service
@@ -569,10 +660,16 @@ impl Desk {
                     })
                     .detach();
                 }
-                Err(error) => self.music.error = error.to_string(),
+                Err(error) => {
+                    if tournament {
+                        self.tournament.error = error.to_string()
+                    } else {
+                        self.music.error = error.to_string()
+                    }
+                }
             }
         }
-        if let Some(surface) = self.music.surface.clone() {
+        if let Some(surface) = self.editor_surface().cloned() {
             surface.appearance(light, keys);
             return div()
                 .size_full()
@@ -590,15 +687,28 @@ impl Desk {
             .items_center()
             .justify_center()
             .gap_3()
-            .child(tr("Musique en direct"));
-        if self.music.error.is_empty() {
+            .child(tr(if tournament {
+                "Tournois"
+            } else {
+                "Musique en direct"
+            }));
+        let error = if tournament {
+            &self.tournament.error
+        } else {
+            &self.music.error
+        };
+        if error.is_empty() {
             box_ = box_.child(tr("Ouverture du module…"));
         } else {
             box_ = box_
-                .child(self.music.error.clone())
-                .child(super::view::action("Réessayer", false, cx, |s, _| {
-                    s.music.error.clear();
-                    s.start_music();
+                .child(error.clone())
+                .child(super::view::action("Réessayer", false, cx, move |s, _| {
+                    if tournament {
+                        s.tournament.error.clear();
+                    } else {
+                        s.music.error.clear();
+                        s.start_music();
+                    }
                     Ok(())
                 }))
                 .child(super::view::action(

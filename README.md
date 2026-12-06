@@ -72,6 +72,12 @@ Dans **Animations**, essayez **Dépliage** à l’entrée, **Retour en pochette*
 
 Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget après déconnexion ou après 15 secondes sans confirmation de Spotify. Lorsque Spotify confirme qu’aucun morceau n’est joué, le widget suit vos réglages de visibilité.
 
+## Organiser un tournoi
+
+Ouvrez **Modules → Tournois**. Vous pouvez démarrer la Coupe Horizon avec ses huit équipes d’exemple, ou choisir **Nouveau tournoi** pour préparer votre événement. Confirmez les inscriptions dans **Équipes**. Dans **Tableau**, cliquez sur une rencontre pour régler son BO avant le départ, puis pour saisir son score pendant le tournoi.
+
+**Planning** répartit les rencontres et les pauses dans vos journées en supposant un seul terrain. **Récompenses** attribue un lot ou une part du cash prize par place ou par équipe. Le tournoi est enregistré sur ce PC. Le menu d’export permet d’en conserver une copie complète en JSON, ou de partager le planning en CSV et PDF.
+
 ## Modèles et accélération
 
 Les modèles se téléchargent à la demande. Pour la transcription, les profils **Rapide**, **Équilibré**, **Haute qualité** et **Précision Turbo** correspondent respectivement à Whisper base, small, medium et large-v3-turbo. Avec le mode **Français**, le champ **Vocabulaire français** permet d’ajouter noms propres, sigles et expressions pour aider le moteur à réexaminer les passages incertains.

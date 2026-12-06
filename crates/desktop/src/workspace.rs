@@ -145,7 +145,7 @@ impl Desk {
         self.confirmation.is_some() || self.page == Page::Settings
     }
 
-    fn workspace_page(&self) -> Page {
+    pub(crate) fn workspace_page(&self) -> Page {
         if matches!(
             self.page,
             Page::Settings | Page::ConfirmDownload(_) | Page::StorageChange
@@ -426,7 +426,12 @@ impl Desk {
             p,
             "navigation-pill",
             match page {
-                Page::Modules | Page::Music | Page::Live | Page::Media | Page::Follow => 1,
+                Page::Modules
+                | Page::Tournament
+                | Page::Music
+                | Page::Live
+                | Page::Media
+                | Page::Follow => 1,
                 Page::Library | Page::Project | Page::Detail => 2,
                 Page::Profiles => 3,
                 _ => 0,
@@ -443,7 +448,10 @@ impl Desk {
                 || (target == Page::Home && page == Page::New)
                 || (target == Page::Library && matches!(page, Page::Detail | Page::Project))
                 || (target == Page::Modules
-                    && matches!(page, Page::Live | Page::Media | Page::Follow | Page::Music));
+                    && matches!(
+                        page,
+                        Page::Live | Page::Media | Page::Follow | Page::Music | Page::Tournament
+                    ));
             if locked {
                 nav = nav.child(
                     div()
@@ -518,7 +526,12 @@ impl Desk {
         let mut path = vec![(Page::Home, tr("Espace de travail").to_owned())];
         match page {
             Page::New => path.push((page, tr("Enregistrer").into())),
-            Page::Modules | Page::Music | Page::Media | Page::Follow | Page::Live => {
+            Page::Modules
+            | Page::Tournament
+            | Page::Music
+            | Page::Media
+            | Page::Follow
+            | Page::Live => {
                 path.push((Page::Modules, tr("Modules").into()));
                 if page != Page::Modules {
                     path.push((
@@ -526,6 +539,7 @@ impl Desk {
                         tr(match page {
                             Page::Media => "Export audio et vidéo vers texte",
                             Page::Follow => "Suivi entre échanges",
+                            Page::Tournament => "Tournois",
                             Page::Music => "Musique en direct",
                             _ => "Traduction en direct",
                         })
@@ -1045,6 +1059,7 @@ impl Render for Desk {
             page,
             Page::Modules
                 | Page::Music
+                | Page::Tournament
                 | Page::Media
                 | Page::Follow
                 | Page::Project
@@ -1080,14 +1095,14 @@ impl Render for Desk {
         if account_dialog.is_none() && !leaving_dialog {
             self.music.last_dialog = None;
         }
-        let covered = page == Page::Music
+        let covered = matches!(page, Page::Music | Page::Tournament)
             && (music_overlay.is_some()
                 || leaving_dialog
                 || drawer
                 || visibility > 0.001
                 || modal
                 || self.project_form.is_some());
-        self.cover_music(covered, window, cx);
+        self.cover_editor(page, covered, window, cx);
         let painted_music_overlay = if editor_hidden {
             music_overlay.or(self.music.last_dialog)
         } else {
@@ -1098,6 +1113,12 @@ impl Render for Desk {
         {
             view.hide();
         }
+        if (page != Page::Tournament || self.busy())
+            && let Some(view) = &self.tournament.surface
+        {
+            view.hide();
+        }
+        let tournament_modal = page == Page::Tournament && self.tournament.dialog && !covered;
         if self.music.focus_overlay
             && let Some(overlay) = music_overlay
         {
@@ -1121,8 +1142,8 @@ impl Render for Desk {
                     d.child(img(image).size_full().object_fit(ObjectFit::Fill))
                 })
                 .into_any_element()
-        } else if page == Page::Music && !self.busy() {
-            self.music_layout(window, cx)
+        } else if matches!(page, Page::Music | Page::Tournament) && !self.busy() {
+            self.editor_layout(page, window, cx)
         } else if page == Page::Live
             && let Some(l) = self.live_view.clone()
         {
@@ -1173,6 +1194,9 @@ impl Render for Desk {
         window_frame::surface(p)
             .track_focus(&self.root_focus)
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
+                if s.page == Page::Tournament && s.tournament.dialog {
+                    return;
+                }
                 if s.music.overlay == Some(music::Overlay::Setup)
                     && ev.keystroke.key == "enter"
                     && s.spotify_client.read(cx).focus_handle(cx).is_focused(w)
@@ -1258,14 +1282,33 @@ impl Render for Desk {
                     .flex_1()
                     .flex()
                     .flex_col()
-                    .px(px(13.))
-                    .pb(px(12.))
-                    .pt(px(8.))
+                    .when(page != Page::Tournament, |d| {
+                        d.px(px(13.)).pb(px(12.)).pt(px(8.))
+                    })
                     .when(!drawer && !self.message.is_empty(), |s| {
                         s.child(notice(&self.message, p).mb_2())
                     })
                     .child(div().flex_1().min_h_0().child(layout)),
             )
+            .when(tournament_modal, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .backdrop_blur(px(7.))
+                        .bg(black().opacity(0.42))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|s, _, _, cx| {
+                                if let Some(view) = &s.tournament.surface {
+                                    view.dismiss_tournament_dialog();
+                                }
+                                cx.stop_propagation();
+                            }),
+                        ),
+                )
+            })
             .when(!package && (drawer || visibility > 0.001), |s| {
                 s.child(self.settings_drawer(visibility, window, cx))
             })

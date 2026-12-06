@@ -1,0 +1,1953 @@
+const TourUI = (() => {
+  const T = Tournament,
+    key = "rikai.tournaments.v1",
+    choicesMap = new Map();
+  const tabs = [
+    ["Tableau", "trophy"],
+    ["Format", "sliders-3-vertical"],
+    ["Équipes", "users"],
+    ["Planning", "calendar-days"],
+    ["Récompenses", "gift"],
+  ];
+  const sample = T.fresh("Coupe Horizon", true);
+  sample.example = true;
+  let book = { active: sample.id, items: [sample] },
+    storageError = false;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (
+        !Array.isArray(saved.items) ||
+        !saved.items.length ||
+        !saved.items.every((t) => T.check(t) && typeof t.id === "string") ||
+        !saved.items.some((t) => t.id === saved.active)
+      )
+        throw Error();
+      book = saved;
+    }
+  } catch {
+    storageError = true;
+  }
+  state.tourTab = "Tableau";
+  let lane = "",
+    draft = null,
+    origin = null,
+    calMonth = "",
+    teamFilter = "",
+    matchPage = 0;
+  const tour = () => book.items.find((t) => t.id === book.active);
+  const two = (n) => String(n).padStart(2, "0");
+  const hm = (n) => two(Math.floor(n / 60)) + ":" + two(n % 60);
+  const duration = (n) =>
+    n >= 60
+      ? Math.floor(n / 60) + " h" + (n % 60 ? " " + two(n % 60) : "")
+      : n + " min";
+  const dateLabel = (s, long = false) =>
+    new Intl.DateTimeFormat(window.rikaiLocale || "fr", {
+      weekday: long ? "long" : undefined,
+      day: "numeric",
+      month: long ? "long" : "short",
+      year: long ? "numeric" : undefined,
+    }).format(new Date(s + "T12:00:00"));
+  const btn = (name, id, g = "", style = "btn", disabled = false) =>
+    action(tt(name), "tn:" + id, g, style, disabled ? "disabled" : "");
+  const ic = (name, id, g, style = "quiet square") =>
+    tool(tt(name), "tn:" + id, g, style);
+  const txt = (label, k, v, attr = "") =>
+    '<label class="field"><span>' +
+    esc(tt(label)) +
+    '</span><input data-tv="' +
+    k +
+    '" value="' +
+    esc(v) +
+    '" ' +
+    attr +
+    "></label>";
+  const num = (label, k, v, min, max, disabled = false, step = 1) =>
+    txt(
+      label,
+      k,
+      v,
+      'type="number" step="' +
+        step +
+        '" min="' +
+        min +
+        '" max="' +
+        max +
+        '" required ' +
+        (disabled ? "disabled" : ""),
+    );
+  const tick = (label, k, on, disabled = false) =>
+    '<label class="check"><input type="checkbox" data-tt="' +
+    k +
+    '" ' +
+    (on ? "checked " : "") +
+    (disabled ? "disabled" : "") +
+    ">" +
+    esc(tt(label)) +
+    "</label>";
+  const row = (l, r) =>
+    '<div class="tn-row"><span>' +
+    esc(tt(l)) +
+    "</span><strong>" +
+    r +
+    "</strong></div>";
+  const section = (title, body, end = "") =>
+    '<section class="tn-section"><div class="line"><h2>' +
+    esc(tt(title)) +
+    "</h2>" +
+    end +
+    "</div>" +
+    body +
+    "</section>";
+  const options = (a) => a.map((v) => [String(v), String(v)]);
+  function localStage(label) {
+    const group = String(label).match(/^Poule ([A-Z]+)$/);
+    return group ? tt("Poule") + " " + group[1] : tt(label);
+  }
+  function select(label, k, items, value, apply, disabled = false) {
+    k = "tn_" + k;
+    choicesMap.set(k, {
+      items: items.map(([v, label]) => ({
+        v: String(v),
+        label:
+          k === "tn_active" || (k === "tn_target" && String(v).startsWith("t"))
+            ? label
+            : localStage(label),
+      })),
+      value: String(value),
+      apply,
+    });
+    return field(tt(label), k, disabled);
+  }
+  function selectValue(k, v) {
+    const c = choicesMap.get(k);
+    if (!c) return;
+    c.apply(v);
+    document
+      .querySelector('[data-choice="' + k + '"]')
+      ?.focus({ preventScroll: true });
+  }
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify(book));
+      storageError = false;
+    } catch {
+      storageError = true;
+      notify("Sauvegarde locale indisponible. Exportez votre tournoi en JSON.");
+    }
+  }
+  function refresh() {
+    if (state.page === "tournoi") {
+      render();
+      requestAnimationFrame(draw);
+    }
+  }
+  const commit = () => {
+    save();
+    refresh();
+  };
+  function switchTour(id) {
+    book.active = id;
+    lane = "";
+    teamFilter = "";
+    matchPage = 0;
+    state.tourTab = "Tableau";
+    commit();
+  }
+  function go(tab) {
+    state.tourTab = tab;
+    matchPage = 0;
+    refresh();
+  }
+  const currentState = (t, m) =>
+    m.finished ? "Terminé" : t.started ? "En cours" : "Préparation";
+  function readyCount(t) {
+    return t.teams.filter((v, i) => T.ready(t, i)).length;
+  }
+  function blocker(t) {
+    if (!t.name.trim()) return "Nommez le tournoi.";
+    if (readyCount(t) !== t.count)
+      return "Confirmez les équipes et leurs joueurs.";
+    return T.prizeError(t);
+  }
+  function firstMatch(t, m) {
+    return m.rows.find((r) => !r.done && !r.skip && r.available);
+  }
+  function teamName(t, i) {
+    return t.teams[i]?.name || "Équipe " + (i + 1);
+  }
+  function refName(ref) {
+    if (ref.g !== undefined)
+      return ref.p + 1 + "ᵉ · Poule " + T.groupLabel(ref.g);
+    return tt(ref.win ? "Vainqueur" : "Perdant") + " " + ref.m;
+  }
+  function names(t, r) {
+    if (r.lobby) return [t.count + " équipes", "Manche " + r.round];
+    return [r.a, r.b].map((id, i) =>
+      id === null ? refName(r.refs[i]) : teamName(t, id),
+    );
+  }
+  function money(t, n) {
+    return n.toLocaleString(window.rikaiLocale || "fr", {
+      style: "currency",
+      currency: t.currency,
+      maximumFractionDigits: 2,
+    });
+  }
+  function windowTime(plan) {
+    const b = plan.blocks.at(-1);
+    return b?.date ? dateLabel(b.date) + " · " + hm(b.end) : "Hors créneaux";
+  }
+  const discipline = (t) =>
+    t.game === "Personnalisé"
+      ? t.discipline?.trim() || tt("Discipline libre")
+      : t.game;
+  function header(t, m) {
+    const controls =
+      '<div class="actions tn-actions">' +
+      select(
+        "Tournoi",
+        "active",
+        book.items.map((t) => [t.id, t.name]),
+        t.id,
+        switchTour,
+      ) +
+      btn("Nouveau tournoi", "new", "plus") +
+      ic("Actions du tournoi", "more", "dots-vertical", "btn square tn-more") +
+      ic("Dupliquer le tournoi", "duplicate", "duplicate", "btn square") +
+      ic("Importer un tournoi JSON", "import", "import", "btn square") +
+      ic("Exporter le tournoi", "exports", "download", "btn square") +
+      "</div>";
+    const sub = [
+      t.example ? tt("Exemple") : null,
+      discipline(t),
+      t.size + "v" + t.size,
+      tt(T.formats[t.format]),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return head(t.name, sub, controls) + strip("tourTab", tabs);
+  }
+  function page() {
+    const t = tour(),
+      m = T.evaluate(t);
+    return wrap(
+      header(t, m) +
+        '<div class="tn-work" id="tourTab-panel" role="tabpanel" aria-labelledby="tourTab-' +
+        tabs.findIndex((x) => x[0] === state.tourTab) +
+        '">' +
+        pane(t, m) +
+        "</div>",
+      "tn-page",
+    );
+  }
+  function pane(t = tour(), m = T.evaluate(t)) {
+    const parts = {
+      Tableau: board,
+      Format: format,
+      Équipes: teams,
+      Planning: planning,
+      Récompenses: prizes,
+    };
+    return (
+      '<div class="tn-surface">' +
+      parts[state.tourTab](t, m) +
+      "</div>" +
+      summary(t, m)
+    );
+  }
+  function summary(t, m) {
+    const ok = readyCount(t),
+      max = T.schedule(t, m),
+      min = T.schedule(t, m, false),
+      next = firstMatch(t, m);
+    const status = currentState(t, m),
+      done = m.rows.filter((r) => r.done).length,
+      total = m.rows.filter((r) => !r.skip).length;
+    return (
+      '<aside class="panel tn-aside">' +
+      section(
+        "Tournoi",
+        '<div class="tn-status"><i class="' +
+          (t.started ? "on" : "") +
+          '"></i>' +
+          tt(status) +
+          "</div>" +
+          (m.finished
+            ? '<div class="tn-winner">' +
+              icon("trophy") +
+              "<strong>" +
+              esc(teamName(t, m.ranks[0].i)) +
+              "</strong></div>"
+            : t.started
+              ? row("Matchs terminés", done + " / " + total)
+              : row("Équipes confirmées", ok + " / " + t.count)) +
+          '<progress aria-label="' +
+          (t.started ? "Matchs terminés" : "Équipes confirmées") +
+          '" max="' +
+          (t.started ? total : t.count) +
+          '" value="' +
+          (t.started ? done : ok) +
+          '"></progress>' +
+          (!t.started
+            ? (blocker(t)
+                ? btn(
+                    ok < t.count
+                      ? "Compléter les équipes"
+                      : "Vérifier les récompenses",
+                    ok < t.count ? "teams" : "prizes",
+                    "",
+                    "btn",
+                  )
+                : "") +
+              btn(
+                "Démarrer le tournoi",
+                "start",
+                "media-play",
+                "btn primary",
+                !!blocker(t),
+              )
+            : next
+              ? btn(
+                  "Saisir un résultat",
+                  "match:" + next.id,
+                  "pencil",
+                  "btn primary",
+                )
+              : btn("Classement", "ranking", "trophy")),
+      ) +
+      section(
+        "Durée estimée",
+        '<strong class="tn-estimate">' +
+          duration(min.total) +
+          (min.total === max.total ? "" : " – " + duration(max.total)) +
+          "</strong><small>" +
+          tt("Pauses incluses · un terrain à la fois") +
+          "</small>" +
+          row(
+            "Début prévu",
+            esc(dateLabel(t.days[0].date)) +
+              " · " +
+              hm(T.clockValue(t.days[0].from)),
+          ) +
+          row("Fin au plus tard", esc(windowTime(max))) +
+          (max.overflow
+            ? "<small>" + max.overflow + " créneau(x) à placer</small>"
+            : ""),
+      ) +
+      (storageError
+        ? "<small>Sauvegarde locale indisponible · exportez en JSON.</small>"
+        : "") +
+      "</aside>"
+    );
+  }
+  function board(t, m) {
+    const lanes = [...m.lanes.keys()];
+    if (!lanes.includes(lane)) lane = lanes[0];
+    const dropdown =
+      lanes.length > 1
+        ? select("Parcours", "lane", options(lanes), lane, (v) => {
+            lane = v;
+            matchPage = 0;
+            refresh();
+          })
+        : "";
+    const tools =
+      '<div class="actions">' +
+      dropdown +
+      ic("Classement", "ranking", "trophy", "btn square") +
+      "</div>";
+    const rows = m.lanes.get(lane) || [];
+    if (
+      lane === "Championnat" ||
+      lane.startsWith("Poule ") ||
+      lane === "Battle Royale"
+    ) {
+      const rounds = [...new Set(rows.map((r) => r.round))];
+      matchPage = Math.max(0, Math.min(matchPage, rounds.length - 1));
+      const subset = rows.filter((r) => r.round === rounds[matchPage]);
+      return (
+        '<div class="panel tn-board"><div class="tn-panel-head"><h2>' +
+        esc(localStage(lane)) +
+        "</h2>" +
+        tools +
+        "</div>" +
+        (t.format === "battle"
+          ? '<p class="tn-caption">' +
+            (t.battleMode === "placement"
+              ? "Classement au placement final."
+              : "Points de placement + éliminations sur " +
+                t.heats +
+                " manches.") +
+            "</p>"
+          : "") +
+        '<div class="tn-pager">' +
+        ic("Tour précédent", "prev", "chevron-left") +
+        "<strong>" +
+        (t.format === "battle" ? "Manche " : "Journée ") +
+        (matchPage + 1) +
+        " / " +
+        rounds.length +
+        "</strong>" +
+        ic("Tour suivant", "next", "chevron-right") +
+        '</div><div class="tn-match-list">' +
+        subset.map((r) => card(t, r)).join("") +
+        "</div></div>"
+      );
+    }
+    const rounds = [...new Set(rows.map((r) => r.round))],
+      maxRound = rounds.at(-1);
+    const cols = rounds
+      .map((n, k) => {
+        const list = rows.filter((r) => r.round === n);
+        let label = tt("Tour") + " " + n;
+        if (["Tableau supérieur", "Tableau final", "Playoffs"].includes(lane)) {
+          label =
+            {
+              0: "Finale",
+              1: "Demi-finales",
+              2: "Quarts de finale",
+              3: "Huitièmes",
+            }[maxRound - n] || label;
+        } else if (lane === "Grande finale")
+          label = k === 0 ? "Grande finale" : "Reset éventuel";
+        return (
+          '<div class="tn-round"><h3>' +
+          tt(label) +
+          '</h3><div class="tn-cards">' +
+          list.map((r) => card(t, r)).join("") +
+          "</div></div>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="panel tn-board"><div class="tn-panel-head"><h2>' +
+      tt("Tableau des matchs") +
+      "</h2>" +
+      tools +
+      "</div>" +
+      '<div class="tn-bracket-scroll" tabindex="0" aria-label="Tableau des matchs, défilement horizontal"><div class="tn-bracket" style="--rounds:' +
+      rounds.length +
+      '">' +
+      '<svg class="tn-wires" aria-hidden="true"></svg>' +
+      cols +
+      "</div></div>" +
+      '<div class="tn-legend"><span><i class="tn-dot ok"></i>' +
+      tt("Confirmée") +
+      '</span><span><i class="tn-dot"></i>' +
+      tt("À confirmer") +
+      "</span><span>" +
+      icon("arrow") +
+      "Qualification</span></div></div>"
+    );
+  }
+  function card(t, r) {
+    const parts = names(t, r),
+      status = r.skip
+        ? "Non requis"
+        : r.done
+          ? "Terminé"
+          : r.conditional
+            ? "Si nécessaire"
+            : r.lobby
+              ? "Lobby unique"
+              : "BO" + r.bo;
+    const ids = r.lobby ? [null, null] : [r.a, r.b];
+    const teams = parts
+      .map(
+        (n, i) =>
+          '<span class="tn-duel-row">' +
+          (r.lobby
+            ? icon(i ? "stopwatch" : "users")
+            : '<i class="tn-dot ' +
+              (ids[i] != null && T.ready(t, ids[i]) ? "ok" : "") +
+              '" aria-label="' +
+              (ids[i] == null
+                ? "À déterminer"
+                : T.ready(t, ids[i])
+                  ? "Équipe confirmée"
+                  : "Équipe à confirmer") +
+              '"></i>') +
+          '<span class="' +
+          (r.done && ids[i] != null && r.winner === ids[i]
+            ? "tn-victor"
+            : ids[i] == null && !r.lobby
+              ? "muted"
+              : "") +
+          '">' +
+          (ids[i] == null && !r.lobby && r.refs[i].m
+            ? '<span class="tn-ref-full">' +
+              esc(n) +
+              '</span><span class="tn-ref-short">' +
+              esc((r.refs[i].win ? "V. " : "P. ") + r.refs[i].m) +
+              "</span>"
+            : esc(n)) +
+          "</span><b>" +
+          (r.lobby ? "" : t.started && r.available ? r.score[i] : "–") +
+          "</b></span>",
+      )
+      .join("");
+    return (
+      '<button class="tn-match" data-act="tn:match:' +
+      r.id +
+      '" data-mid="' +
+      r.id +
+      '" aria-label="' +
+      esc(r.id + " · " + parts.join(" / ") + " · " + status) +
+      '">' +
+      '<span class="tn-match-meta"><span>' +
+      r.id +
+      "</span><span>" +
+      tt(status) +
+      "</span></span>" +
+      teams +
+      "</button>"
+    );
+  }
+  function draw() {
+    const grid = $(".tn-bracket");
+    if (!grid) return;
+    const svg = $(".tn-wires", grid),
+      gr = grid.getBoundingClientRect(),
+      m = T.evaluate(tour());
+    const boxes = new Map(
+      [...grid.querySelectorAll("[data-mid]")].map((e) => [
+        e.dataset.mid,
+        e.getBoundingClientRect(),
+      ]),
+    );
+    const lines = [];
+    for (const [id, b] of boxes) {
+      const match = m.resolved.get(id);
+      for (const [i, ref] of match.refs.entries()) {
+        const a = boxes.get(ref.m);
+        if (!a || (match.conditional && i === 1)) continue;
+        const x1 = a.right - gr.left,
+          x2 = b.left - gr.left,
+          y1 = a.top + a.height / 2 - gr.top,
+          y2 = b.top + b.height / 2 - gr.top;
+        lines.push(
+          "M" + x1 + " " + y1 + " H" + (x1 + x2) / 2 + " V" + y2 + " H" + x2,
+        );
+      }
+    }
+    svg.setAttribute("width", gr.width);
+    svg.setAttribute("height", gr.height);
+    svg.innerHTML =
+      '<path d="' + lines.join(" ") + '" fill="none" stroke="currentColor"/>';
+  }
+  function format(t) {
+    const lock = !!t.started;
+    const structural = (k, v) => {
+      t[k] = v;
+      T.resize(t);
+      t.overrides = {};
+      matchPage = 0;
+      commit();
+    };
+    const numbers = (a, b) =>
+      Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    const fmt = select(
+      "Format",
+      "format",
+      Object.entries(T.formats),
+      t.format,
+      (v) => structural("format", v),
+      lock,
+    );
+    const game = select(
+      "Discipline",
+      "game",
+      Object.keys(T.games).map((v) => [
+        v,
+        v === "Personnalisé" ? "Discipline personnalisée" : v,
+      ]),
+      t.game,
+      (v) => {
+        t.game = v;
+        t.minutes = T.games[v];
+        commit();
+      },
+      lock,
+    );
+    const sz = select(
+      "Composition",
+      "size",
+      numbers(1, 32).map((n) => [n, n + "v" + n]),
+      t.size,
+      (v) => structural("size", +v),
+      lock,
+    );
+    const count = num("Nombre d’équipes", "count", t.count, 2, 64, lock);
+    const bo = boField(
+      "BO par défaut",
+      "bo",
+      t.bo,
+      (v) => {
+        t.bo = v;
+        commit();
+      },
+      lock,
+    );
+    let extra = "";
+    if (t.format === "double")
+      extra = tick("Reset de grande finale", "reset", t.reset, lock);
+    if (t.format === "groups")
+      extra =
+        '<div class="twocol">' +
+        select(
+          "Poules",
+          "groups",
+          options(numbers(1, Math.floor(t.count / 2))),
+          t.groups,
+          (v) => structural("groups", +v),
+          lock,
+        ) +
+        select(
+          "Qualifiés par poule",
+          "qualifiers",
+          options(
+            numbers(t.groups === 1 ? 2 : 1, Math.floor(t.count / t.groups)),
+          ),
+          t.qualifiers,
+          (v) => structural("qualifiers", +v),
+          lock,
+        ) +
+        "</div>";
+    if (t.format === "battle")
+      extra =
+        select(
+          "Classement",
+          "battleMode",
+          [
+            ["placement", "Placement final"],
+            ["points", "Points cumulés"],
+          ],
+          t.battleMode,
+          (v) => structural("battleMode", v),
+          lock,
+        ) +
+        (t.battleMode === "points"
+          ? '<div class="twocol">' +
+            num("Nombre de manches", "heats", t.heats, 1, 50, lock) +
+            num(
+              "Points par élimination",
+              "killValue",
+              t.killValue,
+              0,
+              100,
+              lock,
+            ) +
+            "</div><small>Placement : " +
+            t.count +
+            " points au premier, puis un point de moins par place.</small>"
+          : "");
+    return (
+      '<div class="panel tn-form">' +
+      section(
+        "Configuration",
+        txt("Nom du tournoi", "name", t.name, 'maxlength="100" required') +
+          '<div class="twocol">' +
+          game +
+          fmt +
+          "</div>" +
+          (t.game === "Personnalisé"
+            ? txt(
+                "Nom de la discipline",
+                "discipline",
+                t.discipline || "",
+                'maxlength="80" placeholder="' +
+                  esc(tt("Tennis, échecs, quiz…")) +
+                  '" ' +
+                  (lock ? "disabled" : ""),
+              )
+            : ""),
+      ) +
+      section(
+        "Participants",
+        '<div class="twocol">' +
+          count +
+          sz +
+          "</div>" +
+          row("Joueurs prévus", String(t.count * t.size)),
+      ) +
+      section(
+        "Matchs",
+        '<div class="twocol">' +
+          (t.format !== "battle" ? bo : "") +
+          num("Minutes par manche", "minutes", t.minutes, 1, 600, lock) +
+          "</div>" +
+          extra +
+          (t.format !== "battle"
+            ? "<small>" +
+              tt("Le BO de chaque rencontre se règle dans le tableau.") +
+              "</small>"
+            : ""),
+      ) +
+      "</div>"
+    );
+  }
+  function boField(label, k, value, apply, disabled = false) {
+    const values = [
+      ...new Set([1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, value]),
+    ].sort((a, b) => a - b);
+    return select(
+      label,
+      k,
+      [...values.map((n) => [n, "BO" + n]), ["custom", "Personnalisé…"]],
+      value,
+      (v) => {
+        if (v === "custom") {
+          if (draft?.kind === "match") {
+            draft.custom = true;
+            dialogBody();
+          } else open("bo", { bo: value });
+        } else apply(+v);
+      },
+      disabled,
+    );
+  }
+  function teams(t) {
+    const rows = t.teams
+      .map((tm, i) => ({ tm, i }))
+      .filter(({ tm }) =>
+        [tm.name, ...tm.players].some((s) =>
+          s.toLocaleLowerCase().includes(teamFilter.toLocaleLowerCase()),
+        ),
+      );
+    return (
+      '<section class="panel tn-list"><div class="tn-panel-head"><h2>' +
+      tt("Inscriptions") +
+      '</h2><div class="searchfield">' +
+      icon("magnifier") +
+      '<input type="search" data-team-search placeholder="' +
+      esc(tt("Rechercher une équipe")) +
+      '" aria-label="' +
+      esc(tt("Rechercher une équipe")) +
+      '" value="' +
+      esc(teamFilter) +
+      '"></div></div>' +
+      '<div id="tn-roster">' +
+      teamRows(t, rows) +
+      "</div></section>"
+    );
+  }
+  function teamRows(t, rows) {
+    return (
+      rows
+        .map(
+          ({ tm, i }) =>
+            '<button class="tn-listrow" data-act="tn:team:' +
+            i +
+            '"><span class="tn-seed">' +
+            two(i + 1) +
+            '</span><span class="flex"><strong>' +
+            esc(teamName(t, i)) +
+            "</strong><small>" +
+            esc(
+              tm.players.filter(Boolean).join(" · ") || "Aucun joueur inscrit",
+            ) +
+            '</small></span><span class="tn-state"><i class="tn-dot ' +
+            (T.ready(t, i) ? "ok" : "") +
+            '"></i>' +
+            (T.ready(t, i)
+              ? "Confirmée"
+              : tm.players.filter((p) => p.trim()).length +
+                " / " +
+                t.size +
+                " joueurs") +
+            "</span>" +
+            icon("chevron-right") +
+            "</button>",
+        )
+        .join("") ||
+      '<p class="tn-caption">' + tt("Aucune équipe trouvée.") + "</p>"
+    );
+  }
+  function planning(t, m) {
+    const max = T.schedule(t, m),
+      min = T.schedule(t, m, false);
+    return (
+      '<div class="panel tn-form">' +
+      section(
+        "Journées",
+        t.days
+          .map(
+            (d, i) =>
+              '<button class="tn-listrow" data-act="tn:day:' +
+              i +
+              '"><span class="rowglyph">' +
+              icon("calendar-days") +
+              '</span><strong class="flex">' +
+              esc(dateLabel(d.date, true)) +
+              "</strong><small>" +
+              d.from +
+              " – " +
+              d.to +
+              "</small>" +
+              icon("pencil") +
+              "</button>",
+          )
+          .join(""),
+        ic("Ajouter une journée", "day:new", "plus", "btn square"),
+      ) +
+      section(
+        "Pauses",
+        t.breaks
+          .map(
+            (b, i) =>
+              '<button class="tn-listrow" data-act="tn:break:' +
+              i +
+              '"><strong class="flex">' +
+              esc(b.label) +
+              "</strong><small>" +
+              (!b.after ? "À l’ouverture" : "Après le match " + b.after) +
+              " · " +
+              duration(b.minutes) +
+              "</small>" +
+              icon("pencil") +
+              "</button>",
+          )
+          .join("") || "<small>" + tt("Aucune pause prévue.") + "</small>",
+        ic("Ajouter une pause", "break:new", "plus", "btn square"),
+      ) +
+      section(
+        "Ordre de passage",
+        '<p class="muted tn-plan-note">Hypothèse haute · ' +
+          duration(max.total) +
+          " au total" +
+          (min.total !== max.total ? " · minimum " + duration(min.total) : "") +
+          "</p>" +
+          '<div class="tn-agenda">' +
+          scheduleRows(t, m, max) +
+          "</div>",
+        ic("Exporter le planning", "exports", "download", "btn square"),
+      ) +
+      "</div>"
+    );
+  }
+  function eventName(t, m, b) {
+    if (!b.match) return b.label;
+    const r = m.resolved.get(b.match);
+    return r.lobby ? "Manche " + r.round : names(t, r).join(" / ");
+  }
+  function scheduleRows(t, m, plan) {
+    let last = false;
+    return plan.blocks
+      .map((b) => {
+        let h = "";
+        if (last !== b.date) {
+          last = b.date;
+          h =
+            "<h3>" +
+            esc(
+              b.date
+                ? dateLabel(b.date, true)
+                : "À placer · ajoutez du temps ou une journée",
+            ) +
+            "</h3>";
+        }
+        return (
+          h +
+          '<div class="tn-agenda-row"><time>' +
+          (b.date ? hm(b.start) : "—") +
+          '</time><span class="flex"><strong>' +
+          esc(eventName(t, m, b)) +
+          "</strong><small>" +
+          esc(
+            b.match
+              ? b.match + (b.conditional ? " · Si nécessaire" : "")
+              : "Pause",
+          ) +
+          "</small></span><small>" +
+          duration(b.minutes) +
+          "</small></div>"
+        );
+      })
+      .join("");
+  }
+  function awardName(t, a) {
+    return a.target[0] === "p"
+      ? "Top " + a.target.slice(1)
+      : teamName(t, +a.target.slice(1));
+  }
+  function awardWinner(t, m, a) {
+    if (a.target[0] !== "p" || !m.finished) return "";
+    return m.ranks
+      .filter((r) => r.rank === +a.target.slice(1))
+      .map((r) => teamName(t, r.i))
+      .join(" / ");
+  }
+  function prizes(t, m) {
+    const lock = !!t.started;
+    return (
+      '<div class="panel tn-form">' +
+      section(
+        "Cash prize",
+        '<div class="twocol">' +
+          num("Montant total", "prize", t.prize, 0, 1e9, lock, 0.01) +
+          select(
+            "Devise",
+            "currency",
+            options(["EUR", "USD", "GBP", "CHF", "CAD"]),
+            t.currency,
+            (v) => {
+              t.currency = v;
+              commit();
+            },
+            lock,
+          ) +
+          "</div>",
+      ) +
+      section(
+        "Attribution",
+        t.awards
+          .map(
+            (a, i) =>
+              '<button class="tn-listrow" data-act="tn:award:' +
+              i +
+              '">' +
+              icon(a.kind === "Argent" ? "trophy" : "gift") +
+              '<span class="flex"><strong>' +
+              esc(awardName(t, a)) +
+              "</strong><small>" +
+              esc(awardWinner(t, m, a) || tt(a.kind)) +
+              "</small></span><strong>" +
+              esc(
+                a.kind === "Argent"
+                  ? money(t, (t.prize * a.amount) / 100)
+                  : a.label,
+              ) +
+              "</strong>" +
+              (a.kind === "Argent" ? "<small>" + a.amount + " %</small>" : "") +
+              "</button>",
+          )
+          .join("") +
+          (t.awards.length
+            ? ""
+            : "<small>" + tt("Aucune récompense attribuée.") + "</small>") +
+          (T.prizeError(t)
+            ? '<p class="tn-validation">' + esc(T.prizeError(t)) + "</p>"
+            : ""),
+        lock
+          ? ""
+          : ic("Ajouter une récompense", "award:new", "plus", "btn square"),
+      ) +
+      "</div>"
+    );
+  }
+  const dialog = $("#tour-dialog");
+  function open(kind, data = {}) {
+    closeChoices(false);
+    origin = document.activeElement;
+    draft = { kind, ...data };
+    if (kind === "day") calMonth = draft.date.slice(0, 7);
+    dialogBody();
+    dialog.showModal();
+    const first = dialog.querySelector(
+      ".modalbody input:not(:disabled), .modalbody .choice:not(:disabled), .tn-selected-day, .modalfoot button:last-child",
+    );
+    first?.focus({ preventScroll: true });
+  }
+  function calendar() {
+    const first = new Date(calMonth + "-01T12:00:00"),
+      month = new Intl.DateTimeFormat(window.rikaiLocale || "fr", {
+        month: "long",
+        year: "numeric",
+      }).format(first);
+    const blanks = (first.getDay() + 6) % 7,
+      days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    let cells = "<span></span>".repeat(blanks);
+    for (let i = 1; i <= days; i++) {
+      const iso = calMonth + "-" + two(i),
+        selected = iso === draft.date;
+      cells +=
+        '<button type="button" class="quiet tn-date ' +
+        (selected ? "tn-selected-day" : "") +
+        '" data-act="tn:date:' +
+        iso +
+        '" aria-label="' +
+        esc(dateLabel(iso, true)) +
+        '" aria-pressed="' +
+        selected +
+        '">' +
+        i +
+        "</button>";
+    }
+    return (
+      '<div class="tn-calendar"><div class="line">' +
+      ic("Mois précédent", "calprev", "chevron-left") +
+      "<strong>" +
+      esc(month) +
+      "</strong>" +
+      ic("Mois suivant", "calnext", "chevron-right") +
+      '</div><div class="tn-dates">' +
+      Array.from({ length: 7 }, (_, i) =>
+        new Intl.DateTimeFormat(window.rikaiLocale || "fr", {
+          weekday: "narrow",
+        }).format(new Date(2024, 0, 1 + i)),
+      )
+        .map((x) => '<small aria-hidden="true">' + x + "</small>")
+        .join("") +
+      cells +
+      "</div></div>"
+    );
+  }
+  function ranking(t, m) {
+    const show = (r, i) =>
+      '<div class="tn-ranking"><span class="tn-seed">' +
+      (r.rank || i + 1) +
+      '</span><strong class="flex">' +
+      esc(teamName(t, r.i)) +
+      "</strong><small>" +
+      (t.format === "battle"
+        ? r.points +
+          " pts" +
+          (t.battleMode === "points" ? " · " + r.kills + " élim." : "")
+        : r.w === undefined
+          ? ""
+          : r.w + " V · " + r.l + " D") +
+      "</small></div>";
+    if (!m.rows.some((r) => r.done))
+      return (
+        '<p class="muted">' +
+        tt("Le premier résultat ouvrira le classement.") +
+        "</p>"
+      );
+    if (t.format === "groups" && !m.finished)
+      return m.groups
+        .map(
+          (g, i) =>
+            "<h3>Poule " +
+            T.groupLabel(i) +
+            "</h3>" +
+            m
+              .standing(
+                g.map((x) => x.t),
+                m.lanes.get("Poule " + T.groupLabel(i)),
+              )
+              .map(show)
+              .join(""),
+        )
+        .join("");
+    const list = m.ranks.length
+      ? m.ranks
+      : m.standing(
+          t.teams.map((_, i) => i),
+          m.rows,
+        );
+    return (
+      list.map(show).join("") +
+      (t.format === "battle" && t.battleMode === "points"
+        ? "<small>Égalités départagées par éliminations, meilleur placement, dernier placement puis ordre d’inscription.</small>"
+        : t.format === "league" || (t.format === "groups" && !m.finished)
+          ? "<small>Départage par victoires, différence de manches, manches gagnées puis ordre d’inscription.</small>"
+          : "")
+    );
+  }
+  function dialogBody() {
+    const t = tour(),
+      d = draft,
+      m = T.evaluate(t),
+      idx = d.idx,
+      lock = !!t.started;
+    let title = "",
+      body = "",
+      submit = "Enregistrer",
+      remove = false;
+    const narrow = (k, v) => {
+      d[k] = v;
+      dialogBody();
+    };
+    if (d.kind === "new") {
+      title = "Nouveau tournoi";
+      body = txt(
+        "Nom du tournoi",
+        "name",
+        d.name,
+        'maxlength="100" required placeholder="' +
+          esc(tt("Nom du tournoi")) +
+          '"',
+      );
+      submit = "Créer le tournoi";
+    } else if (d.kind === "team") {
+      title = tt("Équipe") + " " + (idx + 1);
+      body =
+        txt(
+          "Nom de l’équipe",
+          "name",
+          d.name,
+          'maxlength="80" required ' + (lock ? "disabled" : ""),
+        ) +
+        '<div class="tn-player-grid">' +
+        d.players
+          .map((p, j) =>
+            txt(
+              tt("Joueur") + " " + (j + 1),
+              "player" + j,
+              p,
+              'maxlength="80" ' + (lock ? "disabled" : ""),
+            ),
+          )
+          .join("") +
+        "</div>" +
+        tick("Équipe confirmée", "confirmed", d.confirmed, lock);
+      if (lock) submit = "";
+    } else if (d.kind === "bo") {
+      title = "Série personnalisée";
+      body = num(
+        "Nombre impair de manches maximum",
+        "bo",
+        d.bo,
+        1,
+        999,
+        false,
+        2,
+      );
+    } else if (d.kind === "match") {
+      const r = m.resolved.get(d.id);
+      title = r.lobby ? "Manche " + r.round : "Match " + r.id;
+      if (r.lobby) {
+        body =
+          '<p class="muted">' +
+          (t.battleMode === "points"
+            ? "Classement et éliminations"
+            : "Classement au placement") +
+          " · " +
+          t.count +
+          " équipes</p>";
+        if (lock && (r.available || r.done)) {
+          body +=
+            '<div class="tn-lobby"><div class="tn-lobby-row"><small>' +
+            tt("Équipe") +
+            "</small><small>" +
+            tt("Place") +
+            "</small>" +
+            (t.battleMode === "points"
+              ? "<small>" + tt("Élim.") + "</small>"
+              : "") +
+            "</div>" +
+            t.teams
+              .map(
+                (v, i) =>
+                  '<div class="tn-lobby-row"><strong>' +
+                  esc(v.name) +
+                  "</strong>" +
+                  num(
+                    "Place de " + v.name,
+                    "place" + i,
+                    d.lobby[i][0],
+                    1,
+                    t.count,
+                    r.done,
+                  ) +
+                  (t.battleMode === "points"
+                    ? num(
+                        "Éliminations de " + v.name,
+                        "kills" + i,
+                        d.lobby[i][1],
+                        0,
+                        999,
+                        r.done,
+                      )
+                    : "") +
+                  "</div>",
+              )
+              .join("") +
+            "</div>";
+          if (r.done) submit = "";
+        } else {
+          body +=
+            "<small>" +
+            (!lock
+              ? "Démarrez le tournoi pour saisir les placements."
+              : "Terminez la manche précédente.") +
+            "</small>";
+          submit = "";
+        }
+      } else {
+        const pair = names(t, r);
+        body =
+          '<div class="tn-pair">' +
+          esc(pair[0]) +
+          "<span> / </span>" +
+          esc(pair[1]) +
+          "</div>";
+        if (!lock) {
+          body += d.custom
+            ? num(
+                "Nombre impair de manches maximum",
+                "bo",
+                d.bo,
+                1,
+                999,
+                false,
+                2,
+              )
+            : boField("Format de cette rencontre", "matchbo", d.bo, (v) => {
+                d.bo = v;
+                dialogBody();
+              });
+          if (r.conditional)
+            body +=
+              "<small>" +
+              tt(
+                "Cette finale se joue si le vainqueur du repêchage remporte la première grande finale.",
+              ) +
+              "</small>";
+        } else if (r.available) {
+          body +=
+            "<small>BO" +
+            r.bo +
+            " · " +
+            r.need +
+            " manche" +
+            (r.need > 1 ? "s" : "") +
+            ' à gagner</small><div class="twocol">' +
+            pair
+              .map((v, i) => num(v, "score" + i, d.score[i], 0, r.need, r.done))
+              .join("") +
+            "</div>";
+          if (r.done) {
+            submit = "";
+            body +=
+              "<small>Victoire de " + esc(teamName(t, r.winner)) + ".</small>";
+          }
+        } else {
+          body +=
+            "<small>" +
+            (r.skip
+              ? "Reset écarté après la victoire de l’équipe du tableau supérieur."
+              : "En attente des résultats précédents.") +
+            "</small>";
+          submit = "";
+        }
+      }
+    } else if (d.kind === "start") {
+      title = "Démarrer le tournoi";
+      body =
+        "<strong>" +
+        esc(t.name) +
+        '</strong><p class="muted">' +
+        t.count +
+        " équipes confirmées. La saisie des scores sera ouverte. Le format, les inscriptions et les récompenses seront verrouillés.</p>";
+      submit = "Démarrer";
+    } else if (d.kind === "ranking") {
+      title = m.finished ? "Classement final" : "Classement provisoire";
+      body = ranking(t, m);
+      submit = "";
+    } else if (d.kind === "day") {
+      title = idx === null ? "Ajouter une journée" : "Modifier la journée";
+      body =
+        calendar() +
+        '<div class="twocol">' +
+        txt("Ouverture", "from", d.from, 'type="time" required') +
+        txt("Fin", "to", d.to, 'type="time" required') +
+        "</div>";
+      remove = idx !== null && t.days.length > 1;
+    } else if (d.kind === "break") {
+      title = idx === null ? "Ajouter une pause" : "Modifier la pause";
+      body =
+        txt(
+          "Intitulé",
+          "label",
+          d.label,
+          'required maxlength="80" list="tn-breaks"',
+        ) +
+        '<datalist id="tn-breaks"><option>' +
+        tt("Introduction") +
+        "</option><option>" +
+        tt("Pause") +
+        "</option><option>" +
+        tt("Pause technique") +
+        "</option><option>" +
+        tt("Remise des prix") +
+        '</option></datalist><div class="twocol">' +
+        num("Durée en minutes", "minutes", d.minutes, 1, 600) +
+        num("Après le match nº", "after", d.after, 0, m.rows.length) +
+        "</div><small>" +
+        tt("Indiquez 0 pour placer la pause à l’ouverture.") +
+        "</small>";
+      remove = idx !== null;
+    } else if (d.kind === "award") {
+      title = idx === null ? "Ajouter une récompense" : "Récompense";
+      const targets = [
+        ...t.teams.map((_, i) => ["p" + (i + 1), "Top " + (i + 1)]),
+        ...t.teams.map((tm, i) => ["t" + i, tm.name]),
+      ];
+      body =
+        select(
+          "Type",
+          "awardkind",
+          options(["Argent", "Physique", "Numérique"]),
+          d.reward,
+          (v) => narrow("reward", v),
+          lock,
+        ) +
+        select(
+          "Attribution",
+          "target",
+          targets,
+          d.target,
+          (v) => narrow("target", v),
+          lock,
+        ) +
+        (d.reward === "Argent"
+          ? num(
+              "Part du cash prize (%)",
+              "amount",
+              d.amount,
+              0.01,
+              100,
+              lock,
+              0.01,
+            )
+          : txt(
+              "Nom du lot",
+              "label",
+              d.label,
+              'required maxlength="100" ' + (lock ? "disabled" : ""),
+            ));
+      remove = idx !== null && !lock;
+      if (lock) submit = "";
+    }
+    dialog.innerHTML =
+      '<form class="projectform" id="tn-form"><div class="sheethead"><h2 id="tn-dialog-title">' +
+      esc(tt(title)) +
+      "</h2>" +
+      ic("Fermer", "close", "xmark") +
+      '</div><div class="modalbody stack">' +
+      body +
+      '<p class="error" id="tn-error" role="alert"></p></div><div class="modalfoot">' +
+      (remove
+        ? ic("Supprimer", "remove", "trash", "quiet square tn-remove")
+        : "") +
+      btn(submit ? "Annuler" : "Fermer", "close", "", "quiet") +
+      (submit
+        ? '<button type="submit" class="btn primary">' +
+          esc(tt(submit)) +
+          "</button>"
+        : "") +
+      "</div></form>";
+  }
+  const fail = (msg) => {
+    $("#tn-error").textContent = tt(msg);
+    return false;
+  };
+  function submit(e) {
+    e.preventDefault();
+    const t = tour(),
+      d = draft,
+      m = T.evaluate(t);
+    const put = (list, value) =>
+      d.idx === null ? list.push(value) : list.splice(d.idx, 1, value);
+    if (d.kind === "new") {
+      if (!d.name.trim()) return fail("Indiquez un nom.");
+      const item = T.fresh(d.name.trim());
+      book.items.push(item);
+      dialog.close();
+      switchTour(item.id);
+      go("Format");
+      return;
+    } else if (d.kind === "team") {
+      const tm = {
+        name: d.name.trim(),
+        players: d.players.map((p) => p.trim()),
+        confirmed: d.confirmed,
+      };
+      const next = {
+        ...t,
+        teams: t.teams.map((team, i) => (i === d.idx ? tm : team)),
+      };
+      if (!tm.name) return fail("Indiquez un nom.");
+      if (tm.confirmed && T.issues(next, d.idx))
+        return fail(T.issues(next, d.idx) + ".");
+      t.teams[d.idx] = tm;
+    } else if (d.kind === "bo" || (d.kind === "match" && !t.started)) {
+      if (!T.validBO(+d.bo))
+        return fail("Indiquez un nombre impair entre 1 et 999.");
+      if (d.kind === "bo") t.bo = +d.bo;
+      else t.overrides[d.id] = +d.bo;
+    } else if (d.kind === "match") {
+      const r = m.resolved.get(d.id);
+      if (!t.started || !r.available || r.done) return;
+      if (r.lobby) {
+        if (new Set(d.lobby.map((v) => +v[0])).size !== t.count)
+          return fail("Attribuez une place différente à chaque équipe.");
+        t.lobbies[d.id] = d.lobby.map(([p, k]) => [+p, +k]);
+      } else {
+        if (d.score.every((v) => +v === r.need))
+          return fail("Les deux équipes ne peuvent pas remporter la série.");
+        t.scores[d.id] = d.score.map(Number);
+      }
+    } else if (d.kind === "start") {
+      if (blocker(t)) return fail(blocker(t));
+      t.started = new Date().toISOString();
+      state.tourTab = "Tableau";
+    } else if (d.kind === "day") {
+      if (d.to <= d.from) return fail("La fin doit suivre l’ouverture.");
+      if (t.days.some((v, i) => i !== d.idx && v.date === d.date))
+        return fail("Cette date est déjà prévue.");
+      put(t.days, { date: d.date, from: d.from, to: d.to });
+      t.days.sort((a, b) => a.date.localeCompare(b.date));
+    } else if (d.kind === "break") {
+      if (!d.label.trim()) return fail("Nommez la pause.");
+      put(t.breaks, {
+        label: d.label.trim(),
+        minutes: +d.minutes,
+        after: +d.after,
+      });
+    } else if (d.kind === "award") {
+      if (d.reward !== "Argent" && !d.label.trim())
+        return fail("Nommez le lot.");
+      put(t.awards, {
+        kind: d.reward,
+        label: d.label.trim(),
+        target: d.target,
+        amount: d.reward === "Argent" ? +d.amount : 0,
+      });
+    }
+    dialog.close();
+    commit();
+  }
+  dialog.addEventListener("submit", submit);
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $(".popover", dialog)) {
+      e.stopPropagation();
+      e.preventDefault();
+      closeChoices();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches(".tn-page input[data-tv]")) {
+      e.preventDefault();
+      e.target.blur();
+    }
+  });
+  dialog.addEventListener("close", () => {
+    closeChoices(false);
+    draft = null;
+    if (origin?.isConnected) origin.focus({ preventScroll: true });
+    else if (state.page === "tournoi")
+      $(".tn-page [aria-selected=true]")?.focus({ preventScroll: true });
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target !== dialog) return;
+    const b = dialog.getBoundingClientRect();
+    if (
+      e.clientX < b.left ||
+      e.clientX > b.right ||
+      e.clientY < b.top ||
+      e.clientY > b.bottom
+    )
+      dialog.close();
+  });
+  dialog.addEventListener("input", (e) => {
+    if (!draft) return;
+    const el = e.target,
+      k = el.dataset.tv,
+      ck = el.dataset.tt;
+    if (ck) {
+      draft[ck] = el.checked;
+      return;
+    }
+    if (!k) return;
+    const value = el.value;
+    if (k.startsWith("player")) draft.players[+k.slice(6)] = value;
+    else if (k.startsWith("score")) draft.score[+k.slice(5)] = value;
+    else if (k.startsWith("place")) draft.lobby[+k.slice(5)][0] = value;
+    else if (k.startsWith("kills")) draft.lobby[+k.slice(5)][1] = value;
+    else draft[k] = value;
+  });
+  document.addEventListener("input", (e) => {
+    if (!e.target.hasAttribute("data-team-search")) return;
+    teamFilter = e.target.value;
+    const t = tour(),
+      matches = t.teams
+        .map((tm, i) => ({ tm, i }))
+        .filter(({ tm }) =>
+          [tm.name, ...tm.players].some((s) =>
+            s.toLocaleLowerCase().includes(teamFilter.toLocaleLowerCase()),
+          ),
+        );
+    $("#tn-roster").innerHTML = teamRows(t, matches);
+  });
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.closest(".tn-page")) return;
+    const t = tour(),
+      k = el.dataset.tv,
+      ck = el.dataset.tt;
+    if (k) {
+      if (!el.checkValidity() || (!el.value.trim() && k !== "discipline")) {
+        el.reportValidity();
+        el.value = t[k];
+        return;
+      }
+      t[k] = el.type === "number" ? el.valueAsNumber : el.value.trim();
+      if (k === "count") {
+        T.resize(t);
+        t.overrides = {};
+      }
+    } else if (ck) {
+      t[ck] = el.checked;
+      if (ck === "reset" && !t.reset) delete t.overrides.RESET;
+    } else return;
+    save();
+    if (k === "name") $(".tn-page h1").textContent = t.name;
+    if (k === "discipline")
+      $(".tn-page .pagehead p").textContent = [
+        t.example ? "Exemple" : null,
+        discipline(t),
+        t.size + "v" + t.size,
+        T.formats[t.format],
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    if (k === "name") {
+      const ac = $('[data-choice="tn_active"]');
+      ac.firstElementChild.textContent = t.name;
+      ac.setAttribute("aria-label", "Tournoi · " + t.name);
+      choicesMap.get("tn_active").items.find((v) => v.v === t.id).label =
+        t.name;
+    }
+    if (k === "count" || k === "prize" || k === "heats" || ck) refresh();
+    else {
+      const panel = $(".tn-aside");
+      if (panel) panel.outerHTML = summary(t, T.evaluate(t));
+    }
+  });
+  async function planningPdf(t, m, plan) {
+    const { PDFDocument, StandardFonts, rgb } = await loadPdf();
+    const pdf = await PDFDocument.create(),
+      normal = await pdf.embedFont(StandardFonts.Helvetica),
+      bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+    pdf.setTitle("Planning · " + t.name);
+    pdf.setCreator("Rikai");
+    const ink = rgb(0.1, 0.1, 0.12),
+      muted = rgb(0.35, 0.35, 0.39),
+      line = rgb(0.84, 0.84, 0.86);
+    const canvas = document.createElement("canvas"),
+      ctx = canvas.getContext("2d");
+    let page,
+      y,
+      last = false;
+    const text = async (str, x, yy, size = 10, strong = false, color = ink) => {
+      str = String(str).replace(/[\r\n\t]/g, " ");
+      const font = strong ? bold : normal;
+      try {
+        font.encodeText(str);
+        page.drawText(str, { x, y: yy, font, size, color });
+        return;
+      } catch {}
+      const scale = 3;
+      ctx.font = (strong ? "bold " : "") + size * scale + "px sans-serif";
+      canvas.width = Math.ceil(ctx.measureText(str).width) + 6;
+      canvas.height = size * scale * 1.6;
+      ctx.font = (strong ? "bold " : "") + size * scale + "px sans-serif";
+      ctx.fillStyle = "#242428";
+      ctx.fillText(str, 0, size * scale);
+      const img = await pdf.embedPng(canvas.toDataURL());
+      page.drawImage(img, {
+        x,
+        y: yy + size - canvas.height / scale,
+        width: canvas.width / scale,
+        height: canvas.height / scale,
+      });
+    };
+    const wrapText = (str, width, size) => {
+      ctx.font = size + "px sans-serif";
+      let out = [],
+        s = "";
+      for (const ch of str) {
+        if (s && ctx.measureText(s + ch).width > width) {
+          out.push(s.trimEnd());
+          s = "";
+        }
+        s += ch;
+      }
+      if (s) out.push(s);
+      return out;
+    };
+    async function addPage() {
+      page = pdf.addPage([595, 842]);
+      y = 788;
+      for (const part of wrapText(t.name, 480, 19)) {
+        await text(part, 40, y, 19, true);
+        y -= 23;
+      }
+      await text(
+        "Planning · " +
+          T.formats[t.format] +
+          " · " +
+          t.count +
+          " équipes · hypothèse haute",
+        40,
+        y,
+        10,
+        false,
+        muted,
+      );
+      y -= 30;
+      await text("Horaire", 40, y, 9, true);
+      await text("Rencontre / pause", 146, y, 9, true);
+      await text("Durée", 510, y, 9, true);
+      y -= 14;
+      page.drawLine({
+        start: { x: 40, y },
+        end: { x: 555, y },
+        color: line,
+        thickness: 0.8,
+      });
+      y -= 18;
+      await text("Rikai", 40, 24, 9, false, muted);
+      await text("Page " + pdf.getPageCount(), 505, 24, 9, false, muted);
+    }
+    await addPage();
+    for (const block of plan.blocks) {
+      const r = block.match ? m.resolved.get(block.match) : null;
+      const lines = wrapText(eventName(t, m, block), 320, 10),
+        detail = r
+          ? r.lane +
+            " · " +
+            r.id +
+            (r.lobby ? "" : " · BO" + r.bo) +
+            (r.conditional ? " · si nécessaire" : "")
+          : "Pause";
+      if (y - (lines.length * 14 + 42) < 52) {
+        await addPage();
+        last = false;
+      }
+      if (last !== block.date) {
+        last = block.date;
+        await text(
+          block.date ? dateLabel(block.date, true) : "Hors créneaux",
+          40,
+          y,
+          11,
+          true,
+        );
+        y -= 21;
+      }
+      await text(
+        block.date ? hm(block.start) + " – " + hm(block.end) : "À placer",
+        40,
+        y,
+        9,
+      );
+      await text(duration(block.minutes), 510, y, 9);
+      for (const part of lines) {
+        await text(part, 146, y);
+        y -= 14;
+      }
+      await text(detail, 146, y, 8, false, muted);
+      y -= 16;
+    }
+    return new Blob([await pdf.save()], { type: "application/pdf" });
+  }
+  function exportMenu(button) {
+    popover(
+      button,
+      "menu",
+      [
+        ["json", "Tournoi complet", "JSON"],
+        ["csv", "Planning", "CSV"],
+        ["pdf", "Planning", "PDF"],
+      ]
+        .map(
+          ([v, label, ext]) =>
+            '<button role="menuitem" data-act="tn:download:' +
+            v +
+            '">' +
+            tt(label) +
+            "<small>" +
+            ext +
+            "</small></button>",
+        )
+        .join(""),
+    );
+  }
+  async function download(type) {
+    const t = tour(),
+      m = T.evaluate(t),
+      plan = T.schedule(t, m);
+    const stem =
+      t.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").trim() || "Tournoi";
+    let blob;
+    if (type === "json")
+      blob = new Blob(
+        [
+          JSON.stringify(
+            { schema: "rikai.tournament", version: 1, tournament: t },
+            null,
+            2,
+          ),
+        ],
+        { type: "application/json" },
+      );
+    else if (type === "csv") {
+      const cells = [
+        [
+          "Date",
+          "Début",
+          "Fin",
+          "Minutes",
+          "Phase",
+          "Match",
+          "BO",
+          "Équipe A",
+          "Équipe B",
+          "Événement",
+          "Conditionnel",
+        ],
+      ];
+      for (const b of plan.blocks) {
+        const r = m.resolved.get(b.match),
+          pair = r && !r.lobby ? names(t, r) : ["", ""];
+        cells.push([
+          b.date || "",
+          b.date ? hm(b.start) : "",
+          b.date ? hm(b.end) : "",
+          b.minutes,
+          r?.lane || "Pause",
+          b.match || "",
+          r && !r.lobby ? r.bo : "",
+          ...pair,
+          eventName(t, m, b),
+          b.conditional ? "Oui" : "",
+        ]);
+      }
+      const csv = (v) => {
+        let s = String(v);
+        if (/^\s*[=+@-]|^[\t\r\n]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
+      blob = new Blob(
+        ["\uFEFF", cells.map((r) => r.map(csv).join(";")).join("\r\n")],
+        { type: "text/csv;charset=utf-8" },
+      );
+    } else if (type === "pdf") blob = await planningPdf(t, m, plan);
+    saveBlob(blob, stem + (type === "json" ? "" : " - Planning") + "." + type);
+  }
+  const file = $("#tn-file");
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f) return;
+    try {
+      if (f.size > 4 * 1024 * 1024) throw Error("Le fichier dépasse 4 Mo.");
+      const json = JSON.parse(await f.text());
+      if (json.schema !== "rikai.tournament" || json.version !== 1)
+        throw Error("Format de tournoi non reconnu.");
+      const item = T.check(json.tournament);
+      item.id = T.uid();
+      delete item.example;
+      book.items.push(item);
+      switchTour(item.id);
+      notify("Tournoi importé.");
+    } catch (error) {
+      notify("Import impossible · " + error.message);
+    }
+  });
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest('button[data-act^="tn:"]');
+    if (!button || button.disabled) return;
+    const [, op, arg] = button.dataset.act.split(":"),
+      t = tour(),
+      m = T.evaluate(t),
+      idx = arg === "new" ? null : Number(arg);
+    if (op === "close") {
+      dialog.close();
+      return;
+    }
+    if (op === "new") {
+      open("new", { name: "" });
+      return;
+    }
+    if (op === "more") {
+      popover(
+        button,
+        "menu",
+        [
+          ["duplicate", "Dupliquer le tournoi"],
+          ["import", "Importer un tournoi JSON"],
+          ["filemenu", "Exporter…"],
+        ]
+          .map(
+            ([a, label]) =>
+              '<button role="menuitem" data-act="tn:' +
+              a +
+              '">' +
+              tt(label) +
+              "</button>",
+          )
+          .join(""),
+      );
+      return;
+    }
+    if (op === "filemenu") {
+      const trigger = $(".tn-more");
+      closeChoices(false);
+      exportMenu(trigger);
+      return;
+    }
+    if (op === "duplicate") {
+      closeChoices(false);
+      const item = JSON.parse(JSON.stringify(t));
+      item.id = T.uid();
+      item.name = t.name.slice(0, 92) + " (copie)";
+      delete item.example;
+      item.scores = {};
+      item.lobbies = {};
+      item.started = null;
+      book.items.push(item);
+      switchTour(item.id);
+      notify("Configuration dupliquée.");
+      return;
+    }
+    if (op === "import") {
+      closeChoices(false);
+      file.click();
+      return;
+    }
+    if (op === "exports") {
+      exportMenu(button);
+      return;
+    }
+    if (op === "download") {
+      closeChoices();
+      download(arg).catch(() =>
+        notify("Export interrompu. Veuillez réessayer."),
+      );
+      return;
+    }
+    if (op === "teams" || op === "prizes") {
+      go(op === "teams" ? "Équipes" : "Récompenses");
+      return;
+    }
+    if (op === "prev" || op === "next") {
+      matchPage += op === "next" ? 1 : -1;
+      refresh();
+      return;
+    }
+    if (op === "ranking" || op === "start") {
+      open(op);
+      return;
+    }
+    if (op === "team") {
+      const tm = t.teams[idx];
+      open("team", { idx, ...tm, players: [...tm.players] });
+      return;
+    }
+    if (op === "match") {
+      const r = m.resolved.get(arg);
+      open("match", {
+        id: arg,
+        bo: r.bo,
+        score: r.score ? [...r.score] : [],
+        lobby: r.lobby
+          ? t.lobbies[arg]?.map((v) => [...v]) || t.teams.map(() => ["", 0])
+          : null,
+      });
+      return;
+    }
+    if (op === "day") {
+      if (idx === null && t.days.length >= 60) {
+        notify("Maximum de 60 journées.");
+        return;
+      }
+      const last = t.days.at(-1),
+        d = new Date(last.date + "T12:00:00");
+      d.setDate(d.getDate() + 1);
+      open("day", {
+        idx,
+        ...(idx === null
+          ? { date: T.localDate(d), from: last.from, to: last.to }
+          : t.days[idx]),
+      });
+      return;
+    }
+    if (op === "break") {
+      if (idx === null && t.breaks.length >= 100) {
+        notify("Maximum de 100 pauses.");
+        return;
+      }
+      open("break", {
+        idx,
+        ...(idx === null
+          ? { label: "Pause", minutes: 10, after: 1 }
+          : t.breaks[idx]),
+      });
+      return;
+    }
+    if (op === "award") {
+      if (idx === null && t.awards.length >= 256) {
+        notify("Maximum de 256 récompenses.");
+        return;
+      }
+      const a = t.awards[idx] || {
+        kind: "Argent",
+        target: "p1",
+        amount: 100,
+        label: "",
+      };
+      open("award", {
+        idx,
+        reward: a.kind,
+        target: a.target,
+        amount: a.amount,
+        label: a.label,
+      });
+      return;
+    }
+    if (op === "remove" && draft) {
+      const list = { day: t.days, break: t.breaks, award: t.awards }[
+        draft.kind
+      ];
+      if (list && draft.idx !== null) {
+        list.splice(draft.idx, 1);
+        dialog.close();
+        commit();
+      }
+      return;
+    }
+    if (op === "date") {
+      draft.date = arg;
+      dialogBody();
+      $(".tn-selected-day", dialog)?.focus();
+      return;
+    }
+    if (op === "calprev" || op === "calnext") {
+      const d = new Date(calMonth + "-01T12:00:00");
+      d.setMonth(d.getMonth() + (op === "calnext" ? 1 : -1));
+      calMonth = T.localDate(d).slice(0, 7);
+      dialogBody();
+      $('[data-act="tn:' + op + '"]', dialog).focus();
+      return;
+    }
+  });
+  let observer;
+  function translateDialog() {
+    if (dialog.open && draft) dialogBody();
+  }
+  function after() {
+    observer?.disconnect();
+    const board = $(".tn-bracket");
+    if (board) {
+      observer = new ResizeObserver(draw);
+      observer.observe(board);
+      requestAnimationFrame(draw);
+    }
+  }
+  return {
+    page,
+    pane,
+    after,
+    translateDialog,
+    choices: (k) => choicesMap.get(k).items,
+    value: (k) => choicesMap.get(k).value,
+    selectValue,
+  };
+})();

@@ -1,4 +1,18 @@
 {
+  "Tournois": [
+    "Tournaments",
+    "Torneos",
+    "Турниры",
+    "大会",
+    "锦标赛"
+  ],
+  "Préparer les équipes, planifier les rencontres et suivre les scores.": [
+    "Set up teams, schedule matches and track scores.",
+    "Prepara equipos, programa partidos y sigue los resultados.",
+    "Подготовьте команды, составьте расписание матчей и следите за счётом.",
+    "チームを登録し、試合日程とスコアを管理します。",
+    "配置队伍、安排赛程并跟踪比分。"
+  ],
  "Abandonner": [
   "Discard",
   "Descartar",

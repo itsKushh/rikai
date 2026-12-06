@@ -72,6 +72,12 @@ impl Desk {
                 AUDIO,
             ),
             (
+                Page::Tournament,
+                "Tournois",
+                "Préparer les équipes, planifier les rencontres et suivre les scores.",
+                include_str!("../../../assets/nucleo/trophy.svg"),
+            ),
+            (
                 Page::Follow,
                 "Suivi entre échanges",
                 "Comparer les passages de deux enregistrements.",
@@ -151,6 +157,30 @@ impl Desk {
                                                     .bg(rgb(p.muted)),
                                             ),
                                     )
+                            } else if page == Page::Tournament {
+                                let slot = || {
+                                    div()
+                                        .w(px(37.))
+                                        .h(px(14.))
+                                        .rounded(px(4.))
+                                        .border_1()
+                                        .border_color(rgb(p.edge))
+                                        .bg(rgb(p.raised))
+                                };
+                                row()
+                                    .items_center()
+                                    .child(col().gap(px(8.)).child(slot()).child(slot()))
+                                    .child(
+                                        div()
+                                            .w(px(7.))
+                                            .h(px(23.))
+                                            .border_r_1()
+                                            .border_t_1()
+                                            .border_b_1()
+                                            .border_color(rgb(p.edge)),
+                                    )
+                                    .child(div().w(px(6.)).h(px(1.)).bg(rgb(p.edge)))
+                                    .child(slot())
                             } else if page == Page::Live {
                                 col()
                                     .gap_1()
