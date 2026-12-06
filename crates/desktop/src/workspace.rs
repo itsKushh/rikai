@@ -280,6 +280,38 @@ impl Desk {
             .child(body)
     }
 
+    fn spotify_client_id<'a>(&'a self, cx: &'a App) -> Option<&'a str> {
+        let id = self.spotify_client.read(cx).as_str().trim();
+        (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
+    }
+
+    fn submit_spotify_client(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if let (Some(id), Some(view)) = (self.spotify_client_id(cx), &self.music.surface) {
+            view.authorize(id)?;
+        }
+        Ok(())
+    }
+
+    fn spotify_setup_fields(&self, cx: &Context<Self>) -> Div {
+        const CALLBACK: &str = "http://127.0.0.1:43821/";
+        let p = *cx.global::<Palette>();
+        col().gap_2()
+            .child(div().text_color(rgb(p.muted)).child(tr("Dans Spotify Developer Dashboard, créez une application avec la Web API et ajoutez cette adresse de retour.")))
+            .child(row().justify_between()
+                .child(div().font_family("Consolas").child(CALLBACK))
+                .child(button("Copier l’adresse de retour", Button::Quiet, Some("duplicate"), true, cx, |_, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(CALLBACK.to_owned()));
+                    Ok(())
+                })))
+            .child(action("Ouvrir le Dashboard Spotify", false, cx, |_, cx| {
+                cx.open_url("https://developer.spotify.com/dashboard");
+                Ok(())
+            }))
+            .child(label("Spotify Client ID"))
+            .child(input(cx, &self.spotify_client, "spotify-client-id", "32 caractères hexadécimaux"))
+            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr("Le Client ID reste sur ce PC. Gardez le Client Secret pour vous.")))
+    }
+
     fn music_overlay_panel(
         &self,
         overlay: music::Overlay,
@@ -314,6 +346,8 @@ impl Desk {
         let account = overlay == Overlay::Account;
         let title = if overlay == Overlay::Journal {
             "Journal du stream"
+        } else if overlay == Overlay::Setup {
+            "Votre application Spotify"
         } else if account {
             "Compte Spotify"
         } else {
@@ -335,6 +369,9 @@ impl Desk {
                 d.child(self.music_journal(cx))
             })
             .when(overlay != Overlay::Journal, |d| d.child(label(title)))
+            .when(overlay == Overlay::Setup, |d| {
+                d.child(self.spotify_setup_fields(cx))
+            })
             .when(overlay == Overlay::Waiting, |d| {
                 d.child(raw_label(tr(
                     "Terminez la connexion dans votre navigateur.",
@@ -351,6 +388,13 @@ impl Desk {
                             s.music.overlay = None;
                             Ok(())
                         }))
+                        .when(overlay == Overlay::Setup, |d| {
+                            d.child(if self.spotify_client_id(cx).is_some() {
+                                action("Connecter Spotify", true, cx, Self::submit_spotify_client)
+                            } else {
+                                disabled_button("Connecter Spotify", p)
+                            })
+                        })
                         .when(account, |d| {
                             d.child(action("Déconnecter Spotify", true, cx, |s, _| {
                                 if let Some(view) = &s.music.surface {
@@ -1059,6 +1103,8 @@ impl Render for Desk {
         {
             let focus = if matches!(overlay, music::Overlay::Fonts(_)) {
                 self.language_search.read(cx).focus_handle(cx)
+            } else if overlay == music::Overlay::Setup {
+                self.spotify_client.read(cx).focus_handle(cx)
             } else {
                 self.drawer_focus.clone()
             };
@@ -1127,6 +1173,16 @@ impl Render for Desk {
         window_frame::surface(p)
             .track_focus(&self.root_focus)
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
+                if s.music.overlay == Some(music::Overlay::Setup)
+                    && ev.keystroke.key == "enter"
+                    && s.spotify_client.read(cx).focus_handle(cx).is_focused(w)
+                {
+                    if let Err(error) = s.submit_spotify_client(cx) {
+                        s.message = error.to_string();
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 if s.music.overlay.is_some() && ev.keystroke.key == "escape" {
                     s.close_choice_picker();
                     s.music.overlay = None;
@@ -1170,7 +1226,8 @@ impl Render for Desk {
                     || matches!(
                         s.music.overlay,
                         Some(
-                            music::Overlay::Account
+                            music::Overlay::Setup
+                                | music::Overlay::Account
                                 | music::Overlay::Waiting
                                 | music::Overlay::Journal
                         )

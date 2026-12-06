@@ -171,10 +171,8 @@ def verify_native_overlays(page, handle, out):
         route.fulfill(json={"ok": True})
 
     page.route("**/api/login", login)
-    page.locator('[data-act="account"]').click()
-    form = page.locator("#spotify-setup")
-    expect(form).to_be_visible()
-    form.get_by_label("Spotify Client ID").fill("1" * 32)
+    # Let the journal dismissal finish before measuring the next backdrop.
+    time.sleep(0.45)
     before = native_frame(handle)
     samples = []
     done = threading.Event()
@@ -189,16 +187,15 @@ def verify_native_overlays(page, handle, out):
     sampler = threading.Thread(target=sample_header)
     sampler.start()
     try:
-        with page.expect_response(lambda response: response.url.endswith("/api/login")):
-            form.locator('[type="submit"]').click()
+        page.locator('[data-act="account"]').click()
         wait_editor(handle, False)
         time.sleep(0.6)
         modal = native_frame(handle)
     finally:
         done.set()
         sampler.join()
-    modal.save(out / "spotify-modal.png")
-    assert requests == [{}]
+    modal.save(out / "spotify-configuration.png")
+    assert requests == []
     bright = ImageStat.Stat(before.crop((18, 12, 380, 46)).convert("L")).stddev[0]
     dim = ImageStat.Stat(modal.crop((18, 12, 380, 46)).convert("L")).stddev[0]
     progress = [(t, (bright - value) / (bright - dim)) for t, value in samples]
@@ -215,6 +212,19 @@ def verify_native_overlays(page, handle, out):
         assert ImageStat.Stat(dim).stddev[0] < ImageStat.Stat(bright).stddev[0] * 0.8, (
             rect
         )
+    # Submit the focused native field, first empty and then with a valid ID.
+    press(0x0D)
+    wait_editor(handle, False)
+    assert requests == []
+    for _ in range(32):
+        press(ord("1"))
+        time.sleep(0.025)
+    with page.expect_response(lambda response: response.url.endswith("/api/login")):
+        press(0x0D)
+    wait_editor(handle, False)
+    time.sleep(0.45)
+    native_frame(handle).save(out / "spotify-modal.png")
+    assert requests == [{}]
     press(0x1B)
     wait_editor(handle, True)
     page.get_by_role("tab", name="Apparence").click()
@@ -271,6 +281,9 @@ def verify_widget_layouts(page, obs, player, out):
         raise AssertionError(f"Record rotation did not reach the expected state: {predicate}")
 
     root, blur = obs.locator(".music-widget"), page.locator('[data-check="blur"]')
+    for view in (page, obs):
+        expect(view.locator(".mw-title strong")).to_have_css("color", "rgb(252, 251, 255)")
+        expect(view.locator(".mw-artist span")).to_have_css("color", "rgba(252, 251, 255, 0.8)")
     expect(blur).to_be_enabled()
     blur.uncheck()
     expect(root.locator(".mw-image")).to_have_css("opacity", "0")

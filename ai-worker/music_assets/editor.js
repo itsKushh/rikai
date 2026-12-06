@@ -317,15 +317,7 @@ function layout() {
       "music-note",
       frame.account ? "btn" : "btn primary",
     ) +
-    '</div></div><form id="spotify-setup" class="panel stack" hidden><h2>' +
-    esc(tr("Votre application Spotify")) + '</h2><p>' +
-    esc(tr("Dans Spotify Developer Dashboard, créez une application avec la Web API et ajoutez cette adresse de retour.")) +
-    '</p><code>http://127.0.0.1:43821/</code><label class="field">Spotify Client ID' +
-    '<input name="client" required pattern="[a-fA-F0-9]{32}" autocomplete="off" spellcheck="false" aria-describedby="client-hint"></label>' +
-    '<small id="client-hint">' + esc(tr("Le Client ID reste sur ce PC. Gardez le Client Secret pour vous.")) +
-    '</small><div class="actions">' + button("Ouvrir le Dashboard Spotify", "dashboard") +
-    button("Annuler", "cancel-application") + '<button type="submit" class="btn primary">' +
-    esc(tr("Connecter Spotify")) + '</button></div></form>' +
+    '</div></div>' +
     '<div class="music-layout"><section class="panel reader music-config"><div class="strip-scroll"><div class="tabs strip" role="tablist"><i class="strip-pill"></i>' +
     tabs +
     '</div></div><div class="music-controls" id="controls" role="tabpanel"></div></section>' +
@@ -631,6 +623,19 @@ function accountDialog(kind) {
     if (!journalOpen) $("#music-dialog").close();
     return;
   }
+  if (kind === "setup") {
+    dialog("Votre application Spotify",
+      '<form id="spotify-setup" class="stack"><p>' +
+      esc(tr("Dans Spotify Developer Dashboard, créez une application avec la Web API et ajoutez cette adresse de retour.")) +
+      '</p><code>http://127.0.0.1:43821/</code>' +
+      button("Ouvrir le Dashboard Spotify", "dashboard", "", "link") +
+      '<label class="field">Spotify Client ID<input name="client" required pattern="[a-fA-F0-9]{32}" autocomplete="off" spellcheck="false" aria-describedby="client-hint"></label>' +
+      '<small id="client-hint">' + esc(tr("Le Client ID reste sur ce PC. Gardez le Client Secret pour vous.")) +
+      '</small><div class="actions">' + button("Annuler", "close") +
+      '<button type="submit" class="btn primary">' + esc(tr("Connecter Spotify")) + '</button></div></form>');
+    $("#spotify-setup").elements.client.focus();
+    return;
+  }
   if (kind === "account")
     return dialog(
       "Compte Spotify",
@@ -644,47 +649,36 @@ function accountDialog(kind) {
 // Capture on intent so the native backdrop is usually ready before the click.
 for (const event of ["pointerover", "focusin", "pointerdown"]) {
   document.addEventListener(event, (e) => {
-    if (e.target.closest('[data-act="account"],[data-act="journal"],[data-choice="font"]'))
+    if (e.target.closest('[data-act="account"],[data-act="application"],[data-act="journal"],[data-choice="font"]'))
       window.ipc?.postMessage("music-prepare-dialog");
   });
 }
 let authorizing = false;
-function showApplication() {
-  const form = $("#spotify-setup");
-  form.hidden = false;
-  form.elements.client.focus();
-}
-async function account() {
-  if (frame.account) return accountDialog("account");
-  if (!frame.clientConfigured) return showApplication();
+async function authorize(client) {
   if (authorizing) return;
   authorizing = true;
+  accountDialog("waiting");
   try {
-    accountDialog("waiting");
+    if (client) apply(await post("application", {client}));
     await post("login", {});
   } catch (error) {
     accountDialog("closed");
-    throw error;
+    notify(error.message);
   } finally {
     authorizing = false;
   }
 }
-document.addEventListener("submit", async (event) => {
+window.musicAuthorize = authorize;
+function account() {
+  if (frame.account) return accountDialog("account");
+  if (!frame.clientConfigured) return accountDialog("setup");
+  return authorize();
+}
+document.addEventListener("submit", (event) => {
   const form = event.target;
   if (form.id !== "spotify-setup") return;
   event.preventDefault();
-  const submit = form.querySelector('[type="submit"]');
-  if (submit.disabled) return;
-  submit.disabled = true;
-  try {
-    apply(await post("application", {client: form.elements.client.value.trim()}));
-    $("#spotify-setup").hidden = true;
-    await account();
-  } catch (error) {
-    notify(error.message);
-  } finally {
-    submit.disabled = false;
-  }
+  authorize(form.elements.client.value.trim());
 });
 window.musicDisconnect = async () => {
   try {
@@ -800,12 +794,8 @@ document.addEventListener("click", async (e) => {
     if (a === "track") await post("track", {});
     if (a === "journal") return openJournal();
     if (a === "account") await account();
-    if (a === "application") showApplication();
+    if (a === "application") accountDialog("setup");
     if (a === "dashboard") await post("dashboard", {});
-    if (a === "cancel-application") {
-      $("#spotify-setup").hidden = true;
-      $('[data-act="account"]').focus();
-    }
     if (a === "fonts") {
       if (window.ipc) window.ipc.postMessage("fonts");
       else if (window.queryLocalFonts)

@@ -5,11 +5,11 @@
 .music-widget[data-film=true] .mw-film{opacity:1}
 .music-widget .mw-cover,.music-widget .mw-halo{transition: left var(--morph),top var(--morph),width var(--morph),height var(--morph),border-radius var(--morph),opacity var(--morph),scale var(--morph),clip-path var(--morph),--mw-hole var(--morph)}
 .music-widget[data-cover=Aucune] :is(.mw-cover,.mw-halo){opacity:0;scale:.7}
-.music-widget .mw-copy{top:calc(var(--copy-y,0)*var(--u));bottom:calc(var(--copy-bottom,0)*var(--u));transition:left var(--morph),right var(--morph),top var(--morph),bottom var(--morph);color:var(--ink,var(--mw-fg))}
-.music-widget .mw-artist{color:var(--second,var(--mw-sub))}
+.music-widget .mw-copy{top:calc(var(--copy-y,0)*var(--u));bottom:calc(var(--copy-bottom,0)*var(--u));transition:left var(--morph),right var(--morph),top var(--morph),bottom var(--morph);color:var(--mw-skin-title,var(--mw-fg))}
+.music-widget .mw-artist{color:var(--mw-skin-artist,var(--mw-sub))}
 .type-ghost{position:absolute!important;left:0;top:0;pointer-events:none}
 .music-widget[data-layout=poster][data-disc=true] .mw-cover{border-radius:50%}
-.music-widget[data-layout=cassette]{--w:382;--h:221;--px:0;--py:0;--ph:221;--radius:calc(16*var(--u));--sleeve:52;--sx:25;--sy:25;--pad:91;--right-pad:35;--copy-y:20;--copy-bottom:137;--ink:#27211c;--second:#534b40}
+.music-widget[data-layout=cassette]{--w:382;--h:221;--px:0;--py:0;--ph:221;--radius:calc(16*var(--u));--sleeve:52;--sx:25;--sy:25;--pad:91;--right-pad:35;--copy-y:20;--copy-bottom:137;--mw-skin-title:#27211c;--mw-skin-artist:#534b40}
 .music-widget[data-layout=cassette] .mw-info{background-color:#32343a}
 .tape{background:linear-gradient(160deg,#393a3b,#212224 75%,#303131);box-shadow:inset 0 0 0 1px #73716b,inset 0 0 0 4px #2b2c2d,inset 0 0 0 5px #474747}
 .tape .paper{position:absolute;inset:7% 3.8% 23%;border-radius:calc(8*var(--u));background:repeating-linear-gradient(2deg,#00000003 0 1px,transparent 1px 3px),linear-gradient(110deg,#f6ead0,#d7ccaf);box-shadow:inset 0 0 0 1px #f7e9c6,0 1px 2px #101010}
@@ -34,7 +34,7 @@
 .music-widget[data-layout=cmd]{
   --w:416;--h:162;--px:0;--py:0;--ph:var(--h);--sleeve:44;--sx:16;--sy:77;
   --pad:72;--right-pad:15;--copy-y:73;--copy-bottom:38;
-  --radius:calc(7*var(--u));--ink:#f2f2f2;--second:#c4c4c4;
+  --radius:calc(7*var(--u));--mw-skin-title:#f2f2f2;--mw-skin-artist:#c4c4c4;
 }
 .music-widget[data-layout=cmd] .mw-info{background-color:#0c0c0c}
 .term{background:#0c0c0c;box-shadow:inset 0 0 0 1px #555557;color:#ccc;font:calc(13*var(--u))/1.2 Consolas,'Cascadia Mono','Courier New',monospace}
@@ -50,7 +50,7 @@
 .music-widget[data-layout=cmd] .mw-copy{font-family:Consolas,'Cascadia Mono','Courier New',monospace}
 .music-widget[data-layout=cmd] .mw-title{letter-spacing:0}
 .music-widget[data-layout=cmd] .mw-title strong{font-weight:600}
-.music-widget[data-layout=xp]{--w:376;--h:135;--px:0;--py:0;--ph:135;--sleeve:64;--sx:15;--sy:49;--pad:95;--right-pad:18;--copy-y:33;--ink:#141414;--second:#43433b;--radius:calc(6*var(--u))}
+.music-widget[data-layout=xp]{--w:376;--h:135;--px:0;--py:0;--ph:135;--sleeve:64;--sx:15;--sy:49;--pad:95;--right-pad:18;--copy-y:33;--mw-skin-title:#141414;--mw-skin-artist:#43433b;--radius:calc(6*var(--u))}
 .music-widget[data-layout=xp] .mw-info{background-color:#ece9d8}
 .luna{background:#ece9d8;box-shadow:inset 0 0 0 calc(3*var(--u)) #1955d8,inset 0 0 0 calc(4*var(--u)) #7f9db9}
 .xp-bar{height:calc(31*var(--u));padding:0 calc(5*var(--u)) 0 calc(8*var(--u));display:flex;gap:calc(3*var(--u));align-items:center;background:linear-gradient(#2c86fc,#1061ea 13%,#0754de 51%,#145ce6 73%,#2c78ef 89%,#1047bf);font:700 calc(13*var(--u))/1 Tahoma,'Segoe UI',sans-serif;color:white;text-shadow:1px 1px #143586}
@@ -61,7 +61,7 @@
 .music-widget[data-layout=xp] .mw-copy{font-family:Tahoma,'Segoe UI',sans-serif}
 .music-widget[data-layout=xp] .mw-cover{box-shadow:0 0 0 1px #949481;--sleeve-radius:2px}
 .music-widget[data-layout=xp][data-disc=true] .mw-cover{--sleeve-radius:50%}
-.music-widget[data-layout=discord]{--w:382;--h:140;--px:0;--py:0;--ph:140;--sleeve:84;--sx:14;--sy:42;--pad:121;--right-pad:54;--copy-y:var(--sy);--copy-bottom:14;--radius:calc(19*var(--u));--ink:#f2f3f5;--second:#b9b9c3}
+.music-widget[data-layout=discord]{--w:382;--h:140;--px:0;--py:0;--ph:140;--sleeve:84;--sx:14;--sy:42;--pad:121;--right-pad:54;--copy-y:var(--sy);--copy-bottom:14;--radius:calc(19*var(--u));--mw-skin-title:#f2f3f5;--mw-skin-artist:#b9b9c3}
 .music-widget[data-layout=discord] .mw-info{background-color:#1b1b1e}
 .guild{background:#1b1b1e;box-shadow:inset 0 0 0 1px #414146}
 .guild-header{position:absolute;right:calc(16*var(--u));left:calc(16*var(--u));top:calc(14*var(--u));display:flex;align-items:center;gap:calc(7*var(--u));font:700 calc(14*var(--u))/1 'gg sans',Inter,sans-serif;letter-spacing:-.035em;color:#e8e8ed}
@@ -102,7 +102,7 @@
 /* Fit short titles to their text. Long titles keep the compact player's two marquee lanes. */
 .music-widget[data-layout=minimal]{
   --w:410;--h:58;--sleeve:42;--sy:8;--sx:0;--px:0;--py:0;--ph:var(--h);
-  --pad:52;--right-pad:1;--ink:var(--minimal-text);--second:color-mix(in srgb,var(--minimal-text) 80%,transparent);
+  --pad:52;--right-pad:1;--mw-skin-title:var(--minimal-text);--mw-skin-artist:color-mix(in srgb,var(--minimal-text) 80%,transparent);
   width:min(calc(var(--w)*var(--u)),calc((var(--pad) + var(--right-pad) + 9)*var(--u) + var(--title-natural,120px) + var(--artist-natural,75px) + 1px));
 }
 .music-widget[data-cover=Aucune][data-layout=minimal]{--pad:1}

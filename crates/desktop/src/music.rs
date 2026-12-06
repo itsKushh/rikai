@@ -137,6 +137,7 @@ impl Surface {
                     let _ = tx.try_send(Event::MusicFonts);
                 } else if let Some(name) = req.body().strip_prefix("music-dialog:") {
                     let overlay = match name {
+                        "setup" => Some(Overlay::Setup),
                         "waiting" => Some(Overlay::Waiting),
                         "journal" => Some(Overlay::Journal),
                         "account" => Some(Overlay::Account),
@@ -217,6 +218,14 @@ impl Surface {
 
     pub(super) fn journal_closed(&self) {
         let _ = self.web.evaluate_script("window.musicJournalClosed?.()");
+    }
+
+    pub(super) fn authorize(&self, client: &str) -> Result<()> {
+        self.web.evaluate_script(&format!(
+            "window.musicAuthorize({})",
+            serde_json::to_string(client)?
+        ))?;
+        Ok(())
     }
 
     pub(super) fn disconnect(&self) {
@@ -326,6 +335,7 @@ impl Surface {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Overlay {
+    Setup,
     Waiting,
     Account,
     Journal,

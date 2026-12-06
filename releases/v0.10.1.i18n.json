@@ -1,0 +1,7 @@
+{
+  "en": "Connect Spotify now opens a centered dialog from the very first click. Copy the redirect URI and enter your personal Client ID there. The whole Rikai window stays blurred when browser authorization starts. In the default dark player, the title is white and the artist is displayed at 80% opacity in both the editor and OBS.",
+  "es": "Conectar Spotify abre un diálogo centrado desde el primer clic. Allí puedes copiar la URI de redirección e introducir tu Client ID. Toda la ventana de Rikai permanece desenfocada al iniciar la autorización en el navegador. En el reproductor oscuro predeterminado, el título se muestra en blanco y el artista con un 80 % de opacidad, tanto en el editor como en OBS.",
+  "ru": "При первом нажатии «Подключить Spotify» открывается диалог по центру окна. В нём можно скопировать URI перенаправления и ввести свой Client ID. При переходе к авторизации в браузере всё окно Rikai остаётся размытым. В тёмном проигрывателе по умолчанию название трека отображается белым, а имя исполнителя — с непрозрачностью 80 % как в редакторе, так и в OBS.",
+  "ja": "初回から「Spotify に接続」をクリックすると中央にダイアログが開きます。ここでリダイレクト URI をコピーし、自分の Client ID を入力できます。ブラウザで認証を開始しても、Rikai のウィンドウ全体にぼかしがかかったままになります。標準のダークプレーヤーでは、プレビューと OBS の両方で曲名を白、アーティスト名を不透明度 80% で表示します。",
+  "zh": "首次点击「连接 Spotify」就会打开居中对话框。你可以在其中复制重定向 URI 并输入自己的 Client ID。浏览器开始授权时，整个 Rikai 窗口仍保持模糊。默认深色播放器在预览和 OBS 中均以白色显示歌名，艺人名称的不透明度为 80%。"
+}

@@ -861,7 +861,6 @@ textarea::placeholder {
   font-size: 12px;
   color: var(--muted);
 }
-#spotify-setup { padding: 18px; margin-bottom: 14px; max-width: 580px; }
 #spotify-setup code { user-select: all; }
 #spotify-setup .actions { justify-content: flex-end; flex-wrap: wrap; }
 .music-artline {

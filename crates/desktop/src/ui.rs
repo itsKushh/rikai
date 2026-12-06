@@ -215,6 +215,7 @@ struct Desk {
     storage: Value,
     nvidia_ready: bool,
     language_search: Field,
+    spotify_client: Field,
     language_picker: Option<i64>,
     pending_translation: Option<(i64, String)>,
     translations: HashMap<i64, Vec<(String, String)>>,
@@ -427,6 +428,7 @@ impl Desk {
             storage: Value::Null,
             nvidia_ready: false,
             language_search: field(cx),
+            spotify_client: field(cx),
             language_picker: None,
             pending_translation: None,
             translations: HashMap::new(),
@@ -542,6 +544,8 @@ impl Desk {
             cx.notify();
         })
         .detach();
+        cx.observe(&s.spotify_client, |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&s.folder_name, |_, _, cx| cx.notify()).detach();
         cx.observe(&s.search, |s, f, cx| {
             let term = f.read(cx).as_str().trim().to_owned();
