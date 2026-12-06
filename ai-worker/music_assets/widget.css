@@ -218,10 +218,21 @@
   --title-font: clamp(min(16px, var(--title-size, 21) * 1px), calc(var(--title-size, 21) * var(--u)), calc(var(--title-size, 21) * 1px));
   --artist-font: clamp(min(12px, var(--artist-size, 14) * 1px), calc(var(--artist-size, 14) * var(--u)), calc(var(--artist-size, 14) * 1px));
 }
-@container (max-height: 100px) or (max-width: 140px) {
+@container (max-height: 165px) or (max-width: 140px) {
   .music-widget:is([data-layout="poster"], [data-layout="vinyl"], [data-layout="offset"]) {
     --w: 350; --h: 72; --sleeve: 64; --sx: 0; --sy: 4; --cut: 0%;
     --px: 60; --py: 0; --ph: 72; --pad: 12;
+  }
+}
+@container (max-width: 160px) {
+  .music-widget[data-layout] {
+    --w: 240; --h: 68; --sleeve: 48; --sx: 5; --sy: 10;
+    --px: 0; --py: 0; --ph: 68; --pad: 60; --cut: 0%;
+  }
+  .music-widget[data-layout] .mw-title { top: 50%; width: var(--inline-title); }
+  .music-widget[data-layout] .mw-artist {
+    top: 50%; left: calc(var(--inline-title) + var(--gutter));
+    width: calc(100% - var(--inline-title) - var(--gutter));
   }
 }
 @container (max-width: 310px) {

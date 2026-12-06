@@ -280,6 +280,12 @@ def verify_widget_layouts(page, obs, player, out):
             expect(root.locator(".mw-artist")).to_have_css("font-size", "12px")
             expect(root).to_have_css("width", "224px")
             verify_center(obs)
+            obs.set_viewport_size({"width": 140, "height": 56})
+            expect(root).to_have_css("width", "124px")
+            panel = root.locator(".mw-info").bounding_box()
+            for text in root.locator(".mw-line").all():
+                box = text.bounding_box()
+                assert panel["y"] <= box["y"] and box["y"] + box["height"] <= panel["y"] + panel["height"]
             obs.set_viewport_size(size)
             expect(root).to_have_css("width", "410px")
         for view in (page, obs):
