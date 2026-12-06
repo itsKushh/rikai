@@ -166,12 +166,6 @@ def verify_native_overlays(page, handle, out):
     form = page.locator("#spotify-setup")
     expect(form).to_be_visible()
     form.get_by_label("Spotify Client ID").fill("1" * 32)
-    with page.expect_response(lambda response: response.url.endswith("/api/login")):
-        form.locator('[type="submit"]').click()
-    wait_editor(handle, False)
-    assert requests == [{}]
-    press(0x1B)
-    wait_editor(handle, True)
     before = native_frame(handle)
     samples = []
     done = threading.Event()
@@ -187,7 +181,7 @@ def verify_native_overlays(page, handle, out):
     sampler.start()
     try:
         with page.expect_response(lambda response: response.url.endswith("/api/login")):
-            page.locator('[data-act="account"]').click()
+            form.locator('[type="submit"]').click()
         wait_editor(handle, False)
         time.sleep(0.6)
         modal = native_frame(handle)
@@ -195,7 +189,7 @@ def verify_native_overlays(page, handle, out):
         done.set()
         sampler.join()
     modal.save(out / "spotify-modal.png")
-    assert requests == [{}, {}]
+    assert requests == [{}]
     bright = ImageStat.Stat(before.crop((18, 12, 380, 46)).convert("L")).stddev[0]
     dim = ImageStat.Stat(modal.crop((18, 12, 380, 46)).convert("L")).stddev[0]
     progress = [(t, (bright - value) / (bright - dim)) for t, value in samples]
@@ -230,6 +224,13 @@ def verify_native_overlays(page, handle, out):
         "e => getComputedStyle(e).fontFamily"
     )
     expect(page.locator(".music-widget")).to_have_css("--mw-font", '"Consolas"')
+    with page.expect_response(lambda response: response.url.endswith("/api/login")):
+        page.locator('[data-act="account"]').click()
+    wait_editor(handle, False)
+    assert requests == [{}, {}]
+    press(0x1B)
+    wait_editor(handle, True)
+
 
 
 def verify_center(view):
