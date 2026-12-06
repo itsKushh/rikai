@@ -94,11 +94,11 @@ class MusicTests(unittest.TestCase):
     def test_local_application_is_required_even_after_an_upgrade(self):
         self.music.vault("b" * 32, "legacy-refresh")
         saved = self.folder / "widget.json"
-        saved.write_text(json.dumps({**json.loads(saved.read_text()), "client": "b" * 32}))
+        saved.write_text(json.dumps({**json.loads(saved.read_text(encoding="utf-8")), "client": "b" * 32}), encoding="utf-8")
         music = Music(self.folder, cipher=lambda data, _: data)
         self.assertFalse(music.account)
         self.assertFalse(music.snapshot(-1, True)["clientConfigured"])
-        self.assertNotIn("client", json.loads(saved.read_text()))
+        self.assertNotIn("client", json.loads(saved.read_text(encoding="utf-8")))
         srv = Server(music, 0)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -163,10 +163,10 @@ class MusicTests(unittest.TestCase):
         m.change({"layout": "Vinyle décalé"})
         self.assertEqual(m.snapshot(-1, True)["cfg"]["layout"], "Décalé")
         saved = self.folder / "widget.json"
-        payload = json.loads(saved.read_text())
+        payload = json.loads(saved.read_text(encoding="utf-8"))
         payload["settings"]["layout"] = "Vinyle"
         payload["settings"].pop("covers")
-        saved.write_text(json.dumps(payload))
+        saved.write_text(json.dumps(payload), encoding="utf-8")
         m = Music(self.folder)
         self.assertEqual(m.snapshot(-1, True)["cfg"]["cover"], "Vinyle")
         self.assertEqual(m.read_key, self.music.read_key)
