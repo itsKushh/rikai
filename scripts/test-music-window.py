@@ -158,17 +158,18 @@ def verify_native_overlays(page, handle, out):
     requests = []
 
     def login(route):
-        requests.append(route)  # Hold the browser-launch response until the dialog is drawn.
+        requests.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True})
 
     page.route("**/api/login", login)
     page.locator('[data-act="account"]').click()
     form = page.locator("#spotify-setup")
     expect(form).to_be_visible()
     form.get_by_label("Spotify Client ID").fill("1" * 32)
-    form.locator('[type="submit"]').click()
+    with page.expect_response(lambda response: response.url.endswith("/api/login")):
+        form.locator('[type="submit"]').click()
     wait_editor(handle, False)
-    assert len(requests) == 1
-    requests.pop().fulfill(json={"ok": True})
+    assert requests == [{}]
     press(0x1B)
     wait_editor(handle, True)
     before = native_frame(handle)
@@ -185,7 +186,8 @@ def verify_native_overlays(page, handle, out):
     sampler = threading.Thread(target=sample_header)
     sampler.start()
     try:
-        page.locator('[data-act="account"]').click()
+        with page.expect_response(lambda response: response.url.endswith("/api/login")):
+            page.locator('[data-act="account"]').click()
         wait_editor(handle, False)
         time.sleep(0.6)
         modal = native_frame(handle)
@@ -193,8 +195,7 @@ def verify_native_overlays(page, handle, out):
         done.set()
         sampler.join()
     modal.save(out / "spotify-modal.png")
-    assert len(requests) == 1 and requests[0].request.post_data_json == {}
-    requests[0].fulfill(json={"ok": True})
+    assert requests == [{}, {}]
     bright = ImageStat.Stat(before.crop((18, 12, 380, 46)).convert("L")).stddev[0]
     dim = ImageStat.Stat(modal.crop((18, 12, 380, 46)).convert("L")).stddev[0]
     progress = [(t, (bright - value) / (bright - dim)) for t, value in samples]
