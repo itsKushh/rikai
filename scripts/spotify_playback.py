@@ -113,6 +113,7 @@ def spotify_fixture(root):
 
 def seed(folder):
     folder.mkdir(exist_ok=True, parents=True)
+    (folder / "spotify-client-id.txt").write_text("1" * 32)
     data = json.dumps({"refresh": "fixture-refresh", "client": "1" * 32}).encode()
     (folder / "spotify-session.bin").write_bytes(protect(data, True))
 

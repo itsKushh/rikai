@@ -71,6 +71,7 @@ DEFAULTS = dict(
     idleMode="Afficher la carte",
 )
 MOTIONS = ["Fondu", "Glissement", "Échelle", "Aucune"]
+PLAYBACK_LIFETIME = 15  # Several normal Spotify polls, including while paused.
 CHOICES = dict(
     layout=LAYOUTS,
     direction=["Horaire", "Antihoraire"],
@@ -181,10 +182,12 @@ class Music:
             )
             for k in ("idleTitle", "idleArtist"):
                 self.settings[k] = labels[self.settings[k]][i]
-        self.publisher_client = (
-            os.environ.get("RIKAI_SPOTIFY_CLIENT_ID", "").strip()
-            or (ASSETS / "spotify-client-id.txt").read_text(encoding="ascii").strip()
-        )
+        self.client_file = folder / "spotify-client-id.txt"
+        self.client = ""
+        if self.client_file.is_file():
+            saved_client = self.client_file.read_text(encoding="utf-8", errors="replace").strip()
+            if re.fullmatch(r"[a-fA-F0-9]{32}", saved_client):
+                self.client = saved_client.lower()
         self.read_key = secrets.token_urlsafe(30)
         path = folder / "widget.json"
         if path.exists():
@@ -208,15 +211,17 @@ class Music:
             None,
         )
         self.connection = self.folder / "spotify-session.bin"
-        session_client, refresh = self.publisher_client, ""
-        if self.connection.exists():
+        self.fresh_until = None
+        refresh = ""
+        if self.client and self.connection.exists():
             try:
                 entry = json.loads(cipher(self.connection.read_bytes(), False))
-                refresh, session_client = entry["refresh"], entry["client"]
-            except (OSError, ValueError, KeyError):
+                if entry["client"].lower() == self.client:
+                    refresh = entry["refresh"]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 self.message = "Session expirée. Reconnectez Spotify."
         self.spotify = Spotify(
-            session_client, refresh, self.vault, self.set_play, self.status
+            self.client, refresh, self.vault, self.set_play, self.status
         )
         if refresh:
             self.status("", True)
@@ -243,6 +248,21 @@ class Music:
         else:
             self.connection.unlink(missing_ok=True)
 
+    def configure_client(self, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", value.strip()):
+            raise ValueError("Client ID Spotify invalide")
+        value = value.strip().lower()
+        with self.spotify.lock:
+            if self.account:
+                raise ValueError("Déconnectez Spotify pour changer d’application.")
+            if self.client == value:
+                return
+            self.spotify.disconnect()  # Invalidate outstanding callbacks for the previous app.
+            atomic(self.client_file, value.encode("ascii"))
+            self.client = self.spotify.client = value
+            with self.cv:
+                self.touch()
+
     def touch(self, event=None):
         self.rev += 1
         if event is not None:
@@ -257,14 +277,20 @@ class Music:
             self.message = message
             if account is not None and account != self.account:
                 self.account = account
+                self.fresh_until = None
                 if account:
-                    self.set_play("idle", "", None)
+                    self.set_play("unknown", "", None)
                 else:
                     self.set_play("playing", f"demo-{self.index}", DEMO[self.index])
             self.touch()
 
-    def set_play(self, play, identity, track, progress=0):
+    def set_play(self, play, identity, track, progress=0, *, artwork_only=False):
         with self.cv:
+            if artwork_only:
+                if not self.account or (play, identity) != (self.play, self.identity):
+                    return
+            elif self.account and play != "unknown":
+                self.fresh_until = self.clock() + PLAYBACK_LIFETIME
             if (self.play, self.identity, self.track) == (play, identity, track):
                 return
             changed = identity != self.identity
@@ -283,7 +309,7 @@ class Music:
         if self.play == "paused" and cfg["hidePause"]:
             deadlines.append(self.paused + cfg["pauseDelay"])
         self.deadline = min(deadlines) if deadlines else None
-        visible = (
+        visible = self.play != "unknown" and (
             (self.deadline is None or now < self.deadline)
             if self.play != "idle"
             else cfg["idleMode"] == "Afficher la carte"
@@ -331,11 +357,15 @@ class Music:
         with self.cv:
             while True:
                 now = self.clock()
+                if self.fresh_until is not None and now >= self.fresh_until:
+                    self.fresh_until = None
+                    self.set_play("unknown", "", None)
                 if self.deadline is not None and now >= self.deadline:
                     self.schedule()
                 if after != self.rev or now >= limit:
                     break
-                self.cv.wait(max(0.01, min(limit, self.deadline or limit) - now))
+                wake_at = min(limit, self.deadline or limit, self.fresh_until or limit)
+                self.cv.wait(max(0.01, wake_at - now))
             cfg = self.settings
             track = self.track or dict(
                 title=cfg["idleTitle"],
@@ -353,10 +383,17 @@ class Music:
                 cfg={k: cfg[k] for k in VISUAL},
                 track=track,
             )
+            # The editor may simulate playback. An OBS source only receives confirmed data.
+            if self.play == "unknown" or (not editor and not self.account):
+                frame.update(
+                    play="unknown", visible=False, event="",
+                    track=dict(title="", artist="", art="", tint="#777789"),
+                )
             if editor:
                 frame.update(
                     settings=cfg,
                     account=self.account,
+                    clientConfigured=bool(self.client),
                     message=self.message,
                     source="/obs/" + self.read_key,
                 )
@@ -504,8 +541,15 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 music.demo(data["action"])
             elif self.path == "/api/login":
-                url = music.spotify.begin(music.publisher_client, origin + "/")
+                with music.spotify.lock:
+                    url = music.spotify.begin(music.client, origin + "/")
                 if not webbrowser.open(url):
+                    raise ValueError("Impossible d’ouvrir le navigateur")
+            elif self.path == "/api/application":
+                music.configure_client(data["client"])
+                return self.send_json(music.snapshot(-1, True))
+            elif self.path == "/api/dashboard":
+                if not webbrowser.open("https://developer.spotify.com/dashboard"):
                     raise ValueError("Impossible d’ouvrir le navigateur")
             elif self.path == "/api/disconnect":
                 music.spotify.disconnect()

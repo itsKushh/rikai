@@ -317,14 +317,25 @@ function layout() {
     esc(tr("Musique en direct")) +
     "</h1><p>" +
     esc(tr("Personnalisez le widget musical de votre scène OBS.")) +
-    "</p></div>" +
+    '</p></div><div class="actions">' +
+    (frame.clientConfigured && !frame.account
+      ? tool("Changer d’application Spotify", "application", "sliders-3-vertical")
+      : "") +
     button(
       frame.account ? "Spotify connecté" : "Connecter Spotify",
       "account",
       "music-note",
       frame.account ? "btn" : "btn primary",
     ) +
-    "</div>" +
+    '</div></div><form id="spotify-setup" class="panel stack" hidden><h2>' +
+    esc(tr("Votre application Spotify")) + '</h2><p>' +
+    esc(tr("Dans Spotify Developer Dashboard, créez une application avec la Web API et ajoutez cette adresse de retour.")) +
+    '</p><code>http://127.0.0.1:43821/</code><label class="field">Spotify Client ID' +
+    '<input name="client" required pattern="[a-fA-F0-9]{32}" autocomplete="off" spellcheck="false" aria-describedby="client-hint"></label>' +
+    '<small id="client-hint">' + esc(tr("Le Client ID reste sur ce PC. Gardez le Client Secret pour vous.")) +
+    '</small><div class="actions">' + button("Ouvrir le Dashboard Spotify", "dashboard") +
+    button("Annuler", "cancel-application") + '<button type="submit" class="btn primary">' +
+    esc(tr("Connecter Spotify")) + '</button></div></form>' +
     '<div class="music-layout"><section class="panel reader music-config"><div class="strip-scroll"><div class="tabs strip" role="tablist"><i class="strip-pill"></i>' +
     tabs +
     '</div></div><div class="music-controls" id="controls" role="tabpanel"></div></section>' +
@@ -398,7 +409,7 @@ function paint(event = "", preview = false) {
   widgetView(root, { track, cfg, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
   const status = tr(
-    { playing: "En lecture", paused: "En pause", idle: "Aucune lecture" }[
+    { playing: "En lecture", paused: "En pause", idle: "Aucune lecture", unknown: "En attente de Spotify" }[
       frame.play
     ],
   );
@@ -433,7 +444,7 @@ function paint(event = "", preview = false) {
 function apply(frameNew) {
   if (frameNew.rev <= revision && frame) return;
   const first = !frame,
-    newLayout = first || frameNew.account !== frame.account;
+    newLayout = first || frameNew.account !== frame.account || frameNew.clientConfigured !== frame.clientConfigured;
   const event =
     !first && frame.sequence !== frameNew.sequence ? frameNew.event : "";
   frame = frameNew;
@@ -608,8 +619,14 @@ for (const event of ["pointerover", "focusin", "pointerdown"]) {
   });
 }
 let authorizing = false;
+function showApplication() {
+  const form = $("#spotify-setup");
+  form.hidden = false;
+  form.elements.client.focus();
+}
 async function account() {
   if (frame.account) return accountDialog("account");
+  if (!frame.clientConfigured) return showApplication();
   if (authorizing) return;
   authorizing = true;
   try {
@@ -622,6 +639,23 @@ async function account() {
     authorizing = false;
   }
 }
+document.addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (form.id !== "spotify-setup") return;
+  event.preventDefault();
+  const submit = form.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    apply(await post("application", {client: form.elements.client.value.trim()}));
+    $("#spotify-setup").hidden = true;
+    await account();
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    submit.disabled = false;
+  }
+});
 window.musicDisconnect = async () => {
   try {
     await post("disconnect", {});
@@ -735,6 +769,12 @@ document.addEventListener("click", async (e) => {
     if (a.startsWith("test-")) return testMotion(a.slice(5));
     if (a === "track") await post("track", {});
     if (a === "account") await account();
+    if (a === "application") showApplication();
+    if (a === "dashboard") await post("dashboard", {});
+    if (a === "cancel-application") {
+      $("#spotify-setup").hidden = true;
+      $('[data-act="account"]').focus();
+    }
     if (a === "fonts") {
       if (window.ipc) window.ipc.postMessage("fonts");
       else if (window.queryLocalFonts)

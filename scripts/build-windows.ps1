@@ -32,18 +32,10 @@ if ($Stage -in 'All','RustTests') {
     Run-Checked cargo @('test','--locked','--release','-p','gpui_ce_windows','--test','software_device')
 }
 if ($Stage -in 'All','Binaries') {
-    $PublisherClient = $env:RIKAI_SPOTIFY_CLIENT_ID
-    if (-not $PublisherClient) {
-        $PublisherClient = (Get-Content 'ai-worker/music_assets/spotify-client-id.txt' -Raw).Trim()
-    }
-    if ($PublisherClient -notmatch '^[0-9a-f]{32}$') {
-        throw "Identifiant public de l’application Spotify Rikai invalide."
-    }
-    Write-Output 'Connexion Spotify : application éditeur configurée.'
     Run-Checked cargo @('build','--locked','--release','--workspace')
 }
 if ($Stage -in 'All','Worker') {
-    Run-Checked $Python @('-m','PyInstaller','--noconfirm','--clean','--onedir','--name','rikai-worker','--add-data','ai-worker/music_assets:music_assets','--add-data','assets/nucleo:assets/nucleo','--add-data','assets/inter:assets/inter','--collect-all','sherpa_onnx','--copy-metadata','sherpa-onnx-core','--collect-all','onnxruntime','--collect-all','ctranslate2','--collect-all','faster_whisper','--collect-all','llama_cpp','--collect-all','sentencepiece','--collect-data','py3langid','--copy-metadata','tqdm','--copy-metadata','huggingface-hub','ai-worker/worker.py')
+    Run-Checked $Python @('-m','PyInstaller','--noconfirm','--clean','--onedir','--name','rikai-worker','--add-data','ai-worker/music_assets/*.js:music_assets','--add-data','ai-worker/music_assets/*.json:music_assets','--add-data','ai-worker/music_assets/*.html:music_assets','--add-data','ai-worker/music_assets/*.css:music_assets','--add-data','ai-worker/music_assets/*.jpg:music_assets','--add-data','assets/nucleo:assets/nucleo','--add-data','assets/inter:assets/inter','--collect-all','sherpa_onnx','--copy-metadata','sherpa-onnx-core','--collect-all','onnxruntime','--collect-all','ctranslate2','--collect-all','faster_whisper','--collect-all','llama_cpp','--collect-all','sentencepiece','--collect-data','py3langid','--copy-metadata','tqdm','--copy-metadata','huggingface-hub','ai-worker/worker.py')
     Run-Checked $Python @('scripts/test-worker-bundle.py','dist/rikai-worker/rikai-worker.exe')
 }
 if ($Stage -in 'All','Installer') {

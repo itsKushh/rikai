@@ -52,15 +52,19 @@ Pour distinguer plusieurs personnes sur un même micro, installez **Identificati
 
 ## Afficher Spotify dans OBS
 
-Ouvrez **Modules → Musique en direct**, puis cliquez sur **Connecter Spotify**. Autorisez Rikai à lire le morceau en cours dans le navigateur. La connexion est reconnue automatiquement dans Rikai.
+Chaque utilisateur connecte sa propre application Spotify. Pour le premier branchement :
+
+1. Ouvrez **Modules → Musique en direct → Connecter Spotify**, puis **Ouvrir le Dashboard Spotify**.
+2. Créez une application avec la **Web API**. Enregistrez l’URI de redirection exacte `http://127.0.0.1:43821/`.
+3. Collez son **Client ID** dans Rikai sur votre PC et autorisez la lecture du morceau dans votre navigateur. Aux connexions suivantes, un clic suffit.
+
+Rikai conserve le Client ID dans `%LOCALAPPDATA%\Rikai\music\spotify-client-id.txt` et protège le jeton de session avec Windows. Les installations issues des versions avec un identifiant partagé demandent cette configuration une fois. Pour remplacer l’application locale, déconnectez Spotify puis choisissez **Changer d’application Spotify**.
 
 Copiez l’adresse indiquée dans **Source navigateur OBS** et collez-la dans une source navigateur aux dimensions indiquées à côté du bouton de copie (**480 × 120 px** en mode classique) sur le même PC. Rikai renouvelle la lecture en arrière-plan pendant que vous utilisez ses autres modules. L’adresse de la source est conservée au redémarrage. L’éditeur utilise Microsoft Edge WebView2. Le raccourci de lancement `rikai.exe --module=spotify` ouvre directement la configuration.
 
 Dans **Animations**, essayez **Dépliage** à l’entrée, **Retour en pochette** à la sortie et **Relève verticale** au changement de morceau. Le titre et l’artiste défilent vers le haut uniquement si leur texte change. Les réglages de pause et d’affichage au changement de titre pilotent la sortie à l’antenne. Dans **Apparence**, les cinq silhouettes permettent de choisir Classique, Compact, Affiche, Vinyle ou Vinyle décalé. Le widget se centre dans la source OBS. L’indicateur facultatif à sept barres s’anime pendant la lecture et se fige en pause. Il utilise l’état de lecture Spotify et ne capture aucun son. Les vinyles peuvent tourner dans les deux sens. Le halo de la pochette et le fond flouté du panneau se règlent séparément. Le titre et les artistes défilent lentement en aller-retour lorsqu’ils dépassent leur espace. Crédits des images de démonstration : NASA (PIA12348, AS08-14-2383, PIA12110).
 
-### Configuration de l’éditeur pour la distribution
-
-Le mainteneur crée une application Spotify pour Rikai, active la Web API et enregistre une fois l’URI de redirection exacte `http://127.0.0.1:43821/`. L’identifiant public de l’application Rikai est livré avec le logiciel dans `ai-worker/music_assets/spotify-client-id.txt`. Un éditeur qui distribue sa propre version peut le remplacer à la compilation via la variable `RIKAI_SPOTIFY_CLIENT_ID`. Rikai utilise PKCE et ouvre le navigateur système. Spotify gère l’accès des comptes selon le mode de l’application (utilisateurs autorisés en mode développement).
+Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget après déconnexion ou après 15 secondes sans confirmation de Spotify. Lorsque Spotify confirme qu’aucun morceau n’est joué, le widget suit vos réglages de visibilité.
 
 ## Modèles et accélération
 

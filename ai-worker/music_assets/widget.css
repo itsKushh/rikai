@@ -20,14 +20,15 @@
   /* All five compositions share a sleeve, a panel and two text viewports.
      One design unit shrinks to fit either dimension of the OBS source. */
   --w: 410; --h: 84;
-  --u: min(1px, calc(100cqw / var(--w)), calc(100cqh / var(--h)));
+  --u: min(1px, calc(var(--source-width, 100cqw) / var(--w)), calc(var(--source-height, 100cqh) / var(--h)));
   --sleeve: 84; --sx: 0; --sy: 0; --cut: 0%;
   --px: calc(var(--sleeve) + var(--gap, 6)); --py: 0; --ph: var(--h);
   --pad: 16; --right-pad: 16; --radius: calc(12 * var(--u));
   --sleeve-radius: var(--radius); --label: 100%;
-  --mw-fg: #fcfbff; --mw-sub: #d3d1db;
-  --mw-bg: color-mix(in srgb, var(--mw-tint) 32%, #111116);
-  --art-opacity: .64; --veil: #10101554;
+  --mw-fg: #fcfbff; --mw-sub: #e2e0e8;
+  --mw-bg: color-mix(in srgb, var(--mw-tint) 26%, #111116);
+  --art-opacity: .64; --veil: color-mix(in srgb, var(--mw-tint) 14%, #565661);
+  --art-blend: darken;
   --title-font: calc(var(--title-size, 21) * var(--u));
   --artist-font: calc(var(--artist-size, 14) * var(--u));
   --morph: 560ms cubic-bezier(.22,.74,.19,1);
@@ -46,7 +47,8 @@
 .music-widget[data-tone="Clair"] {
   --mw-bg: color-mix(in srgb, var(--mw-tint) 23%, #faf9fb);
   --mw-fg: #17161d; --mw-sub: #3a3743;
-  --art-opacity: .55; --veil: #ffffff60;
+  --art-opacity: .55; --veil: color-mix(in srgb, var(--mw-tint) 14%, #c3c3ca);
+  --art-blend: lighten;
 }
 :is(.music-widget, .mw-miniature)[data-layout="compact"] {
   --h: 58; --sleeve: 42; --sx: 8; --sy: 8; --px: 0; --pad: 62;
@@ -142,6 +144,7 @@
   inset: -10px;
   pointer-events: none;
   background: linear-gradient(var(--veil), var(--veil)), var(--mw-art, none) center / cover;
+  background-blend-mode: var(--art-blend);
   filter: blur(calc(7 * var(--u)));
   opacity: 0;
   transition: opacity 380ms cubic-bezier(.22,.74,.19,1);
@@ -210,8 +213,28 @@
   72% { transform: scaleY(.43); }
   100% { transform: scaleY(1); }
 }
+/* Keep text readable when OBS scales the layout into a small source. */
+.music-widget {
+  --title-font: clamp(min(16px, var(--title-size, 21) * 1px), calc(var(--title-size, 21) * var(--u)), calc(var(--title-size, 21) * 1px));
+  --artist-font: clamp(min(12px, var(--artist-size, 14) * 1px), calc(var(--artist-size, 14) * var(--u)), calc(var(--artist-size, 14) * 1px));
+}
+@container (max-height: 100px) or (max-width: 140px) {
+  .music-widget:is([data-layout="poster"], [data-layout="vinyl"], [data-layout="offset"]) {
+    --w: 350; --h: 72; --sleeve: 64; --sx: 0; --sy: 4; --cut: 0%;
+    --px: 60; --py: 0; --ph: 72; --pad: 12;
+  }
+}
+@container (max-width: 310px) {
+  .music-widget:is([data-layout="compact"], [data-layout="classic"], [data-layout="offset"])[data-indicator] { --right-pad: 10; }
+  .music-widget:is([data-layout="compact"], [data-layout="classic"], [data-layout="offset"]) .mw-meter { display: none; }
+}
+@container (max-height: 55px) or (max-width: 160px) {
+  .music-widget[data-layout][data-indicator] { --right-pad: 10; }
+  .music-widget .mw-meter { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .mw-meter i { animation: none; }
   .music-widget, .music-widget * { transition: none; }
+  .mw-line > :first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 }

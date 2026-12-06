@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from music_service import Music, Server
+from music_service import Music, Server, PLAYBACK_LIFETIME
 from spotify import PLAYER
 
 
@@ -86,25 +86,13 @@ class MusicTests(unittest.TestCase):
         self.assertNotEqual(again.edit_key, self.music.edit_key)
         self.assertEqual(again.settings["idleTitle"], "À suivre")
 
-    def test_release_contains_publisher_client_without_environment_setup(self):
-        with patch.dict("os.environ", {"RIKAI_SPOTIFY_CLIENT_ID": ""}):
-            music = Music(self.folder)
-        self.assertRegex(music.publisher_client, r"^[0-9a-f]{32}$")
-        self.assertEqual(music.spotify.client, music.publisher_client)
-
-    def test_one_click_uses_publisher_identity_and_registered_callback(self):
-        # A previous installation can keep an already authorized legacy session.
-        # All new authorizations, including after logout, use the publisher app.
+    def test_local_application_is_required_even_after_an_upgrade(self):
         self.music.vault("b" * 32, "legacy-refresh")
         saved = self.folder / "widget.json"
-        saved.write_text(
-            json.dumps({**json.loads(saved.read_text()), "client": "b" * 32})
-        )
-        with patch.dict("os.environ", {"RIKAI_SPOTIFY_CLIENT_ID": "a" * 32}):
-            music = Music(self.folder, cipher=lambda data, _: data)
-        self.assertTrue(music.account)
-        self.assertEqual(music.spotify.client, "b" * 32)
-        music.spotify.disconnect()
+        saved.write_text(json.dumps({**json.loads(saved.read_text()), "client": "b" * 32}))
+        music = Music(self.folder, cipher=lambda data, _: data)
+        self.assertFalse(music.account)
+        self.assertFalse(music.snapshot(-1, True)["clientConfigured"])
         self.assertNotIn("client", json.loads(saved.read_text()))
         srv = Server(music, 0)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -112,23 +100,58 @@ class MusicTests(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         origin = "http://" + srv.host
         editor = {"X-Rikai-Editor": music.edit_key, "Origin": origin}
+        def post(path, body):
+            return requests.post(origin + "/api/" + path, headers=editor, json=body)
         with patch("music_service.webbrowser.open", return_value=True) as launch:
-            for body in ({}, {"client": "c" * 32}):
-                self.assertTrue(
-                    requests.post(origin + "/api/login", headers=editor, json=body).ok
-                )
-                q = parse_qs(urlsplit(launch.call_args.args[0]).query)
-                self.assertEqual(q["client_id"], ["a" * 32])
-                self.assertEqual(q["redirect_uri"], [origin + "/"])
-                self.assertEqual(q["code_challenge_method"], ["S256"])
-            music.publisher_client = ""
-            self.assertEqual(
-                requests.post(
-                    origin + "/api/login", headers=editor, json={}
-                ).status_code,
-                400,
-            )
-            self.assertEqual(launch.call_count, 2)
+            self.assertEqual(post("login", {"client": "b" * 32}).status_code, 400)
+            self.assertEqual(post("application", {"client": "invalid"}).status_code, 400)
+            launch.assert_not_called()
+            self.assertTrue(post("application", {"client": "a" * 32}).json()["clientConfigured"])
+            self.assertFalse(music.connection.exists())
+            self.assertTrue(post("login", {}).ok)
+            q = parse_qs(urlsplit(launch.call_args.args[0]).query)
+            self.assertEqual(q["client_id"], ["a" * 32])
+            self.assertEqual(q["redirect_uri"], [origin + "/"])
+            self.assertEqual(q["code_challenge_method"], ["S256"])
+            self.assertTrue(post("application", {"client": "c" * 32}).ok)
+            self.assertIsNone(music.spotify.pending)
+            self.assertEqual(Music(self.folder).client, "c" * 32)
+        self.assertNotIn("clientConfigured", music.snapshot(-1, False))
+
+    def test_obs_only_shows_confirmed_playback(self):
+        m = self.music
+        def public():
+            return m.snapshot(-1, False)
+        def hidden():
+            frame = public()
+            self.assertFalse(frame["visible"])
+            self.assertEqual(frame["play"], "unknown")
+            self.assertEqual(frame["track"]["title"], "")
+        hidden()
+        m.demo("next")
+        self.assertEqual(m.snapshot(-1, True)["track"]["title"], "Clair de Terre")
+        hidden()
+        m.status("", True)
+        hidden()
+        track = {"title": "Titre réel"}
+        m.set_play("playing", "id", track)
+        self.assertTrue(public()["visible"])
+        self.now += PLAYBACK_LIFETIME - 1
+        m.set_play("playing", "id", track)  # The same track confirms freshness again.
+        self.now += 2
+        self.assertEqual(public()["track"], track)
+        m.status("Quota Spotify atteint. Reprise différée.", True)
+        self.now += PLAYBACK_LIFETIME
+        m.set_play("playing", "id", track, artwork_only=True)
+        hidden()
+        m.set_play("playing", "id", track, artwork_only=True)
+        hidden()
+        m.set_play("playing", "id", track)
+        self.assertEqual(public()["track"], track)
+        m.set_play("idle", "", None)  # Confirmed silence still uses the user's idle setting.
+        self.assertTrue(public()["visible"])
+        m.spotify.disconnect()
+        hidden()
 
     def test_timers_track_changes_and_idle(self):
         m = self.music
@@ -144,9 +167,9 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(m.event, "in")
         m.demo("play")
         self.now += 1.2
-        self.assertFalse(m.snapshot(-1, False)["visible"])
+        self.assertFalse(m.snapshot(-1, True)["visible"])
         m.demo("idle")
-        self.assertTrue(m.snapshot(-1, False)["visible"])
+        self.assertTrue(m.snapshot(-1, True)["visible"])
         m.change({"idleMode": "Masquer la carte"})
         self.assertFalse(m.visible)
         m.set_play("playing", "old", {"title": "Déjà en lecture"}, 35)
@@ -177,6 +200,7 @@ class MusicTests(unittest.TestCase):
                 return self.response
 
         m = self.music
+        m.configure_client("a" * 32)
         http = Http()
         sp = m.spotify
         sp.http = http
@@ -221,6 +245,7 @@ class MusicTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows DPAPI")
     def test_windows_credential_encryption(self):
         m = Music(self.folder)
+        m.configure_client("b" * 32)
         m.vault("b" * 32, "sensitive-refresh-token")
         self.assertNotIn(b"sensitive-refresh-token", m.connection.read_bytes())
         self.assertEqual(Music(self.folder).spotify.refresh, "sensitive-refresh-token")

@@ -114,7 +114,16 @@ function createWidget(root) {
       line.travel = travel;
     }
   }
-  const observer = new ResizeObserver(measure);
+  const viewport = root.parentElement;
+  const observer = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.target !== viewport) continue;
+      root.style.setProperty("--source-width", entry.contentRect.width + "px");
+      root.style.setProperty("--source-height", entry.contentRect.height + "px");
+    }
+    measure();
+  });
+  observer.observe(viewport);
   for (const { box, text } of lines) {
     observer.observe(box);
     observer.observe(text);
@@ -143,6 +152,7 @@ function widgetDispose(root) {
 }
 function widgetView(root, { track, cfg, play, visible }, event = "") {
   const view = widgetInstances.get(root) || createWidget(root);
+  if (play === "unknown") stopWidgetMotion(view);
   const layout = widgetLayouts[cfg.layout] || widgetLayouts.Classique;
   root.dataset.layout = layout.id;
   root.dataset.tone = cfg.tone;
@@ -152,7 +162,7 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
   const art = widgetArt(track.art);
   root.dataset.blur = String(!!cfg.blur && !!art);
   root.dataset.disc = String(!!layout.vinyl);
-  view.wantsSpin = !!layout.vinyl && cfg.spin !== false;
+  view.wantsSpin = !!layout.vinyl && cfg.spin !== false && play === "playing" && visible !== false;
   view.direction = cfg.direction === "Antihoraire" ? -1 : 1;
   view.updateSpin();
 

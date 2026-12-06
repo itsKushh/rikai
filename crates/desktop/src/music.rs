@@ -32,13 +32,6 @@ impl Drop for Service {
 impl Service {
     fn start() -> Result<Self> {
         let mut command = crate::worker::command()?;
-        let client = option_env!("RIKAI_SPOTIFY_CLIENT_ID")
-            .filter(|id| !id.is_empty())
-            .unwrap_or(include_str!(
-                "../../../ai-worker/music_assets/spotify-client-id.txt"
-            ))
-            .trim();
-        command.env("RIKAI_SPOTIFY_CLIENT_ID", client);
         let child = command
             .env("RIKAI_MUSIC_LOCALE", crate::i18n::code())
             .arg("--music-service")

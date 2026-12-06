@@ -1,4 +1,13 @@
 {
+ "Votre application Spotify": ["Your Spotify app", "Tu aplicación de Spotify", "Ваше приложение Spotify", "自分の Spotify アプリ", "你的 Spotify 应用"],
+ "Changer d’application Spotify": ["Change Spotify app", "Cambiar de aplicación de Spotify", "Сменить приложение Spotify", "Spotify アプリを変更", "更换 Spotify 应用"],
+ "Dans Spotify Developer Dashboard, créez une application avec la Web API et ajoutez cette adresse de retour.": ["In the Spotify Developer Dashboard, create an app with the Web API and add this redirect URI.", "En el panel de Spotify para desarrolladores, crea una aplicación con la Web API y añade esta URI de redirección.", "В Spotify Developer Dashboard создайте приложение с Web API и добавьте этот URI перенаправления.", "Spotify Developer Dashboard で Web API を使うアプリを作成し、このリダイレクト URI を追加してください。", "在 Spotify 开发者控制面板中创建使用 Web API 的应用，并添加此重定向 URI。"],
+ "Le Client ID reste sur ce PC. Gardez le Client Secret pour vous.": ["The Client ID stays on this PC. Keep your Client Secret to yourself.", "El Client ID se guarda en este equipo. Conserva el Client Secret en privado.", "Client ID хранится на этом компьютере. Никому не передавайте Client Secret.", "Client ID はこの PC に保存されます。Client Secret は入力しないでください。", "Client ID 仅保存在本机。请勿提供 Client Secret。"],
+ "Ouvrir le Dashboard Spotify": ["Open Spotify Dashboard", "Abrir el panel de Spotify", "Открыть панель Spotify", "Spotify Dashboard を開く", "打开 Spotify 开发者控制面板"],
+ "Annuler": ["Cancel", "Cancelar", "Отмена", "キャンセル", "取消"],
+ "Client ID Spotify invalide": ["Invalid Spotify Client ID", "Client ID de Spotify no válido", "Недействительный Client ID Spotify", "Spotify の Client ID が無効です", "Spotify Client ID 无效"],
+ "Déconnectez Spotify pour changer d’application.": ["Disconnect Spotify to change apps.", "Desconecta Spotify para cambiar de aplicación.", "Отключите Spotify, чтобы сменить приложение.", "アプリを変更するには Spotify の接続を解除してください。", "请先断开 Spotify 连接，再更换应用。"],
+ "En attente de Spotify": ["Waiting for Spotify", "Esperando a Spotify", "Ожидание Spotify", "Spotify の応答を待っています", "正在等待 Spotify"],
  "Dépliage": ["Unfold", "Despliegue", "Разворачивание", "展開", "展开"],
  "Retour en pochette": ["Back into the sleeve", "Volver a la funda", "Обратно в конверт", "ジャケットに収納", "收回封套"],
  "Relève verticale": ["Vertical roll", "Relevo vertical", "Вертикальная смена", "縦送り", "纵向滚动切换"],

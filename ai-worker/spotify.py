@@ -32,9 +32,7 @@ class Spotify:
 
     def begin(self, client, redirect):
         if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
-            raise ValueError(
-                "La connexion Spotify est indisponible dans cette version de Rikai."
-            )
+            raise ValueError("Client ID Spotify invalide")
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
         digest = hashlib.sha256(verifier.encode()).digest()
         challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
@@ -97,6 +95,7 @@ class Spotify:
         with self.lock:
             self.vault(self.client, "")
             self.refresh, self.access, self.pending = "", "", None
+            self.current = self.pending_color = None
             self.generation += 1
             self.status(message, False)
             self.wake.set()
@@ -219,7 +218,7 @@ class Spotify:
                 if self.current:
                     generation, play, identity, track, progress = self.current
                     if generation == self.generation and track["art"] == url:
-                        self.playback(play, identity, {**track, "tint": tint}, progress)
+                        self.playback(play, identity, {**track, "tint": tint}, progress, artwork_only=True)
 
     def run(self):
         while True:

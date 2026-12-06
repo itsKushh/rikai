@@ -153,7 +153,7 @@ def press(key):
 def verify_native_overlays(page, handle, out):
     user = ctypes.windll.user32
     user.SetForegroundWindow(handle)
-    # Verify the front end starts OAuth immediately without an ID prompt.
+    # Exercise first-use configuration, then verify the usual one-click OAuth flow.
     # This Windows UI check intercepts the external browser launch only.
     requests = []
 
@@ -161,6 +161,16 @@ def verify_native_overlays(page, handle, out):
         requests.append(route)  # Hold the browser-launch response until the dialog is drawn.
 
     page.route("**/api/login", login)
+    page.locator('[data-act="account"]').click()
+    form = page.locator("#spotify-setup")
+    expect(form).to_be_visible()
+    form.get_by_label("Spotify Client ID").fill("1" * 32)
+    form.locator('[type="submit"]').click()
+    wait_editor(handle, False)
+    assert len(requests) == 1
+    requests.pop().fulfill(json={"ok": True})
+    press(0x1B)
+    wait_editor(handle, True)
     before = native_frame(handle)
     samples = []
     done = threading.Event()
@@ -263,6 +273,15 @@ def verify_widget_layouts(page, obs, player, out):
         expect(root).to_have_attribute("data-layout", style)
         obs.wait_for_timeout(650)
         assert obs.evaluate("window.originalCover === document.querySelector('.mw-cover')")
+        if style == "compact":
+            size = obs.viewport_size
+            obs.set_viewport_size({"width": 240, "height": 64})
+            expect(root.locator(".mw-title")).to_have_css("font-size", "16px")
+            expect(root.locator(".mw-artist")).to_have_css("font-size", "12px")
+            expect(root).to_have_css("width", "224px")
+            verify_center(obs)
+            obs.set_viewport_size(size)
+            expect(root).to_have_css("width", "410px")
         for view in (page, obs):
             verify_center(view)
             widget = view.locator(".music-widget")

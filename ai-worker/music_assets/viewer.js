@@ -5,6 +5,7 @@ async function followFrames(endpoint, headers, update, offline) {
       const response = await fetch(endpoint + "?after=" + revision, {
         headers,
         cache: "no-store",
+        signal: AbortSignal.timeout(16000),
       });
       if (response.status === 204) continue;
       if (!response.ok) throw Error();
@@ -35,6 +36,7 @@ if (document.body.classList.contains("obs")) {
       widgetView(root, frame, event);
     },
     () => {
+      if (latest) widgetView(root, { ...latest, track: {}, play: "unknown", visible: false });
       latest = null;
       const view = widgetInstances.get(root);
       if (view) stopWidgetMotion(view);
