@@ -176,15 +176,16 @@ const TourUI = (() => {
     return m.rows.find((r) => !r.done && !r.skip && r.available);
   }
   function teamName(t, i) {
-    return t.teams[i]?.name || "Équipe " + (i + 1);
+    return t.teams[i]?.name || tt("Équipe") + " " + (i + 1);
   }
   function refName(ref) {
     if (ref.g !== undefined)
-      return ref.p + 1 + "ᵉ · Poule " + T.groupLabel(ref.g);
+      return ref.p + 1 + " · " + tt("Poule") + " " + T.groupLabel(ref.g);
     return tt(ref.win ? "Vainqueur" : "Perdant") + " " + ref.m;
   }
   function names(t, r) {
-    if (r.lobby) return [t.count + " équipes", "Manche " + r.round];
+    if (r.lobby)
+      return [tt("{0} équipes", t.count), tt("Manche") + " " + r.round];
     return [r.a, r.b].map((id, i) =>
       id === null ? refName(r.refs[i]) : teamName(t, id),
     );
@@ -198,7 +199,9 @@ const TourUI = (() => {
   }
   function windowTime(plan) {
     const b = plan.blocks.at(-1);
-    return b?.date ? dateLabel(b.date) + " · " + hm(b.end) : "Hors créneaux";
+    return b?.date
+      ? dateLabel(b.date) + " · " + hm(b.end)
+      : tt("Hors créneaux");
   }
   const discipline = (t) =>
     t.game === "Personnalisé"
@@ -285,7 +288,7 @@ const TourUI = (() => {
               ? row("Matchs terminés", done + " / " + total)
               : row("Équipes confirmées", ok + " / " + t.count)) +
           '<progress aria-label="' +
-          (t.started ? "Matchs terminés" : "Équipes confirmées") +
+          tt(t.started ? "Matchs terminés" : "Équipes confirmées") +
           '" max="' +
           (t.started ? total : t.count) +
           '" value="' +
@@ -334,11 +337,17 @@ const TourUI = (() => {
           ) +
           row("Fin au plus tard", esc(windowTime(max))) +
           (max.overflow
-            ? "<small>" + max.overflow + " créneau(x) à placer</small>"
+            ? "<small>" +
+              tt("{0} créneau(x) à placer", max.overflow) +
+              "</small>"
             : ""),
       ) +
       (storageError
-        ? "<small>Sauvegarde locale indisponible · exportez en JSON.</small>"
+        ? "<small>" +
+          tt(
+            "Sauvegarde locale indisponible. Exportez votre tournoi en JSON.",
+          ) +
+          "</small>"
         : "") +
       "</aside>"
     );
@@ -377,16 +386,18 @@ const TourUI = (() => {
         (t.format === "battle"
           ? '<p class="tn-caption">' +
             (t.battleMode === "placement"
-              ? "Classement au placement final."
-              : "Points de placement + éliminations sur " +
-                t.heats +
-                " manches.") +
+              ? tt("Classement au placement final.")
+              : tt(
+                  "Points de placement + éliminations sur {0} manches.",
+                  t.heats,
+                )) +
             "</p>"
           : "") +
         '<div class="tn-pager">' +
         ic("Tour précédent", "prev", "chevron-left") +
         "<strong>" +
-        (t.format === "battle" ? "Manche " : "Journée ") +
+        tt(t.format === "battle" ? "Manche" : "Journée") +
+        " " +
         (matchPage + 1) +
         " / " +
         rounds.length +
@@ -428,7 +439,9 @@ const TourUI = (() => {
       "</h2>" +
       tools +
       "</div>" +
-      '<div class="tn-bracket-scroll" tabindex="0" aria-label="Tableau des matchs, défilement horizontal"><div class="tn-bracket" style="--rounds:' +
+      '<div class="tn-bracket-scroll" tabindex="0" aria-label="' +
+      tt("Tableau des matchs, défilement horizontal") +
+      '"><div class="tn-bracket" style="--rounds:' +
       rounds.length +
       '">' +
       '<svg class="tn-wires" aria-hidden="true"></svg>' +
@@ -464,11 +477,13 @@ const TourUI = (() => {
             : '<i class="tn-dot ' +
               (ids[i] != null && T.ready(t, ids[i]) ? "ok" : "") +
               '" aria-label="' +
-              (ids[i] == null
-                ? "À déterminer"
-                : T.ready(t, ids[i])
-                  ? "Équipe confirmée"
-                  : "Équipe à confirmer") +
+              tt(
+                ids[i] == null
+                  ? "À déterminer"
+                  : T.ready(t, ids[i])
+                    ? "Équipe confirmée"
+                    : "Équipe à confirmer",
+              ) +
               '"></i>') +
           '<span class="' +
           (r.done && ids[i] != null && r.winner === ids[i]
@@ -495,7 +510,7 @@ const TourUI = (() => {
       '" data-mid="' +
       r.id +
       '" aria-label="' +
-      esc(r.id + " · " + parts.join(" / ") + " · " + status) +
+      esc(r.id + " · " + parts.join(" / ") + " · " + tt(status)) +
       '">' +
       '<span class="tn-match-meta"><span>' +
       r.id +
@@ -542,7 +557,7 @@ const TourUI = (() => {
     const lock = !!t.started;
     const structural = (k, v) => {
       t[k] = v;
-      T.resize(t);
+      T.resize(t, tt("Équipe"));
       t.overrides = {};
       matchPage = 0;
       commit();
@@ -640,9 +655,12 @@ const TourUI = (() => {
               100,
               lock,
             ) +
-            "</div><small>Placement : " +
-            t.count +
-            " points au premier, puis un point de moins par place.</small>"
+            "</div><small>" +
+            tt(
+              "Placement : {0} points au premier, puis un point de moins par place.",
+              t.count,
+            ) +
+            "</small>"
           : "");
     return (
       '<div class="panel tn-form">' +
@@ -747,17 +765,19 @@ const TourUI = (() => {
             esc(teamName(t, i)) +
             "</strong><small>" +
             esc(
-              tm.players.filter(Boolean).join(" · ") || "Aucun joueur inscrit",
+              tm.players.filter(Boolean).join(" · ") ||
+                tt("Aucun joueur inscrit"),
             ) +
             '</small></span><span class="tn-state"><i class="tn-dot ' +
             (T.ready(t, i) ? "ok" : "") +
             '"></i>' +
             (T.ready(t, i)
-              ? "Confirmée"
-              : tm.players.filter((p) => p.trim()).length +
-                " / " +
-                t.size +
-                " joueurs") +
+              ? tt("Confirmée")
+              : tt(
+                  "{0} / {1} joueurs",
+                  tm.players.filter((p) => p.trim()).length,
+                  t.size,
+                )) +
             "</span>" +
             icon("chevron-right") +
             "</button>",
@@ -803,7 +823,9 @@ const TourUI = (() => {
               '"><strong class="flex">' +
               esc(b.label) +
               "</strong><small>" +
-              (!b.after ? "À l’ouverture" : "Après le match " + b.after) +
+              (!b.after
+                ? tt("À l’ouverture")
+                : tt("Après le match {0}", b.after)) +
               " · " +
               duration(b.minutes) +
               "</small>" +
@@ -815,10 +837,15 @@ const TourUI = (() => {
       ) +
       section(
         "Ordre de passage",
-        '<p class="muted tn-plan-note">Hypothèse haute · ' +
+        '<p class="muted tn-plan-note">' +
+          tt("Hypothèse haute") +
+          " · " +
           duration(max.total) +
-          " au total" +
-          (min.total !== max.total ? " · minimum " + duration(min.total) : "") +
+          " " +
+          tt("au total") +
+          (min.total !== max.total
+            ? " · " + tt("minimum") + " " + duration(min.total)
+            : "") +
           "</p>" +
           '<div class="tn-agenda">' +
           scheduleRows(t, m, max) +
@@ -831,7 +858,7 @@ const TourUI = (() => {
   function eventName(t, m, b) {
     if (!b.match) return b.label;
     const r = m.resolved.get(b.match);
-    return r.lobby ? "Manche " + r.round : names(t, r).join(" / ");
+    return r.lobby ? tt("Manche") + " " + r.round : names(t, r).join(" / ");
   }
   function scheduleRows(t, m, plan) {
     let last = false;
@@ -845,7 +872,7 @@ const TourUI = (() => {
             esc(
               b.date
                 ? dateLabel(b.date, true)
-                : "À placer · ajoutez du temps ou une journée",
+                : tt("À placer · ajoutez du temps ou une journée"),
             ) +
             "</h3>";
         }
@@ -858,7 +885,7 @@ const TourUI = (() => {
           "</strong><small>" +
           esc(
             b.match
-              ? b.match + (b.conditional ? " · Si nécessaire" : "")
+              ? b.match + (b.conditional ? " · " + tt("Si nécessaire") : "")
               : "Pause",
           ) +
           "</small></span><small>" +
@@ -929,7 +956,9 @@ const TourUI = (() => {
             ? ""
             : "<small>" + tt("Aucune récompense attribuée.") + "</small>") +
           (T.prizeError(t)
-            ? '<p class="tn-validation">' + esc(T.prizeError(t)) + "</p>"
+            ? '<p class="tn-validation">' +
+              esc(tournamentIssue(T.prizeError(t))) +
+              "</p>"
             : ""),
         lock
           ? ""
@@ -1003,12 +1032,11 @@ const TourUI = (() => {
       esc(teamName(t, r.i)) +
       "</strong><small>" +
       (t.format === "battle"
-        ? r.points +
-          " pts" +
-          (t.battleMode === "points" ? " · " + r.kills + " élim." : "")
+        ? tt("{0} pts", r.points) +
+          (t.battleMode === "points" ? " · " + tt("{0} élim.", r.kills) : "")
         : r.w === undefined
           ? ""
-          : r.w + " V · " + r.l + " D") +
+          : tt("{0} V · {1} D", r.w, r.l)) +
       "</small></div>";
     if (!m.rows.some((r) => r.done))
       return (
@@ -1041,9 +1069,17 @@ const TourUI = (() => {
     return (
       list.map(show).join("") +
       (t.format === "battle" && t.battleMode === "points"
-        ? "<small>Égalités départagées par éliminations, meilleur placement, dernier placement puis ordre d’inscription.</small>"
+        ? "<small>" +
+          tt(
+            "Égalités départagées par éliminations, meilleur placement, dernier placement puis ordre d’inscription.",
+          ) +
+          "</small>"
         : t.format === "league" || (t.format === "groups" && !m.finished)
-          ? "<small>Départage par victoires, différence de manches, manches gagnées puis ordre d’inscription.</small>"
+          ? "<small>" +
+            tt(
+              "Départage par victoires, différence de manches, manches gagnées puis ordre d’inscription.",
+            ) +
+            "</small>"
           : "")
     );
   }
@@ -1108,16 +1144,18 @@ const TourUI = (() => {
       );
     } else if (d.kind === "match") {
       const r = m.resolved.get(d.id);
-      title = r.lobby ? "Manche " + r.round : "Match " + r.id;
+      title = r.lobby ? tt("Manche") + " " + r.round : tt("Match") + " " + r.id;
       if (r.lobby) {
         body =
           '<p class="muted">' +
-          (t.battleMode === "points"
-            ? "Classement et éliminations"
-            : "Classement au placement") +
+          tt(
+            t.battleMode === "points"
+              ? "Classement et éliminations"
+              : "Classement au placement",
+          ) +
           " · " +
-          t.count +
-          " équipes</p>";
+          tt("{0} équipes", t.count) +
+          "</p>";
         if (lock && (r.available || r.done)) {
           body +=
             '<div class="tn-lobby"><div class="tn-lobby-row"><small>' +
@@ -1136,7 +1174,7 @@ const TourUI = (() => {
                   esc(v.name) +
                   "</strong>" +
                   num(
-                    "Place de " + v.name,
+                    tt("Place de {0}", v.name),
                     "place" + i,
                     d.lobby[i][0],
                     1,
@@ -1145,7 +1183,7 @@ const TourUI = (() => {
                   ) +
                   (t.battleMode === "points"
                     ? num(
-                        "Éliminations de " + v.name,
+                        tt("Éliminations de {0}", v.name),
                         "kills" + i,
                         d.lobby[i][1],
                         0,
@@ -1161,9 +1199,11 @@ const TourUI = (() => {
         } else {
           body +=
             "<small>" +
-            (!lock
-              ? "Démarrez le tournoi pour saisir les placements."
-              : "Terminez la manche précédente.") +
+            tt(
+              !lock
+                ? "Démarrez le tournoi pour saisir les placements."
+                : "Terminez la manche précédente.",
+            ) +
             "</small>";
           submit = "";
         }
@@ -1202,10 +1242,8 @@ const TourUI = (() => {
             "<small>BO" +
             r.bo +
             " · " +
-            r.need +
-            " manche" +
-            (r.need > 1 ? "s" : "") +
-            ' à gagner</small><div class="twocol">' +
+            tt("{0} manches à gagner", r.need) +
+            '</small><div class="twocol">' +
             pair
               .map((v, i) => num(v, "score" + i, d.score[i], 0, r.need, r.done))
               .join("") +
@@ -1213,14 +1251,18 @@ const TourUI = (() => {
           if (r.done) {
             submit = "";
             body +=
-              "<small>Victoire de " + esc(teamName(t, r.winner)) + ".</small>";
+              "<small>" +
+              esc(tt("Victoire de {0}.", teamName(t, r.winner))) +
+              "</small>";
           }
         } else {
           body +=
             "<small>" +
-            (r.skip
-              ? "Reset écarté après la victoire de l’équipe du tableau supérieur."
-              : "En attente des résultats précédents.") +
+            tt(
+              r.skip
+                ? "Reset écarté après la victoire de l’équipe du tableau supérieur."
+                : "En attente des résultats précédents.",
+            ) +
             "</small>";
           submit = "";
         }
@@ -1231,8 +1273,11 @@ const TourUI = (() => {
         "<strong>" +
         esc(t.name) +
         '</strong><p class="muted">' +
-        t.count +
-        " équipes confirmées. La saisie des scores sera ouverte. Le format, les inscriptions et les récompenses seront verrouillés.</p>";
+        tt(
+          "{0} équipes confirmées. La saisie des scores sera ouverte. Le format, les inscriptions et les récompenses seront verrouillés.",
+          t.count,
+        ) +
+        "</p>";
       submit = "Démarrer";
     } else if (d.kind === "ranking") {
       title = m.finished ? "Classement final" : "Classement provisoire";
@@ -1333,7 +1378,7 @@ const TourUI = (() => {
       "</div></form>";
   }
   const fail = (msg) => {
-    $("#tn-error").textContent = tt(msg);
+    $("#tn-error").textContent = tournamentIssue(msg);
     return false;
   };
   function submit(e) {
@@ -1345,7 +1390,7 @@ const TourUI = (() => {
       d.idx === null ? list.push(value) : list.splice(d.idx, 1, value);
     if (d.kind === "new") {
       if (!d.name.trim()) return fail("Indiquez un nom.");
-      const item = T.fresh(d.name.trim());
+      const item = T.fresh(d.name.trim(), false, tt("Équipe"));
       book.items.push(item);
       dialog.close();
       switchTour(item.id);
@@ -1363,7 +1408,7 @@ const TourUI = (() => {
       };
       if (!tm.name) return fail("Indiquez un nom.");
       if (tm.confirmed && T.issues(next, d.idx))
-        return fail(T.issues(next, d.idx) + ".");
+        return fail(tournamentIssue(T.issues(next, d.idx)) + ".");
       t.teams[d.idx] = tm;
     } else if (d.kind === "bo" || (d.kind === "match" && !t.started)) {
       if (!T.validBO(+d.bo))
@@ -1488,7 +1533,7 @@ const TourUI = (() => {
       }
       t[k] = el.type === "number" ? el.valueAsNumber : el.value.trim();
       if (k === "count") {
-        T.resize(t);
+        T.resize(t, tt("Équipe"));
         t.overrides = {};
       }
     } else if (ck) {
@@ -1499,17 +1544,17 @@ const TourUI = (() => {
     if (k === "name") $(".tn-page h1").textContent = t.name;
     if (k === "discipline")
       $(".tn-page .pagehead p").textContent = [
-        t.example ? "Exemple" : null,
+        t.example ? tt("Exemple") : null,
         discipline(t),
         t.size + "v" + t.size,
-        T.formats[t.format],
+        tt(T.formats[t.format]),
       ]
         .filter(Boolean)
         .join(" · ");
     if (k === "name") {
       const ac = $('[data-choice="tn_active"]');
       ac.firstElementChild.textContent = t.name;
-      ac.setAttribute("aria-label", "Tournoi · " + t.name);
+      ac.setAttribute("aria-label", tt("Tournoi") + " · " + t.name);
       choicesMap.get("tn_active").items.find((v) => v.v === t.id).label =
         t.name;
     }
@@ -1579,11 +1624,13 @@ const TourUI = (() => {
         y -= 23;
       }
       await text(
-        "Planning · " +
-          T.formats[t.format] +
+        tt("Planning") +
           " · " +
-          t.count +
-          " équipes · hypothèse haute",
+          tt(T.formats[t.format]) +
+          " · " +
+          tt("{0} équipes", t.count) +
+          " · " +
+          tt("Hypothèse haute"),
         40,
         y,
         10,
@@ -1591,9 +1638,9 @@ const TourUI = (() => {
         muted,
       );
       y -= 30;
-      await text("Horaire", 40, y, 9, true);
-      await text("Rencontre / pause", 146, y, 9, true);
-      await text("Durée", 510, y, 9, true);
+      await text(tt("Horaire"), 40, y, 9, true);
+      await text(tt("Rencontre / pause"), 146, y, 9, true);
+      await text(tt("Durée"), 510, y, 9, true);
       y -= 14;
       page.drawLine({
         start: { x: 40, y },
@@ -1603,19 +1650,26 @@ const TourUI = (() => {
       });
       y -= 18;
       await text("Rikai", 40, 24, 9, false, muted);
-      await text("Page " + pdf.getPageCount(), 505, 24, 9, false, muted);
+      await text(
+        tt("Page") + " " + pdf.getPageCount(),
+        505,
+        24,
+        9,
+        false,
+        muted,
+      );
     }
     await addPage();
     for (const block of plan.blocks) {
       const r = block.match ? m.resolved.get(block.match) : null;
       const lines = wrapText(eventName(t, m, block), 320, 10),
         detail = r
-          ? r.lane +
+          ? localStage(r.lane) +
             " · " +
             r.id +
             (r.lobby ? "" : " · BO" + r.bo) +
-            (r.conditional ? " · si nécessaire" : "")
-          : "Pause";
+            (r.conditional ? " · " + tt("Si nécessaire") : "")
+          : tt("Pause");
       if (y - (lines.length * 14 + 42) < 52) {
         await addPage();
         last = false;
@@ -1623,7 +1677,7 @@ const TourUI = (() => {
       if (last !== block.date) {
         last = block.date;
         await text(
-          block.date ? dateLabel(block.date, true) : "Hors créneaux",
+          block.date ? dateLabel(block.date, true) : tt("Hors créneaux"),
           40,
           y,
           11,
@@ -1632,7 +1686,7 @@ const TourUI = (() => {
         y -= 21;
       }
       await text(
-        block.date ? hm(block.start) + " – " + hm(block.end) : "À placer",
+        block.date ? hm(block.start) + " – " + hm(block.end) : tt("À placer"),
         40,
         y,
         9,
@@ -1701,7 +1755,7 @@ const TourUI = (() => {
           "Équipe B",
           "Événement",
           "Conditionnel",
-        ],
+        ].map((v) => tt(v)),
       ];
       for (const b of plan.blocks) {
         const r = m.resolved.get(b.match),
@@ -1711,12 +1765,12 @@ const TourUI = (() => {
           b.date ? hm(b.start) : "",
           b.date ? hm(b.end) : "",
           b.minutes,
-          r?.lane || "Pause",
+          localStage(r?.lane || "Pause"),
           b.match || "",
           r && !r.lobby ? r.bo : "",
           ...pair,
           eventName(t, m, b),
-          b.conditional ? "Oui" : "",
+          b.conditional ? tt("Oui") : "",
         ]);
       }
       const csv = (v) => {
@@ -1729,7 +1783,10 @@ const TourUI = (() => {
         { type: "text/csv;charset=utf-8" },
       );
     } else if (type === "pdf") blob = await planningPdf(t, m, plan);
-    saveBlob(blob, stem + (type === "json" ? "" : " - Planning") + "." + type);
+    saveBlob(
+      blob,
+      stem + (type === "json" ? "" : " - " + tt("Planning")) + "." + type,
+    );
   }
   const file = $("#tn-file");
   file.addEventListener("change", async () => {
@@ -1748,7 +1805,7 @@ const TourUI = (() => {
       switchTour(item.id);
       notify("Tournoi importé.");
     } catch (error) {
-      notify("Import impossible · " + error.message);
+      notify(tt("Import impossible") + " · " + tt(error.message));
     }
   });
   document.addEventListener("click", (e) => {
@@ -1797,7 +1854,7 @@ const TourUI = (() => {
       closeChoices(false);
       const item = JSON.parse(JSON.stringify(t));
       item.id = T.uid();
-      item.name = t.name.slice(0, 92) + " (copie)";
+      item.name = t.name.slice(0, 92) + " (" + tt("copie") + ")";
       delete item.example;
       item.scores = {};
       item.lobbies = {};
@@ -1877,7 +1934,7 @@ const TourUI = (() => {
       open("break", {
         idx,
         ...(idx === null
-          ? { label: "Pause", minutes: 10, after: 1 }
+          ? { label: tt("Pause"), minutes: 10, after: 1 }
           : t.breaks[idx]),
       });
       return;

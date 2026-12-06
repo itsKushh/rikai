@@ -38,7 +38,11 @@ const Tournament = (() => {
   const clockValue = (s) => +s.slice(0, 2) * 60 + +s.slice(3);
   const validClock = (s) =>
     typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
-  function fresh(name = "Nouveau tournoi", sample = false) {
+  function fresh(
+    name = "Nouveau tournoi",
+    sample = false,
+    teamLabel = "Équipe",
+  ) {
     const future = new Date();
     future.setDate(future.getDate() + 1);
     const t = {
@@ -68,7 +72,7 @@ const Tournament = (() => {
       lobbies: {},
       started: null,
     };
-    resize(t);
+    resize(t, teamLabel);
     if (sample) {
       const names = [
         "Atlas",
@@ -120,10 +124,10 @@ const Tournament = (() => {
     }
     return t;
   }
-  function resize(t) {
+  function resize(t, teamLabel = "Équipe") {
     t.teams = Array.from({ length: t.count }, (_, i) => {
       const old = t.teams[i] || {
-        name: "Équipe " + (i + 1),
+        name: teamLabel + " " + (i + 1),
         players: [],
         confirmed: false,
       };
