@@ -23,9 +23,17 @@ const widgetLayouts = {
   Classique: { id: "classic", canvas: "480 × 120 px" },
   Compact: { id: "compact", canvas: "480 × 80 px" },
   Affiche: { id: "poster", canvas: "240 × 304 px" },
-  Vinyle: { id: "vinyl", canvas: "300 × 248 px", vinyl: true },
-  "Vinyle décalé": { id: "offset", canvas: "480 × 144 px", vinyl: true },
+  Superposé: { id: "vinyl", canvas: "300 × 248 px" },
+  Décalé: { id: "offset", canvas: "480 × 144 px" },
+  Cassette: { id: "cassette", canvas: "440 × 260 px" },
+  "Windows XP": { id: "xp", canvas: "440 × 160 px" },
+  CMD: { id: "cmd", canvas: "456 × 192 px" },
+  Discord: { id: "discord", canvas: "448 × 160 px" },
+  "Ultra minimaliste": { id: "minimal", canvas: "480 × 80 px" },
 };
+const coverModes = ["Pochette","Canvas","Vinyle","Aucune"];
+const terminalGreetings = ["Bonne écoute !", "À l’antenne !", "Monte le son !"];
+const defaultCovers = {Superposé:"Vinyle", Décalé:"Vinyle", CMD:"Aucune", "Ultra minimaliste":"Aucune"};
 const widgetInstances = new WeakMap();
 
 function createWidget(root) {
@@ -33,9 +41,24 @@ function createWidget(root) {
     <div class="mw-halo" aria-hidden="true"></div>
     <div class="mw-cover" aria-hidden="true">
       <div class="mw-grooves"></div>
-      <div class="mw-label"><img alt=""><span>♫</span><div class="mw-turn"></div></div>
+      <div class="mw-label"><img alt=""><video class="mw-film" muted playsinline loop preload="none"></video><span>♫</span><div class="mw-turn"></div></div>
     </div>
-    <div class="mw-info"><div class="mw-image"></div><div class="mw-copy">
+    <div class="mw-info"><div class="mw-image"></div>
+      <div class="skin-face tape" aria-hidden="true"><div class="paper"></div><div class="tape-stripes"></div>
+        <div class="tape-window"><b></b><i></i><b></b></div><div class="tape-base"><i></i><i></i></div>
+        <div class="tape-screws"><i></i><i></i><i></i><i></i></div></div>
+      <div class="skin-face luna" aria-hidden="true"><div class="xp-bar"><b>♫</b><span>Lecture en cours</span><i>‒</i><i>□</i><i>×</i></div><div class="xp-well"></div></div>
+      <div class="skin-face term" aria-hidden="true">
+        <div class="term-bar"><i class="term-icon">&gt;_</i><span>Invite de commandes</span>
+          <div class="term-controls"><i>─</i><i>□</i><i>×</i></div></div>
+        <div class="term-prompt"><span class="term-path"></span><span>&gt;</span><span class="term-command"></span></div>
+        <div class="term-ready"><span class="term-path"></span><span>&gt;</span><i class="term-caret"></i></div>
+      </div>
+      <div class="skin-face guild" aria-hidden="true"><div class="guild-header"><svg aria-hidden="true" viewBox="0 0 59 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M37.1937 0C36.6265 1.0071 36.1172 2.04893 35.6541 3.11392C31.2553 2.45409 26.7754 2.45409 22.365 3.11392C21.9136 2.04893 21.3926 1.0071 20.8254 0C16.6928 0.70613 12.6644 1.94475 8.84436 3.69271C1.27372 14.9098 -0.775214 25.8374 0.243466 36.6146C4.67704 39.8906 9.6431 42.391 14.9333 43.9884C16.1256 42.391 17.179 40.6893 18.0819 38.9182C16.3687 38.2815 14.7133 37.4828 13.1274 36.5567C13.5442 36.2557 13.9493 35.9432 14.3429 35.6422C23.6384 40.0179 34.4039 40.0179 43.711 35.6422C44.1046 35.9663 44.5097 36.2789 44.9264 36.5567C43.3405 37.4943 41.6852 38.2815 39.9604 38.9298C40.8633 40.7009 41.9167 42.4025 43.109 44C48.3992 42.4025 53.3653 39.9137 57.7988 36.6377C59.0027 24.1358 55.7383 13.3007 49.1748 3.70429C45.3663 1.95633 41.3379 0.717706 37.2053 0.0231518L37.1937 0ZM19.3784 29.9816C16.5192 29.9816 14.1461 27.3886 14.1461 24.1821C14.1461 20.9755 16.4266 18.371 19.3669 18.371C22.3071 18.371 24.6455 20.9871 24.5992 24.1821C24.5529 27.377 22.2956 29.9816 19.3784 29.9816ZM38.6639 29.9816C35.7931 29.9816 33.4431 27.3886 33.4431 24.1821C33.4431 20.9755 35.7236 18.371 38.6639 18.371C41.6042 18.371 43.9309 20.9871 43.8846 24.1821C43.8383 27.377 41.581 29.9816 38.6639 29.9816Z" fill="white"/>
+</svg>
+<b>Discord</b><div class="guild-lights"><i></i><i></i><i></i></div></div><div class="activity-card"></div></div>
+      <div class="mw-copy">
       <div class="mw-line mw-title"><strong></strong></div>
       <div class="mw-line mw-artist"><span></span></div>
     </div><div class="mw-meter" aria-hidden="true">
@@ -68,7 +91,7 @@ function createWidget(root) {
     // Update the two existing animation timelines as the viewports morph.
     // Keep both the direction and the position within the moving/holding phase.
     for (const line of lines) {
-      const width = line.text.getBoundingClientRect().width;
+      const width = Math.max(line.text.getBoundingClientRect().width, line.text.scrollWidth);
       const key = line.box.classList.contains("mw-title") ? "--title-natural" : "--artist-natural";
       if (root.style.getPropertyValue(key) !== width + "px") root.style.setProperty(key, width + "px");
       const box = line.box.getBoundingClientRect().width;
@@ -129,6 +152,8 @@ function createWidget(root) {
     observer.observe(text);
   }
   function motionChanged() {
+    if (motion.matches) root.querySelector(".mw-film").pause();
+    else if(root.dataset.film==="true" && root.dataset.playing==="true") root.querySelector(".mw-film").play().catch(()=>{});
     if (motion.matches) stopWidgetMotion(state);
     updateSpin();
     measure();
@@ -138,6 +163,7 @@ function createWidget(root) {
   state.updateSpin = updateSpin;
   state.dispose = () => {
     stopWidgetMotion(state);
+    root.querySelector(".mw-film").pause();
     observer.disconnect();
     motion.removeEventListener("change", motionChanged);
     state.spin?.cancel();
@@ -154,20 +180,54 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
   const view = widgetInstances.get(root) || createWidget(root);
   if (play === "unknown") stopWidgetMotion(view);
   const layout = widgetLayouts[cfg.layout] || widgetLayouts.Classique;
+  const cover = coverModes.includes(cfg.cover) ? cfg.cover : (defaultCovers[cfg.layout] || "Pochette");
+  const oldLayout = root.dataset.layout;
+  if (oldLayout && layout.id !== oldLayout) stopWidgetMotion(view);
+  if (oldLayout && layout.id !== oldLayout && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const {box,text} of view.lines) {
+      box.querySelector(".type-ghost")?.remove();
+      const ghost = document.createElement("span");
+      ghost.className = "type-ghost"; ghost.setAttribute("aria-hidden","true"); ghost.textContent=text.textContent;
+      const style=getComputedStyle(text);
+      ghost.style.font=style.font; ghost.style.color=style.color; ghost.style.transform=style.transform;
+      box.append(ghost);
+      ghost.animate([{opacity:1},{opacity:0}],{duration:240,easing:widgetEase}).onfinish=()=>ghost.remove();
+      text.animate([{opacity:0},{opacity:1}],{duration:300,easing:widgetEase});
+    }
+  }
+  const greeting = terminalGreetings.includes(cfg.greeting) ? cfg.greeting : terminalGreetings[0];
+  const newGreeting = view.greeting !== greeting;
+  if (layout.id === "cmd") {
+    const listener = typeof cfg.listener === "string" && cfg.listener.trim() ? cfg.listener : "Invité";
+    if (view.listener !== listener) {
+      const path = "C:\\Users\\" + listener;
+      for (const el of root.querySelectorAll(".term-path")) el.textContent = path;
+      view.listener = listener;
+    }
+    if (newGreeting) {
+      root.querySelector(".term-command").textContent = "echo " + greeting;
+      view.greeting = greeting;
+    }
+  }
+  root.dataset.cover=cover;
+  root.dataset.playing=String(play==="playing" && visible!==false);
+
   root.dataset.layout = layout.id;
   root.dataset.tone = cfg.tone;
-  root.dataset.indicator = String(cfg.indicator !== false);
+  const minimal = layout.id === "minimal";
+  root.dataset.indicator = String(!minimal && cfg.indicator !== false);
   root.dataset.meterActive = String(play === "playing" && visible !== false);
-  root.dataset.glow = String(!!cfg.glow);
+  root.dataset.glow = String(!minimal && !!cfg.glow);
   const art = widgetArt(track.art);
-  root.dataset.blur = String(!!cfg.blur && !!art);
-  root.dataset.disc = String(!!layout.vinyl);
-  view.wantsSpin = !!layout.vinyl && cfg.spin !== false && play === "playing" && visible !== false;
+  root.dataset.blur = String(!minimal && !!cfg.blur && !!art && cover !== "Aucune");
+  root.dataset.disc = String(cover === "Vinyle");
+  view.wantsSpin = cover === "Vinyle" && cfg.spin !== false && play === "playing" && visible !== false;
   view.direction = cfg.direction === "Antihoraire" ? -1 : 1;
   view.updateSpin();
 
   const tint = cfg.dynamic ? track.tint : cfg.color;
   root.style.setProperty("--mw-tint", /^#[a-f0-9]{6}$/i.test(tint) ? tint : "#777789");
+  root.style.setProperty("--minimal-text", /^#[a-f0-9]{6}$/i.test(cfg.minimalText) ? cfg.minimalText : "#f4f4f5");
   const font = String(cfg.font || "Inter").replace(/["\\;\n\r]/g, "").slice(0, 100);
   root.style.setProperty("--mw-font", '"' + font + '"');
   root.style.setProperty("--gap", Math.min(16, Math.max(0, Number(cfg.gap) || 0)));
@@ -183,6 +243,20 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
     root.querySelector(".mw-label span").hidden = !!art;
     root.style.setProperty("--mw-art", art ? "url(" + JSON.stringify(art) + ")" : "none");
   }
+  const video=root.querySelector(".mw-film");
+  const demoArt = !track.spotify && /^\/asset\/cover([0-2])\.jpg$/.exec(art);
+  const clip = demoArt ? "/asset/canvas" + demoArt[1] + ".mp4" : null;
+  const film = cover==="Canvas" && !!clip;
+  if (film && view.clip !== clip) {
+    view.clip = clip;
+    video.poster = art;
+    video.muted = true;
+    video.src = clip;
+  }
+  root.dataset.film=String(film);
+  if (film && visible && play==="playing" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if(video.paused) video.play().catch(()=>{});
+  } else if(!video.paused) video.pause();
   const style = cfg[{ in: "enter", out: "exit", change: "change" }[event]];
   const interrupted = view.effects.size > 0;
   const panel = root.querySelector(".mw-info");
@@ -207,6 +281,22 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
   }
   if (changed) view.measure();
   root.style.opacity = visible ? "1" : "0";
+  // CMD types the command once per track or on entering this layout.
+  // Playback polling and editor changes leave the text and marquee in place.
+  if (layout.id === "cmd" && visible && cfg.change !== "Aucune" &&
+      (oldLayout !== layout.id || newGreeting || (changed && event === "change")) &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const command = root.querySelector(".term-command");
+    const durationMs = Math.max(260, Math.min(560, duration));
+    const typing = command.animate([
+      {clipPath:"inset(0 100% 0 0)", easing:"steps(" + command.textContent.length + ", end)"},
+      {clipPath:"inset(0 0% 0 0)"}
+    ], {duration:durationMs});
+    view.effects.set(typing, null);
+    typing.onfinish=()=>view.effects.delete(typing);
+    widgetEffect(view, root.querySelector(".mw-copy"), [{opacity:0},{opacity:0,offset:.55},{opacity:1}], durationMs+170);
+    widgetEffect(view, root.querySelector(".term-ready"), [{opacity:0},{opacity:0,offset:.85},{opacity:1}], durationMs+250);
+  }
   if (!animate) return;
   if (fold) {
     const opening = event === "in";

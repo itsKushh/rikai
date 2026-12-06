@@ -14,11 +14,12 @@ import requests
 
 TOKEN = "https://accounts.spotify.com/api/token"
 PLAYER = "https://api.spotify.com/v1/me/player/currently-playing"
-SCOPE = "user-read-currently-playing"
+PROFILE = "https://api.spotify.com/v1/me"
+SCOPE = "user-read-currently-playing user-read-private"
 
 
 class Spotify:
-    def __init__(self, client, refresh, vault, playback, status, http=requests):
+    def __init__(self, client, refresh, vault, playback, status, http=requests, *, profile=None):
         self.client, self.refresh, self.vault = client, refresh, vault
         self.playback, self.status, self.http = playback, status, http
         self.access, self.expires, self.pending = "", 0, None
@@ -29,6 +30,8 @@ class Spotify:
         self.current = None
         self.pending_color = None
         self.color_running = False
+        self.profile = profile
+        self.profile_due = 0
 
     def begin(self, client, redirect):
         if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
@@ -88,6 +91,9 @@ class Spotify:
             self.client, self.refresh, self.access = pending[2], refresh, access
             self.expires = time.monotonic() + data["expires_in"] - 30
             self.generation += 1
+            self.profile_due = 0
+            if self.profile:
+                self.profile("")
             self.status("", True)
             self.wake.set()
 
@@ -97,8 +103,30 @@ class Spotify:
             self.refresh, self.access, self.pending = "", "", None
             self.current = self.pending_color = None
             self.generation += 1
+            self.profile_due = 0
+            if self.profile:
+                self.profile("")
             self.status(message, False)
             self.wake.set()
+
+    def read_profile(self, generation, access):
+        # A slow profile request must never delay the playback poll.
+        retry = float("inf")
+        name = ""
+        try:
+            with self.http.get(PROFILE, headers={"Authorization": "Bearer " + access}, timeout=(3, 5)) as response:
+                if response.ok:
+                    value = response.json().get("display_name")
+                    if isinstance(value, str):
+                        name = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", " ", value).split())[:128]
+                elif response.status_code != 403:
+                    retry = time.monotonic() + retry_after(response, 30)
+        except (requests.RequestException, OSError, ValueError, AttributeError):
+            retry = time.monotonic() + 30
+        with self.lock:
+            if generation == self.generation:
+                self.profile_due = retry
+                self.profile(name)
 
     def poll(self):
         with self.lock:
@@ -162,6 +190,9 @@ class Spotify:
                         "Spotify indisponible. Nouvelle tentative en cours.", True
                     )
                     return 20
+                if self.profile and time.monotonic() >= self.profile_due:
+                    self.profile_due = float("inf")
+                    threading.Thread(target=self.read_profile, args=(generation, access), daemon=True).start()
                 result = r.json() if r.status_code == 200 else {}
                 item = result.get("item")
                 self.status("", True)

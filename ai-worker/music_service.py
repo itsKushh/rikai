@@ -40,10 +40,16 @@ DEMO = [
         tint="#a27f58",
     ),
 ]
-LAYOUTS = ["Classique", "Compact", "Affiche", "Vinyle", "Vinyle décalé"]
+LAYOUTS = ["Classique", "Compact", "Affiche", "Superposé", "Décalé", "Cassette", "Windows XP", "CMD", "Discord", "Ultra minimaliste"]
+COVERS = ("Pochette", "Canvas", "Vinyle", "Aucune")
+DEFAULT_COVERS = {"Superposé": "Vinyle", "Décalé": "Vinyle", "CMD": "Aucune", "Ultra minimaliste": "Aucune"}
+OLD_LAYOUTS = {"Vinyle": "Superposé", "Vinyle décalé": "Décalé"}
 
 DEFAULTS = dict(
     layout="Classique",
+    covers={},
+    greeting="Bonne écoute !",
+    minimalText="#f4f4f5",
     spin=True,
     direction="Horaire",
     tone="Sombre",
@@ -74,6 +80,7 @@ MOTIONS = ["Fondu", "Glissement", "Échelle", "Aucune"]
 PLAYBACK_LIFETIME = 15  # Several normal Spotify polls, including while paused.
 CHOICES = dict(
     layout=LAYOUTS,
+    greeting=["Bonne écoute !", "À l’antenne !", "Monte le son !"],
     direction=["Horaire", "Antihoraire"],
     tone=["Sombre", "Clair"],
     enter=["Dépliage", *MOTIONS],
@@ -91,6 +98,8 @@ LIMITS = dict(
 )
 VISUAL = (
     "layout",
+    "greeting",
+    "minimalText",
     "spin",
     "direction",
     "tone",
@@ -148,12 +157,16 @@ def protect(data, encrypt):
 def validated(values):
     result = {}
     for k, v in values.items():
+        if k == "layout" and isinstance(v, str):
+            v = OLD_LAYOUTS.get(v, v)
         valid = k in DEFAULTS and type(v) is type(DEFAULTS[k])
         if valid and k in CHOICES:
             valid = v in CHOICES[k]
         if valid and k in LIMITS:
             valid = LIMITS[k][0] <= v <= LIMITS[k][1]
-        if valid and k in ("color", "idleTint"):
+        if valid and k == "covers":
+            valid = all(name in LAYOUTS and mode in COVERS for name, mode in v.items())
+        if valid and k in ("color", "idleTint", "minimalText"):
             valid = re.fullmatch("#[a-fA-F0-9]{6}", v)
         if valid and k == "idleArt":
             valid = not v or (
@@ -210,6 +223,12 @@ class Music:
             True,
             None,
         )
+        self.session_start = clock()
+        self.journal = {False: [], True: []}
+        self.last_logged = {False: None, True: None}
+        self.journal_revision = 0
+        self.listener = ""
+        self.log_track()
         self.connection = self.folder / "spotify-session.bin"
         self.fresh_until = None
         refresh = ""
@@ -221,7 +240,7 @@ class Music:
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 self.message = "Session expirée. Reconnectez Spotify."
         self.spotify = Spotify(
-            self.client, refresh, self.vault, self.set_play, self.status
+            self.client, refresh, self.vault, self.set_play, self.status, profile=self.set_profile
         )
         if refresh:
             self.status("", True)
@@ -276,6 +295,10 @@ class Music:
                 return
             self.message = message
             if account is not None and account != self.account:
+                self.listener = ""
+                self.journal[True].clear()
+                self.last_logged[True] = None
+                self.journal_revision += 1
                 self.account = account
                 self.fresh_until = None
                 if account:
@@ -283,6 +306,25 @@ class Music:
                 else:
                     self.set_play("playing", f"demo-{self.index}", DEMO[self.index])
             self.touch()
+
+    def set_profile(self, name):
+        with self.cv:
+            if self.listener != name:
+                self.listener = name
+                self.touch()
+
+    def log_track(self):
+        if self.play == "idle":
+            self.last_logged[self.account] = None
+        if self.play != "playing" or not self.track or self.last_logged[self.account] == self.identity:
+            return
+        self.journal[self.account].append({
+            "seconds": max(0, int(self.clock() - self.session_start)),
+            "title": self.track.get("title", ""),
+            "artist": self.track.get("artist", ""),
+        })
+        self.last_logged[self.account] = self.identity
+        self.journal_revision += 1
 
     def set_play(self, play, identity, track, progress=0, *, artwork_only=False):
         with self.cv:
@@ -299,6 +341,7 @@ class Music:
             if play == "paused" and self.play != "paused":
                 self.paused = self.clock()
             self.play, self.identity, self.track = play, identity, track
+            self.log_track()
             self.schedule("change" if changed and play != "idle" else "")
 
     def schedule(self, event=""):
@@ -383,6 +426,10 @@ class Music:
                 cfg={k: cfg[k] for k in VISUAL},
                 track=track,
             )
+            layout = cfg["layout"]
+            frame["cfg"]["cover"] = cfg["covers"].get(layout, DEFAULT_COVERS.get(layout, "Pochette"))
+            if layout == "CMD":
+                frame["cfg"]["listener"] = (self.listener or "Invité") if self.account else ("Camille" if editor else "")
             # The editor may simulate playback. An OBS source only receives confirmed data.
             if self.play == "unknown" or (not editor and not self.account):
                 frame.update(
@@ -393,6 +440,7 @@ class Music:
                 frame.update(
                     settings=cfg,
                     account=self.account,
+                    journalRevision=self.journal_revision,
                     clientConfigured=bool(self.client),
                     message=self.message,
                     source="/obs/" + self.read_key,
@@ -405,6 +453,13 @@ ICONS = set(
 )
 FILES = {
     "editor.css",
+    "skins.css",
+    "appearance.css",
+    "color.js",
+    "color.css",
+    "canvas0.mp4",
+    "canvas1.mp4",
+    "canvas2.mp4",
     "widget.css",
     "widget.js",
     "editor.js",
@@ -425,7 +480,7 @@ def music_build():
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; "
-    "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    "media-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 
 
@@ -482,6 +537,14 @@ class Handler(BaseHTTPRequestHandler):
                 200, (ASSETS / page).read_bytes().replace(b"__MUSIC_BUILD__", music_build().encode()),
                 "text/html; charset=utf-8"
             )
+        if path == "/api/journal" and self.editor():
+            with music.cv:
+                journal = {
+                    "revision": music.journal_revision,
+                    "demo": not music.account,
+                    "entries": list(reversed(music.journal[music.account])),
+                }
+            return self.send_json(journal)
         editor = path == "/api/state" and self.editor()
         if editor or path == "/obs/" + music.read_key + "/state":
             try:
@@ -512,6 +575,7 @@ class Handler(BaseHTTPRequestHandler):
                     ".ttf": "font/ttf",
                     ".json": "application/json",
                     ".jpg": "image/jpeg",
+                    ".mp4": "video/mp4",
                 }[file.suffix],
                 True,
             )

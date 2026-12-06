@@ -4317,5 +4317,10 @@
   "Шрифты не найдены",
   "フォントが見つかりません",
   "未找到字体"
- ]
+ ],
+ "Journal du stream": ["Stream history", "Historial del directo", "История трансляции", "配信の再生履歴", "直播播放记录"],
+ "Depuis le début de la session": ["Since the start of this session", "Desde el inicio de la sesión", "С начала сеанса", "セッション開始から", "自本次会话开始"],
+ "Session de démonstration": ["Demo session", "Sesión de demostración", "Демонстрационный сеанс", "デモセッション", "演示会话"],
+ "Aucun morceau joué dans cette session.": ["No tracks played in this session.", "Aún no se ha reproducido ningún tema en esta sesión.", "В этом сеансе пока не звучали треки.", "このセッションの再生履歴はありません。", "本次会话尚无播放记录。"],
+ "Le lecteur CMD affiche le nom de votre profil Spotify sur le stream.": ["The CMD layout displays your Spotify profile name on stream.", "El diseño CMD muestra en el directo el nombre de tu perfil de Spotify.", "В режиме CMD имя вашего профиля Spotify видно на трансляции.", "CMD レイアウトでは配信に Spotify のプロフィール名が表示されます。", "CMD 样式会在直播中显示你的 Spotify 个人资料名称。"]
 }

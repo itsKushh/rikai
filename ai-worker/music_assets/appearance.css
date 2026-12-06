@@ -1,0 +1,46 @@
+.music-review-note{font-size:12px;line-height:1.55;color:var(--muted)}
+.skin-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.skin-picker.covers{grid-template-columns:repeat(4,minmax(0,1fr))}
+.skin-option{position:relative;min-width:0;cursor:pointer}
+.skin-option input{position:absolute;width:1px;height:1px;opacity:0}
+.skin-card{min-height:64px;border:1px solid var(--edge);border-radius:11px;display:flex;align-items:center;justify-content:space-between;flex-direction:column;gap:4px;padding:8px 2px 6px;background:var(--base);color:var(--muted);transition:background .22s var(--ease),border-color .22s var(--ease),color .22s var(--ease),transform .16s var(--ease)}
+.skin-name{font:500 10px/1.12 Inter,sans-serif;text-align:center;min-height:12px;font-style:normal;text-wrap:balance}
+.skin-option:hover .skin-card{color:var(--text);border-color:var(--muted)}.skin-option:active .skin-card{transform:translateY(.5px)}
+.skin-option input:checked + .skin-card{color:var(--text);background:var(--control);border-color:var(--muted);box-shadow:inset 0 1px #ffffff12}
+.skin-option input:focus-visible + .skin-card{outline:2px solid currentColor;outline-offset:2px}
+.sketch{--a:#a09eaa;--b:#686771;--s-title:#d1cfd6;--s-artist:#b9b6c0;position:relative;display:block;width:48px;height:26px;margin:auto 0;max-width:95%}
+.sketch>*{position:absolute;display:block;border-radius:2px;margin:0}
+.sketch b{background:var(--b);left:27%;top:24%;width:73%;height:52%}.sketch i{background:var(--a);left:0;top:24%;width:25%;height:52%}.sketch em{left:34%;top:40%;width:41%;height:2px;background:var(--s-title)}.sketch s{left:34%;top:55%;width:26%;height:1px;background:var(--s-artist)}
+.k-compact b{left:0;width:100%;height:36%;top:32%}.k-compact i{left:5%;top:38%;height:23%;width:13%}.k-compact em{left:25%;top:48%;width:32%}.k-compact s{left:62%;top:49%;width:23%}
+.k-poster b{left:30%;top:56%;width:40%;height:35%}.k-poster i{left:30%;top:2%;width:40%;height:58%}.k-poster em,.k-poster s{left:36%;top:68%;width:21%}.k-poster s{top:79%;width:14%}
+.k-vinyl i{width:32%;height:61%;left:34%;top:0;border-radius:3px}.k-vinyl b{left:18%;top:47%;width:64%;height:42%}.k-vinyl em,.k-vinyl s{top:58%}.k-vinyl s{top:72%}
+.k-offset b{left:14%;width:84%;top:34%;height:48%}.k-offset i{width:33%;height:62%;top:10%;left:2%}.k-offset em,.k-offset s{left:43%}.k-offset em{top:46%}.k-offset s{top:62%}
+/* Player thumbnails use the four tones of the original Rikai skeletons. */
+.k-cassette b{background:var(--b);inset:5% 11%;width:78%;height:90%}
+.k-cassette i{background:linear-gradient(0deg,var(--a) 45%,var(--s-artist) 45%);left:15%;width:70%;top:16%;height:59%}
+.k-cassette em,.k-cassette s{background:var(--b);border:1px solid var(--s-title);width:7px;height:7px;top:45%;border-radius:50%;left:30%}.k-cassette s{left:56%}
+.k-xp b{inset:5% 6%;width:88%;height:90%;background:linear-gradient(var(--a) 28%,var(--s-artist) 28% 32%,var(--b) 32%);border:1px solid var(--a)}
+.k-xp i{left:14%;top:46%;width:19%;height:32%;background:var(--a)}.k-xp em,.k-xp s{left:39%}.k-xp em{top:49%}.k-xp s{top:65%}
+.k-cmd b{inset:19% 1%;width:98%;height:62%;background:var(--b);border-top:3px solid var(--a)}
+.k-cmd i{background:none;left:8%;top:34%;width:auto;height:auto;color:var(--s-title);font:8px/1 monospace}.k-cmd i::before{content:'>'}.k-cmd em,.k-cmd s{left:27%}.k-cmd em{top:46%}.k-cmd s{top:62%}
+.k-discord b{inset:8% 2%;width:96%;height:84%;background:var(--b);border-radius:4px}.k-discord i{left:9%;top:39%;width:24%;height:41%;background:var(--a)}.k-discord em,.k-discord s{left:43%}.k-discord b::before{content:'';position:absolute;left:7%;top:11%;width:20%;height:2px;background:var(--s-title)}
+.k-minimal b,.k-minimal i,.k-minimal s{display:none}.k-minimal em{left:50%;top:50%;width:48%;height:3px;transform:translate(-50%,-50%)}
+.covers .sketch{height:25px;width:33px}.covers .sketch>*{display:none}.covers .sketch b{display:block;width:22px;height:22px;left:5px;top:1px}
+.k-image b{background:linear-gradient(145deg,transparent 58%,#a8a3ab 59%),linear-gradient(34deg,#807b88 50%,#49464d 51%)}.k-canvas b{background:#6e6977}.k-canvas b:after{content:'';position:absolute;left:9px;top:6px;border-left:7px solid #e6e2ec;border-block:5px solid transparent}
+.k-disc b{border-radius:50%;background:radial-gradient(circle,#26252a 0 9%,#b4aab2 10% 27%,#545159 29% 42%,#76717a 45% 48%,#504d54 50% 65%,#79757c 68%)}.k-none b{border:1px dashed #817d88;background:linear-gradient(135deg,transparent 46%,#85808d 48% 51%,transparent 53%)}
+#music-dialog{max-height:min(80dvh,620px);border-radius:16px;box-shadow:0 18px 70px #0007}
+#music-dialog[open]{animation:rk-sheet .25s cubic-bezier(.15,.72,.24,1)}
+#music-dialog::backdrop{background:#0b0b1070;backdrop-filter:blur(8px)}
+#music-dialog[open]::backdrop{animation:rk-scrim .25s ease-out}
+@keyframes rk-sheet{from{opacity:0;transform:translateY(7px) scale(.988)}}
+@keyframes rk-scrim{from{opacity:0}}
+#stream-entries{list-style:none;padding:0;margin:0;overflow:auto;max-height:52dvh;scrollbar-color:#58575e transparent;scrollbar-width:thin}
+#stream-entries li{display:flex;align-items:center;gap:12px;padding:6px 1px;line-height:18px;border-top:1px solid var(--edge)}
+#stream-entries time{flex:none;white-space:nowrap;font:11px/18px Consolas,monospace;color:var(--muted);font-variant-numeric:tabular-nums}
+.journal-track{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1}
+.journal-track :is(strong,small){min-width:min(5ch,30%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:18px}
+.journal-track strong{font-size:13px;font-weight:600}.journal-track small{font-size:12px;color:var(--muted)}
+.journal-dot{flex:none;color:var(--muted)}
+@media(min-width:1050px){.music-layout{grid-template-columns:minmax(400px,.93fr) minmax(390px,1.12fr)}.skin-card{min-height:68px}.skin-name{font-size:11px}}
+@media(max-width:700px){.spotify-page .pagehead{gap:7px;flex-wrap:wrap}.music-stage{min-height:245px}.music-stage .mw-viewport{inset:13px}.music-stage .music-widget{height:calc(var(--h)*var(--u))}.skin-card{min-height:61px}}
+@media(prefers-reduced-motion:reduce){#music-dialog[open],#music-dialog[open]::backdrop{animation:none}.skin-card{transition:none}}

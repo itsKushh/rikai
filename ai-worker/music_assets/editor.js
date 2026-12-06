@@ -62,6 +62,7 @@ const tabIcons = {
   Visibilité: "clock-rotate-anticlockwise",
 };
 const options = {
+  greeting: terminalGreetings,
   direction: ["Horaire", "Antihoraire"],
   tone: ["Sombre", "Clair"],
   font: window.rikaiFonts || ["Inter", "Segoe UI", "Arial"],
@@ -160,15 +161,21 @@ function dependent(key, shown, contents) {
     "</div>"
   );
 }
-function layoutChoices() {
-  const tiles = Object.entries(widgetLayouts).map(([name, layout]) =>
-    '<label class="layout-tile"><input type="radio" name="widget-layout" value="' + esc(name) + '"' +
-    (cfg.layout === name ? ' checked' : '') + '><span class="layout-card"><span class="layout-thumb">' +
-    '<span aria-hidden="true" class="mw-miniature" data-layout="' + layout.id + '" data-disc="' + !!layout.vinyl + '">' +
-    '<span class="mw-cover"></span><span class="mw-info"><span class="mw-copy"></span></span></span></span>' +
-    '<span class="layout-name">' + esc(tr(name)) + '</span></span></label>'
-  ).join("");
-  return '<div class="layout-choices" role="radiogroup" aria-label="' + esc(tr("Apparence du widget")) + '">' + tiles + '</div>';
+function currentCover() {
+  return cfg.covers[cfg.layout] || defaultCovers[cfg.layout] || "Pochette";
+}
+function skinChoices(player) {
+  const values = player ? Object.keys(widgetLayouts) : coverModes;
+  const selected = player ? cfg.layout : currentCover();
+  const group = player ? "widget-layout" : "widget-cover";
+  const label = player ? "Apparence du lecteur" : "Apparence de la pochette";
+  const tiles = values.map((value, i) => {
+    const id = player ? widgetLayouts[value].id : ["image", "canvas", "disc", "none"][i];
+    return '<label class="skin-option"><input type="radio" name="' + group + '" value="' + esc(value) + '"' +
+      (selected === value ? " checked" : "") + '><span class="skin-card"><span aria-hidden="true" class="sketch k-' + id +
+      '"><b></b><i></i><em></em><s></s></span><span class="skin-name">' + esc(tr(value)) + '</span></span></label>';
+  }).join("");
+  return '<div class="skin-picker ' + (player ? "players" : "covers") + '" role="radiogroup" aria-label="' + esc(tr(label)) + '">' + tiles + '</div>';
 }
 function controls() {
   if (tab === "Animations") {
@@ -233,45 +240,27 @@ function controls() {
       )
     );
   }
-  return (
-    section(
-      "Disposition",
-      layoutChoices() + toggle("Indicateur de lecture animé", "indicator") +
-        (cfg.layout === "Classique" ? range("Espacement des panneaux", "gap", 0, 16, 1, "px") : ""),
-    ) +
-    section(
-      "Pochette",
-      toggle("Halo derrière la pochette", "glow") +
-        (widgetLayouts[cfg.layout]?.vinyl
-          ? toggle("Faire tourner le disque", "spin") +
-            dependent("spin", cfg.spin, field("Sens de rotation", "direction"))
-          : ""),
-    ) +
-    section(
-      "Fond du panneau",
-      field("Thème du widget", "tone") +
-        toggle("Couleur de la pochette", "dynamic") +
-        dependent(
-          "dynamic",
-          !cfg.dynamic,
-          '<label class="field">' +
-            esc(tr("Teinte personnalisée")) +
-            '<input type="color" data-color value="' +
-            esc(cfg.color) +
-            '"></label>',
-        ) +
-        toggle("Fond de pochette flouté", "blur"),
-    ) +
-    section(
-      "Typographie",
-      field("Famille de caractères", "font") +
-        "<div>" +
-        button("Charger les polices installées", "fonts", "text", "link") +
-        "</div>" +
-        range("Taille du titre", "size", 14, 28, 1, "px") +
-        range("Taille de l’artiste", "artistSize", 10, 18, 1, "px"),
-    )
-  );
+  const layoutId = widgetLayouts[cfg.layout].id, cover = currentCover();
+  const themed = ["cassette", "xp", "cmd", "discord"].includes(layoutId);
+  const minimal = layoutId === "minimal";
+  const art = skinChoices(false)
+    + (cover === "Canvas" ? '<small class="music-review-note" data-canvas-note></small>' : "")
+    + (cover === "Vinyle" ? toggle("Faire tourner le disque", "spin") + dependent("spin", cfg.spin, field("Sens de rotation", "direction")) : "")
+    + (!minimal && cover !== "Aucune" ? toggle("Halo derrière la pochette", "glow") : "")
+    + (!minimal && !themed && cover !== "Aucune" ? toggle("Fond de pochette flouté", "blur") : "");
+  const colors = field("Thème du widget", "tone") + toggle("Couleur de la pochette", "dynamic")
+    + dependent("dynamic", !cfg.dynamic, colorField("color"));
+  const textControls = (themed ? "" : field("Famille de caractères", "font") + "<div>" + button("Charger les polices installées", "fonts", "text", "link") + "</div>")
+    + (minimal ? colorField("minimalText") : "") + range("Taille du titre", "size", 14, 28, 1, "px")
+    + range("Taille de l’artiste", "artistSize", 10, 18, 1, "px");
+  return section("Apparence du lecteur", skinChoices(true)) + section("Apparence de la pochette", art)
+    + (themed || minimal ? "" : section("Couleurs", colors))
+    + (layoutId === "cmd" ? section("Invite de commandes", field("Message du terminal", "greeting")
+      + '<small class="music-review-note">' + esc(tr("Le lecteur CMD affiche le nom de votre profil Spotify sur le stream.")) + "</small>") : "")
+    + section("Texte", textControls)
+    + (["minimal", "xp", "cmd"].includes(layoutId) ? "" : section("Lecture", toggle("Indicateur de lecture animé", "indicator")
+      + (layoutId === "classic" && cover !== "Aucune" ? range("Espacement des panneaux", "gap", 0, 16, 1, "px") : "")));
+
 }
 function updateControls() {
   $("#controls").innerHTML = controls();
@@ -318,6 +307,7 @@ function layout() {
     "</h1><p>" +
     esc(tr("Personnalisez le widget musical de votre scène OBS.")) +
     '</p></div><div class="actions">' +
+    tool("Journal du stream", "journal", "clock-rotate-anticlockwise") +
     (frame.clientConfigured && !frame.account
       ? tool("Changer d’application Spotify", "application", "sliders-3-vertical")
       : "") +
@@ -406,7 +396,11 @@ function paint(event = "", preview = false) {
       art: cfg.idleArt,
       tint: cfg.idleTint,
     };
-  widgetView(root, { track, cfg, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
+  const note = $("[data-canvas-note]");
+  if (note) note.textContent = tr(!track.spotify && /^\/asset\/cover[0-2]\.jpg$/.test(track.art)
+    ? "Boucle vidéo de démonstration." : "Ce morceau ne fournit pas de vidéo. La pochette prend le relais.");
+  const visual = {...cfg, cover:currentCover(), listener: frame.account ? frame.cfg.listener : "Camille"};
+  widgetView(root, { track, cfg:visual, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
   const status = tr(
     { playing: "En lecture", paused: "En pause", idle: "Aucune lecture", unknown: "En attente de Spotify" }[
@@ -447,7 +441,9 @@ function apply(frameNew) {
     newLayout = first || frameNew.account !== frame.account || frameNew.clientConfigured !== frame.clientConfigured;
   const event =
     !first && frame.sequence !== frameNew.sequence ? frameNew.event : "";
+  const journalChanged = frame?.journalRevision !== frameNew.journalRevision;
   frame = frameNew;
+  if (journalChanged && journalOpen) refreshJournal();
   revision = frame.rev;
   if (frame.message && frame.message !== lastMessage) {
     accountDialog("closed");
@@ -461,7 +457,7 @@ function apply(frameNew) {
     if (first) window.ipc?.postMessage("music-ready");
     if (frame.account) accountDialog("closed");
   } else {
-    if (Object.keys(cfg).some(k => cfg[k] !== previous[k])) {
+    if (Object.keys(cfg).some(k => k === "covers" ? JSON.stringify(cfg.covers) !== JSON.stringify(previous.covers) : cfg[k] !== previous[k])) {
       closeMenu(false);
       updateControls();
     }
@@ -484,8 +480,7 @@ function change(key, value, rebuild = false) {
   cfg[key] = value;
   patches.set(key, value);
   dirty.set(key, value);
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(flush, 90);
+  if (!saveTimer) saveTimer = setTimeout(flush, 90);
   if (rebuild) updateControls();
   paint();
 }
@@ -502,6 +497,7 @@ async function post(path, data) {
   return r.json();
 }
 async function flush() {
+  clearTimeout(saveTimer); saveTimer = 0;
   if (saving || !patches.size) return;
   saving = true;
   const batch = new Map(patches);
@@ -595,12 +591,46 @@ function dialog(title, body) {
     "</div>";
   if (!d.open) d.showModal();
 }
+let journalOpen = false, journalRequest = 0;
+async function refreshJournal() {
+  const request = ++journalRequest;
+  try {
+    const response = await fetch("/api/journal", {headers, cache:"no-store"});
+    if (!response.ok) throw Error();
+    const {entries, demo} = await response.json();
+    if (!journalOpen || request !== journalRequest) return;
+    if (window.ipc) {
+      window.ipc.postMessage("music-journal:" + JSON.stringify({entries, demo}));
+      return;
+    }
+    const list = $("#stream-entries");
+    if (!list) return;
+    $("#stream-session").textContent = tr(demo ? "Session de démonstration" : "Depuis le début de la session");
+    list.innerHTML = entries.length ? entries.map(({seconds, title, artist}) => {
+      const elapsed = [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60].map(n => String(n).padStart(2, "0")).join(":");
+      const name = esc(title), by = esc(artist);
+      return '<li><time>'+elapsed+'</time><span class="journal-track"><strong dir="auto" title="'+name+'">'+name+'</strong>'
+        +(name && by ? '<span aria-hidden="true" class="journal-dot">·</span>' : '')+'<small dir="auto" title="'+by+'">'+by+'</small></span></li>';
+    }).join("") : '<li>'+esc(tr("Aucun morceau joué dans cette session."))+'</li>';
+  } catch { if (journalOpen && request === journalRequest) notify("Service musical indisponible"); }
+}
+function openJournal() {
+  journalOpen = true;
+  if (window.ipc) window.ipc.postMessage("music-dialog:journal");
+  else dialog("Journal du stream", '<small id="stream-session"></small><ol id="stream-entries"></ol>');
+  refreshJournal();
+}
+window.musicJournalClosed = () => { journalOpen = false; journalRequest++; };
+$("#music-dialog").addEventListener("close", window.musicJournalClosed);
 function accountDialog(kind) {
   if (window.ipc) {
     window.ipc.postMessage("music-dialog:" + kind);
     return;
   }
-  if (kind === "closed") return $("#music-dialog").close();
+  if (kind === "closed") {
+    if (!journalOpen) $("#music-dialog").close();
+    return;
+  }
   if (kind === "account")
     return dialog(
       "Compte Spotify",
@@ -614,7 +644,7 @@ function accountDialog(kind) {
 // Capture on intent so the native backdrop is usually ready before the click.
 for (const event of ["pointerover", "focusin", "pointerdown"]) {
   document.addEventListener(event, (e) => {
-    if (e.target.closest('[data-act="account"],[data-choice="font"]'))
+    if (e.target.closest('[data-act="account"],[data-act="journal"],[data-choice="font"]'))
       window.ipc?.postMessage("music-prepare-dialog");
   });
 }
@@ -768,6 +798,7 @@ document.addEventListener("click", async (e) => {
     if (!a) return;
     if (a.startsWith("test-")) return testMotion(a.slice(5));
     if (a === "track") await post("track", {});
+    if (a === "journal") return openJournal();
     if (a === "account") await account();
     if (a === "application") showApplication();
     if (a === "dashboard") await post("dashboard", {});
@@ -813,9 +844,10 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target,
     k = t.dataset.range;
-  if (t.name === "widget-layout" && t.checked) {
-    change("layout", t.value, true);
-    document.querySelector('.layout-tile input:checked')?.focus({ preventScroll: true });
+  if ((t.name === "widget-layout" || t.name === "widget-cover") && t.checked) {
+    if (t.name === "widget-layout") change("layout", t.value, true);
+    else change("covers", {...cfg.covers, [cfg.layout]: t.value}, true);
+    document.querySelector('input[name="' + t.name + '"]:checked')?.focus({preventScroll:true});
     return;
   }
   if (k) {
@@ -827,7 +859,6 @@ document.addEventListener("input", (e) => {
     t.previousElementSibling.querySelector("output").textContent =
       t.value + " " + t.dataset.unit;
   }
-  if (t.hasAttribute("data-color")) change("color", t.value);
   if (t.dataset.text) change(t.dataset.text, t.value);
   if (t.dataset.check) {
     const key = t.dataset.check;
@@ -916,6 +947,7 @@ document.addEventListener("keydown", (event) => {
     event.isComposing ||
     menu ||
     $("#music-dialog").open ||
+    event.target.closest("rikai-color") ||
     event.target.closest(
       "input:not([type=range]):not([type=checkbox]),textarea,[contenteditable=true]",
     )

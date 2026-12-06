@@ -129,7 +129,7 @@
   background: var(--mw-bg);
   box-shadow: inset 0 0 0 1px #ffffff12;
   transition: left var(--morph), top var(--morph), width var(--morph), height var(--morph),
-    border-radius var(--morph), background-color var(--morph);
+    border-radius var(--morph), background-color var(--morph), box-shadow var(--morph);
 }
 :is(.music-widget, .mw-miniature)[data-layout="poster"] :is(.mw-cover, .mw-halo) {
   border-bottom-left-radius: 0;
@@ -178,8 +178,8 @@
   top: calc(50% + var(--title-font) * .62 + var(--u));
   font-size: var(--artist-font); line-height: 1.28; color: var(--mw-sub);
 }
-:is(.music-widget, .mw-miniature)[data-layout="compact"] .mw-title { top: 50%; width: var(--inline-title); }
-:is(.music-widget, .mw-miniature)[data-layout="compact"] .mw-artist {
+:is(.music-widget, .mw-miniature):is([data-layout="compact"],[data-layout="minimal"]) .mw-title { top: 50%; width: var(--inline-title); }
+:is(.music-widget, .mw-miniature):is([data-layout="compact"],[data-layout="minimal"]) .mw-artist {
   top: 50%; left: calc(var(--inline-title) + var(--gutter)); width: calc(100% - var(--inline-title) - var(--gutter));
 }
 /* Reserve a slot within the panel so the bars never obscure the text or artwork. */

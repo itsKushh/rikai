@@ -178,6 +178,108 @@ impl Desk {
             && self.music.last_dialog.is_none()
     }
 
+    fn music_journal(&self, cx: &Context<Self>) -> Div {
+        let p = *cx.global::<Palette>();
+        let journal = self.music.journal.clone();
+        let body = if journal.entries.is_empty() {
+            div()
+                .py_2()
+                .text_color(rgb(p.muted))
+                .child(tr("Aucun morceau joué dans cette session."))
+        } else {
+            let count = journal.entries.len();
+            let list = uniform_list(
+                "music-journal-list",
+                count,
+                cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                    range
+                        .map(|index| {
+                            let entry = &journal.entries[index];
+                            let secs = entry.seconds;
+                            let stamp = format!(
+                                "{:02}:{:02}:{:02}",
+                                secs / 3600,
+                                secs / 60 % 60,
+                                secs % 60
+                            );
+                            let hint = format!("{} · {}", entry.title, entry.artist);
+                            row()
+                                .id(("journal-entry", index))
+                                .h(px(32.))
+                                .w_full()
+                                .gap(px(6.))
+                                .border_t_1()
+                                .border_color(rgb(p.edge))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .mr(px(6.))
+                                        .text_size(px(11.))
+                                        .font_family("Consolas")
+                                        .text_color(rgb(p.muted))
+                                        .child(stamp),
+                                )
+                                .when(!entry.title.is_empty(), |d| {
+                                    d.child(raw_label(entry.title.clone()).min_w_0().truncate())
+                                })
+                                .when(!entry.title.is_empty() && !entry.artist.is_empty(), |d| {
+                                    d.child(
+                                        div().flex_shrink_0().text_color(rgb(p.muted)).child("·"),
+                                    )
+                                })
+                                .when(!entry.artist.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(12.))
+                                            .text_color(rgb(p.muted))
+                                            .child(entry.artist.clone()),
+                                    )
+                                })
+                                .tooltip(move |_, cx| cx.new(|_| ControlHint(hint.clone())).into())
+                        })
+                        .collect()
+                }),
+            )
+            .track_scroll(&self.music.journal_scroll)
+            .h(px((count.min(9) * 32) as f32))
+            .flex_1();
+            div().flex().child(list).child(scroller::rail(
+                scroller::Axis::Content(self.music.journal_scroll.0.borrow().base_handle.clone()),
+                "Journal du stream",
+                self.scroll_grab.clone(),
+                p,
+            ))
+        };
+        col()
+            .gap_3()
+            .child(
+                row()
+                    .justify_between()
+                    .child(label("Journal du stream"))
+                    .child(button(
+                        "Fermer",
+                        Button::Quiet,
+                        Some("xmark"),
+                        true,
+                        cx,
+                        |s, _| {
+                            s.music.overlay = None;
+                            Ok(())
+                        },
+                    )),
+            )
+            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
+                if self.music.journal.demo {
+                    "Session de démonstration"
+                } else {
+                    "Depuis le début de la session"
+                },
+            )))
+            .child(body)
+    }
+
     fn music_overlay_panel(
         &self,
         overlay: music::Overlay,
@@ -210,7 +312,9 @@ impl Desk {
         }
         let p = *cx.global::<Palette>();
         let account = overlay == Overlay::Account;
-        let title = if account {
+        let title = if overlay == Overlay::Journal {
+            "Journal du stream"
+        } else if account {
             "Compte Spotify"
         } else {
             "Connecter Spotify"
@@ -227,28 +331,36 @@ impl Desk {
             .gap_3()
             .w(px(420.))
             .max_w(relative(0.92))
-            .child(label(title))
-            .when(!account, |d| {
+            .when(overlay == Overlay::Journal, |d| {
+                d.child(self.music_journal(cx))
+            })
+            .when(overlay != Overlay::Journal, |d| d.child(label(title)))
+            .when(overlay == Overlay::Waiting, |d| {
                 d.child(raw_label(tr(
                     "Terminez la connexion dans votre navigateur.",
                 )))
+                .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
+                    "Le lecteur CMD affiche le nom de votre profil Spotify sur le stream.",
+                )))
             })
-            .child(
-                row()
-                    .justify_end()
-                    .child(action("Fermer", false, cx, |s, _| {
-                        s.music.overlay = None;
-                        Ok(())
-                    }))
-                    .when(account, |d| {
-                        d.child(action("Déconnecter Spotify", true, cx, |s, _| {
-                            if let Some(view) = &s.music.surface {
-                                view.disconnect();
-                            }
+            .when(overlay != Overlay::Journal, |d| {
+                d.child(
+                    row()
+                        .justify_end()
+                        .child(action("Fermer", false, cx, |s, _| {
+                            s.music.overlay = None;
                             Ok(())
                         }))
-                    }),
-            );
+                        .when(account, |d| {
+                            d.child(action("Déconnecter Spotify", true, cx, |s, _| {
+                                if let Some(view) = &s.music.surface {
+                                    view.disconnect();
+                                }
+                                Ok(())
+                            }))
+                        }),
+                )
+            });
         preferences_panel::overlay(
             visibility,
             sheet,
@@ -900,6 +1012,12 @@ impl Render for Desk {
             .overlay
             .filter(|_| page == Page::Music && !drawer && !modal && !self.busy());
         let account_dialog = music_overlay.filter(|o| !matches!(o, music::Overlay::Fonts(_)));
+        if self.music.watching_journal && self.music.overlay != Some(music::Overlay::Journal) {
+            self.music.watching_journal = false;
+            if let Some(view) = &self.music.surface {
+                view.journal_closed();
+            }
+        }
         if account_dialog.is_some() {
             self.music.last_dialog = account_dialog;
         }
@@ -1051,7 +1169,11 @@ impl Render for Desk {
                     || s.project_form.is_some()
                     || matches!(
                         s.music.overlay,
-                        Some(music::Overlay::Account | music::Overlay::Waiting)
+                        Some(
+                            music::Overlay::Account
+                                | music::Overlay::Waiting
+                                | music::Overlay::Journal
+                        )
                     )
                 {
                     let modal = if s.release_was_open {

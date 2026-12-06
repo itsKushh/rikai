@@ -153,6 +153,15 @@ def press(key):
 def verify_native_overlays(page, handle, out):
     user = ctypes.windll.user32
     user.SetForegroundWindow(handle)
+    with page.expect_response(lambda response: response.url.endswith("/api/journal")) as journal:
+        page.get_by_role("button", name="Journal du stream").click()
+    wait_editor(handle, False)
+    entries = journal.value.json()["entries"]
+    assert [entry["title"] for entry in entries[:2]] == ["Clair de Terre", "Lisière"], entries
+    time.sleep(0.45)
+    native_frame(handle).save(out / "journal.png")
+    press(0x1B)
+    wait_editor(handle, True)
     # Exercise first-use configuration, then verify the usual one-click OAuth flow.
     # This Windows UI check intercepts the external browser launch only.
     requests = []
@@ -270,7 +279,7 @@ def verify_widget_layouts(page, obs, player, out):
     assert root.locator(".mw-image").evaluate("e => getComputedStyle(e).backgroundImage.includes('i.scdn.co')")
     assert "Spotify" not in root.inner_text()
     obs.evaluate("window.originalCover = document.querySelector('.mw-cover')")
-    for label, style in [("Compact", "compact"), ("Affiche", "poster"), ("Vinyle", "vinyl"), ("Vinyle décalé", "offset"), ("Classique", "classic")]:
+    for label, style in [("Compact", "compact"), ("Affiche", "poster"), ("Superposé", "vinyl"), ("Décalé", "offset"), ("Classique", "classic")]:
         select_layout(page, label)
         expect(root).to_have_attribute("data-layout", style)
         obs.wait_for_timeout(650)
@@ -337,6 +346,24 @@ def verify_widget_layouts(page, obs, player, out):
     expect(root.locator(".mw-meter")).to_have_css("opacity", "0.8")
     player.update(title="Reprise", artist="Artiste test")
     expect(obs.locator(".mw-artist")).to_have_attribute("data-scroll", "false", timeout=14000)
+
+    select_layout(page, "CMD")
+    expect(root.locator(".term-path").first).to_have_text(r"C:\Users\Camille", timeout=14000)
+    expect(root.locator(".term-command")).to_have_text("echo Bonne écoute !")
+    select_layout(page, "Ultra minimaliste")
+    expect(root).to_have_attribute("data-cover", "Aucune")
+    page.locator('rikai-color[data-key="minimalText"] .rk-color-trigger').click()
+    page.get_by_role("button", name="Lavande").click()
+    expect(root.locator(".mw-title strong")).to_have_css("color", "rgb(187, 173, 255)")
+    page.get_by_role("button", name="Fermer le sélecteur").click()
+    select_layout(page, "Discord")
+    expect(root).to_have_attribute("data-layout", "discord")
+    expect(root.locator(".guild-lights i")).to_have_count(3)
+    obs.wait_for_timeout(650)
+    art, panel = (root.locator(selector).bounding_box() for selector in (".mw-cover", ".activity-card"))
+    assert abs(art["y"] - panel["y"]) < 1 and abs(art["height"] - panel["height"]) < 1
+    root.screenshot(path=out / "widget-discord.png", omit_background=True)
+    select_layout(page, "Compact")
 
 
 def verify_widget_motions(page, obs, player):

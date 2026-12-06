@@ -71,6 +71,11 @@ class MusicTests(unittest.TestCase):
             "/asset/editor.js",
         ]:
             self.assertEqual(requests.get(base + endpoint).status_code, 200)
+        journal = base + "/api/journal"
+        self.assertEqual(requests.get(journal).status_code, 404)
+        self.assertEqual(requests.get(journal, headers={"X-Rikai-Editor": self.music.read_key}).status_code, 404)
+        entries = requests.get(journal, headers=editor).json()["entries"]
+        self.assertEqual(entries[0]["title"], self.music.track["title"])
         result = requests.post(
             base + "/api/settings",
             headers=editor,
@@ -153,6 +158,47 @@ class MusicTests(unittest.TestCase):
         m.spotify.disconnect()
         hidden()
 
+    def test_legacy_cover_migration_and_per_layout_choices(self):
+        m = self.music
+        m.change({"layout": "Vinyle décalé"})
+        self.assertEqual(m.snapshot(-1, True)["cfg"]["layout"], "Décalé")
+        saved = self.folder / "widget.json"
+        payload = json.loads(saved.read_text())
+        payload["settings"]["layout"] = "Vinyle"
+        payload["settings"].pop("covers")
+        saved.write_text(json.dumps(payload))
+        m = Music(self.folder)
+        self.assertEqual(m.snapshot(-1, True)["cfg"]["cover"], "Vinyle")
+        self.assertEqual(m.read_key, self.music.read_key)
+        m.change({"covers": {"Superposé": "Canvas", "Discord": "Aucune"}})
+        m.change({"layout": "Discord"})
+        self.assertEqual(m.snapshot(-1, True)["cfg"]["cover"], "Aucune")
+        m.change({"layout": "Superposé"})
+        self.assertEqual(Music(self.folder).snapshot(-1, True)["cfg"]["cover"], "Canvas")
+
+    def test_stream_history_and_profile_are_scoped(self):
+        m = self.music
+        m.demo("play")
+        m.demo("play")
+        self.assertEqual(len(m.journal[False]), 1)
+        m.status("", True)
+        m.change({"layout": "CMD"})
+        m.set_profile("Chloé")
+        self.now += 3
+        t = {"title": "Titre", "artist": "Artiste"}
+        m.set_play("playing", "a", t)
+        m.set_play("unknown", "", None)
+        m.set_play("playing", "a", t)
+        m.set_play("paused", "a", t)
+        self.assertEqual(m.journal[True], [{"seconds": 3, **t}])
+        self.assertEqual(m.snapshot(-1, False)["cfg"]["listener"], "Chloé")
+        m.change({"layout": "Compact"})
+        self.assertNotIn("listener", m.snapshot(-1, False)["cfg"])
+        self.assertNotIn("journalRevision", m.snapshot(-1, False))
+        m.status("", False)
+        self.assertFalse(m.journal[True])
+        self.assertEqual(m.listener, "")
+
     def test_timers_track_changes_and_idle(self):
         m = self.music
         m.change({"onlyChange": True, "showFor": 3, "pauseDelay": 1})
@@ -196,6 +242,8 @@ class MusicTests(unittest.TestCase):
                 )
 
             def get(self, url, **kwargs):
+                if url != PLAYER:
+                    return Response({"display_name": "Camille"})
                 self.endpoint, self.headers = url, kwargs["headers"]
                 return self.response
 
@@ -206,7 +254,7 @@ class MusicTests(unittest.TestCase):
         sp.http = http
         cb = "http://127.0.0.1:43821/"
         query = parse_qs(urlsplit(sp.begin("a" * 32, cb)).query)
-        self.assertEqual(query["scope"], ["user-read-currently-playing"])
+        self.assertEqual(set(query["scope"][0].split()), {"user-read-currently-playing", "user-read-private"})
         self.assertEqual(query["code_challenge_method"], ["S256"])
         with self.assertRaises(ValueError):
             sp.callback({"code": "bad", "state": "wrong"})

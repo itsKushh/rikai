@@ -1,0 +1,41 @@
+rikai-color{display:block;min-width:0}
+.rk-color-trigger.choice{display:flex;align-items:center;gap:10px;width:100%;text-align:left}
+.rk-swatch,.rk-presets button::before{border-radius:5px;border:1px solid #80808866}
+.rk-swatch{flex:0 0 18px;height:18px;background:var(--rk-current)}
+.rk-hex-value{flex:1;font:500 12px/1.2 Consolas,'Courier New',monospace;letter-spacing:.035em}
+.rk-color-trigger .ic{margin-left:auto;transition:rotate .22s var(--ease)}
+.rk-color-trigger[aria-expanded=true] .ic{rotate:180deg}
+.rk-color-panel{
+  position:fixed;inset:auto;margin:0;width:min(270px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;
+  padding:12px;border:1px solid var(--edge);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 10px 32px #0005,inset 0 1px var(--rim);
+  opacity:0;transform:translateY(3px) scale(.98);transform-origin:left var(--origin,top);
+  transition:opacity .2s var(--ease),transform .23s var(--ease),display .23s allow-discrete,overlay .23s allow-discrete;
+}
+.rk-color-panel:popover-open{display:grid;gap:11px;opacity:1;transform:none}
+@starting-style{.rk-color-panel:popover-open{opacity:0;transform:translateY(3px) scale(.98)}}
+.rk-color-heading,.rk-hex-row,.rk-presets{display:flex;align-items:center}
+.rk-color-heading{height:24px;justify-content:space-between}
+.rk-color-heading strong{font-size:13px;font-weight:600}
+.rk-color-heading .rk-close{width:26px;height:26px;min-height:0;padding:5px}
+.rk-spectrum{position:relative;touch-action:none;height:128px;border-radius:8px;cursor:crosshair;
+  background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent),hsl(var(--rk-hue) 100% 50%);
+  box-shadow:inset 0 0 0 1px #80808842}
+.rk-spectrum i{position:absolute;pointer-events:none;left:var(--rk-x);top:var(--rk-y);transform:translate(-50%,-50%);
+  width:13px;height:13px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px #0008,0 1px 3px #0008;background:var(--rk-current)}
+.rk-spectrum i{left:clamp(6.5px,var(--rk-x),calc(100% - 6.5px));top:clamp(6.5px,var(--rk-y),calc(100% - 6.5px))}
+.rk-sr{position:absolute;width:1px!important;height:1px!important;min-height:0!important;clip-path:inset(50%);overflow:hidden;white-space:nowrap;pointer-events:none}
+.rk-spectrum:has(:focus-visible),.rk-hue:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.rk-color-panel input.rk-hue{width:100%;padding:0;margin:0;min-height:18px;height:18px;appearance:none;background:transparent;border:0;box-shadow:none;cursor:pointer}
+.rk-hue::-webkit-slider-runnable-track{height:7px;border-radius:5px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.rk-hue::-moz-range-track{height:7px;border-radius:5px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.rk-hue::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border:2px solid #fff;border-radius:50%;margin-top:-3.5px;background:hsl(var(--rk-hue) 100% 50%);box-shadow:0 0 0 1px #0008,0 1px 4px #0006}
+.rk-hue::-moz-range-thumb{width:11px;height:11px;border:2px solid #fff;border-radius:50%;background:hsl(var(--rk-hue) 100% 50%)}
+.rk-hex-row{gap:12px;font-size:12px;color:var(--muted)}
+.rk-color-panel input.rk-hex{flex:1;text-align:right;font:500 12px/1.25 Consolas,monospace;letter-spacing:.035em;height:30px;min-height:30px;background:var(--base);color:var(--text);border-radius:7px;border:1px solid var(--edge);padding:0 9px}
+.rk-hex[aria-invalid=true]{outline:1px solid #dd9b9b}
+.rk-color-error{font-size:11px;line-height:1.35;color:var(--text)}
+.rk-presets{gap:5px}
+.rk-color-panel .rk-presets button{display:grid;place-items:center;position:relative;flex:1;height:26px;min-height:26px;min-width:0;border:1px solid transparent;border-radius:7px;padding:3px;box-shadow:none;background:transparent;transition:border-color .18s var(--ease),background .18s var(--ease)}
+.rk-presets button::before{content:'';width:100%;height:100%;background:var(--preset);border-radius:4px}
+.rk-presets button:hover{background:var(--hover)}.rk-presets button[aria-pressed=true]{border-color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.rk-color-panel,.rk-color-trigger .ic,.rk-presets button{transition:none}}

@@ -76,6 +76,8 @@ def spotify_fixture(root):
         def do_GET(self):
             if self.path in ("/image/0", "/image/1"):
                 return self.respond(covers[int(self.path[-1])], "image/jpeg")
+            if self.path == "/v1/me":
+                return self.respond({"display_name": "Camille"})
             if self.path.split("?")[0] != "/v1/me/player/currently-playing":
                 return self.send_error(404)
             title = player["title"]

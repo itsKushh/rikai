@@ -117,6 +117,7 @@ enum Event {
     MusicFontCatalog(Arc<[String]>),
     MusicReady,
     MusicDialog(Option<music::Overlay>),
+    MusicJournal(music::Journal),
     MusicFontPicker(f32, f32),
     MusicPrepareBackdrop,
     MusicBackdrop(u64, Option<Arc<RenderImage>>),
@@ -827,13 +828,26 @@ impl Desk {
             }
             Event::MusicBackdrop(id, bytes) => self.receive_music_backdrop(id, bytes),
             Event::MusicCopy(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
+            Event::MusicJournal(journal) => {
+                if self.music.overlay == Some(music::Overlay::Journal) {
+                    self.music.journal = Arc::new(journal);
+                }
+            }
             Event::MusicDialog(overlay) => {
                 if self.page == Page::Music
                     && !self.release_was_open
                     && self.confirmation.is_none()
                     && (overlay.is_some()
-                        || !matches!(self.music.overlay, Some(music::Overlay::Fonts(_))))
+                        || !matches!(
+                            self.music.overlay,
+                            Some(music::Overlay::Fonts(_) | music::Overlay::Journal)
+                        ))
                 {
+                    if overlay == Some(music::Overlay::Journal) {
+                        self.music.watching_journal = true;
+                        self.music.journal = Arc::default();
+                        self.music.journal_scroll = UniformListScrollHandle::default();
+                    }
                     self.music.overlay = overlay;
                     self.music.focus_overlay = overlay.is_some();
                 }

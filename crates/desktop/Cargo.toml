@@ -6,6 +6,7 @@ edition.workspace = true
 audio-capture = { path = "../audio-capture" }
 meeting-storage = { path = "../meeting-storage" }
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 regex = "1"
 gpui = { package = "gpui-ce", version = "=0.3.0", default-features = false }

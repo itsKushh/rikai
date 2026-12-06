@@ -138,11 +138,16 @@ impl Surface {
                 } else if let Some(name) = req.body().strip_prefix("music-dialog:") {
                     let overlay = match name {
                         "waiting" => Some(Overlay::Waiting),
+                        "journal" => Some(Overlay::Journal),
                         "account" => Some(Overlay::Account),
                         "closed" => None,
                         _ => return,
                     };
                     let _ = tx.try_send(Event::MusicDialog(overlay));
+                } else if let Some(payload) = req.body().strip_prefix("music-journal:") {
+                    if let Ok(journal) = serde_json::from_str::<Journal>(payload) {
+                        let _ = tx.try_send(Event::MusicJournal(journal));
+                    }
                 } else if let Some(coords) = req.body().strip_prefix("music-font:") {
                     if let Ok([x, y]) = serde_json::from_str::<[f32; 2]>(coords)
                         && x.is_finite()
@@ -208,6 +213,10 @@ impl Surface {
                 .web
                 .evaluate_script(&format!("window.musicPickFont({value})"));
         }
+    }
+
+    pub(super) fn journal_closed(&self) {
+        let _ = self.web.evaluate_script("window.musicJournalClosed?.()");
     }
 
     pub(super) fn disconnect(&self) {
@@ -319,7 +328,21 @@ impl Surface {
 pub(super) enum Overlay {
     Waiting,
     Account,
+    Journal,
     Fonts(Point<Pixels>),
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct JournalEntry {
+    pub(super) seconds: u64,
+    pub(super) title: String,
+    pub(super) artist: String,
+}
+
+#[derive(Default, serde::Deserialize)]
+pub(super) struct Journal {
+    pub(super) demo: bool,
+    pub(super) entries: Vec<JournalEntry>,
 }
 
 #[derive(Default)]
@@ -332,6 +355,9 @@ pub(super) struct Music {
     pub(super) focus_overlay: bool,
     pub(super) fonts: Arc<[String]>,
     pub(super) font_scroll: UniformListScrollHandle,
+    pub(super) watching_journal: bool,
+    pub(super) journal: Arc<Journal>,
+    pub(super) journal_scroll: UniformListScrollHandle,
     pub(super) loading_fonts: bool,
     pub(super) announce_fonts: bool,
     covered: bool,
