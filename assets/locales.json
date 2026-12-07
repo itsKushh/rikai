@@ -1,4 +1,81 @@
 {
+  "Configuration vocale": [
+    "Voice setup",
+    "Configuración por voz",
+    "Голосовая настройка",
+    "音声で設定",
+    "语音配置"
+  ],
+  "Consigne non reconnue.": [
+    "Command not understood.",
+    "No se ha entendido la instrucción.",
+    "Команда не распознана.",
+    "指示を認識できませんでした。",
+    "未能识别指令。"
+  ],
+  "Élément introuvable.": [
+    "Item not found.",
+    "No se ha encontrado el elemento.",
+    "Элемент не найден.",
+    "対象が見つかりません。",
+    "找不到该项目。"
+  ],
+  "Le tournoi a déjà commencé.": [
+    "The tournament has already started.",
+    "El torneo ya ha comenzado.",
+    "Турнир уже начался.",
+    "大会はすでに始まっています。",
+    "锦标赛已开始。"
+  ],
+  "Choisissez un modèle de transcription et un modèle de résumé local.": [
+    "Select a transcription model and a local summary model.",
+    "Selecciona un modelo de transcripción y uno de resumen local.",
+    "Выберите модель распознавания речи и локальную модель для резюме.",
+    "文字起こしモデルとローカル要約モデルを選んでください。",
+    "请选择转录模型和本地摘要模型。"
+  ],
+  "Choisissez un modèle de résumé local.": [
+    "Select a local summary model.",
+    "Selecciona un modelo de resumen local.",
+    "Выберите локальную модель для резюме.",
+    "ローカル要約モデルを選んでください。",
+    "请选择本地摘要模型。"
+  ],
+  "Terminer": [
+    "Finish",
+    "Terminar",
+    "Завершить",
+    "完了",
+    "完成"
+  ],
+  "Créer le tournoi": [
+    "Create tournament",
+    "Crear torneo",
+    "Создать турнир",
+    "大会を作成",
+    "创建锦标赛"
+  ],
+  "Nouveau tournoi": [
+    "New tournament",
+    "Nuevo torneo",
+    "Новый турнир",
+    "新しい大会",
+    "新建锦标赛"
+  ],
+  "Nom du tournoi": [
+    "Tournament name",
+    "Nombre del torneo",
+    "Название турнира",
+    "大会名",
+    "锦标赛名称"
+  ],
+  "Consigne trop longue. Dictez-la en deux phrases.": [
+    "Command too long. Split it into two sentences.",
+    "La instrucción es demasiado larga. Divídela en dos frases.",
+    "Слишком длинная команда. Разделите её на две фразы.",
+    "指示が長すぎます。2つの文に分けてください。",
+    "指令过长，请分两句说。"
+  ],
   "Tournois": [
     "Tournaments",
     "Torneos",

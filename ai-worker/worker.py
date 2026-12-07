@@ -22,6 +22,7 @@ from models import capabilities, install
 from package_storage import change_location, storage_lock
 from translation import translate
 from live import listen
+from tournament_voice import configure_tournament
 from updates import apply_update, check_update, download_update
 from voices import enroll
 from processing import gpu_probe, summarize, transcribe
@@ -118,6 +119,7 @@ def main():
             "test_cuda",
             "translate",
             "listen",
+            "tournament_voice",
             "download_update",
         ):
             reader = threading.Thread(target=controls, daemon=True)
@@ -128,6 +130,7 @@ def main():
             "apply_update": apply_update,
             "translate": translate,
             "listen": listen,
+            "tournament_voice": configure_tournament,
             "check_update": check_update,
             "download_update": download_update,
             "selftest": selftest,

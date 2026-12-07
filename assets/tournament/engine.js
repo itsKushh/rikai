@@ -244,7 +244,7 @@ const Tournament = (() => {
           merged.push(
             create(
               "L" + lr + "-" + (i / 2 + 1),
-              "Repêchage",
+              "Lower bracket",
               lr,
               lower[i],
               lower[i + 1],
@@ -254,7 +254,7 @@ const Tournament = (() => {
         lr++;
         lower = merged.map(
           (v, i) =>
-            create("L" + lr + "-" + (i + 1), "Repêchage", lr, v, incoming[i])
+            create("L" + lr + "-" + (i + 1), "Lower bracket", lr, v, incoming[i])
               .win,
         );
       }
@@ -289,7 +289,7 @@ const Tournament = (() => {
       bracket(
         teams,
         t.format === "double",
-        t.format === "double" ? "Tableau supérieur" : "Tableau final",
+        t.format === "double" ? "Upper bracket" : "Tableau final",
       );
     return { matches, byId, groups };
   }

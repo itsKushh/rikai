@@ -77,3 +77,108 @@ assert.equal(p.blocks[1].date, "2027-01-04");
 assert(!p.overflow);
 assert.throws(() => T.check({ ...t, scores: { GF: [1, 1] } }));
 console.log({ trials, steps });
+
+// A spoken sentence is a transaction. Invalid changes must leave the previous
+// registered teams, prizes and completed matches intact.
+const Voice = require("../assets/tournament/voice.js");
+const source = T.fresh("Exemple", true);
+const edit = (t, patch) => Voice.apply(t, patch, T, "Équipe").item;
+let named = edit(source, {
+  create: "Coupe Lune",
+  settings: { game: "Rocket League", size: 2, count: 2 },
+});
+assert.notEqual(named.id, source.id);
+assert.deepEqual(
+  [named.size, named.count, named.game],
+  [2, 2, "Rocket League"],
+);
+named = edit(named, {
+  settings: { size: 3, game: "Valorant", format: "double", reset: true, bo: 1 },
+});
+assert.equal(named.minutes, T.games.Valorant);
+named = edit(named, {
+  settings: { prize: 500, currency: "EUR" },
+  awards: [
+    { kind: "Argent", target: "p1", amount: 70 },
+    { kind: "Argent", target: "p2", amount: 30 },
+    { kind: "Physique", target: "p1", label: "Trophée" },
+    { kind: "Numérique", target: "t1", label: "Abonnement" },
+  ],
+});
+assert.equal(T.prizeError(named), "");
+named = edit(named, {
+  days: [
+    { number: 1, date: "2027-01-15", from: "12:00", to: "18:00" },
+    { date: "2027-01-16", from: "10:00", to: "14:00" },
+  ],
+  breaks: [
+    { label: "Introduction", after: 0, minutes: 10 },
+    { label: "Pause technique", after: 2, minutes: 5 },
+  ],
+});
+named = edit(named, { breaks: [{ number: 2, minutes: 7 }] });
+assert.equal(named.breaks[1].minutes, 7);
+assert.equal(named.days.length, 2);
+assert.throws(() => edit(named, { breaks: [{ number: 3, remove: true }] }));
+assert.throws(() => edit(named, { settings: { bo: 2, prize: 999 } }));
+assert.equal(named.prize, 500);
+named = edit(named, {
+  teams: [
+    { number: 1, name: "A", players: ["A1", "A2", "A3"], confirmed: true },
+    { number: 2, name: "B", players: ["B1", "B2", "B3"], confirmed: true },
+  ],
+});
+named = edit(named, {
+  members: [{ team: 1, number: 2, name: "Alix" }],
+  matches: [{ id: "GF", bo: 3 }],
+});
+assert.deepEqual(named.teams[0].players, ["A1", "Alix", "A3"]);
+named = edit(named, { start: true });
+assert.throws(() => edit(named, { settings: { size: 2 } }));
+named = edit(named, {
+  matches: [
+    { id: "U1-1", score: [1, 0] },
+    { id: "GF", score: [0, 2] },
+    { id: "RESET", score: [1, 0] },
+  ],
+});
+assert.ok(T.evaluate(named).finished);
+assert.throws(() => edit(named, { matches: [{ id: "U1-1", score: [0, 1] }] }));
+const battle = edit(source, {
+  create: "BR",
+  settings: {
+    format: "battle",
+    count: 2,
+    size: 1,
+    heats: 2,
+    battleMode: "points",
+    killValue: 3,
+  },
+  teams: [
+    { number: 1, players: ["A"], confirmed: true },
+    { number: 2, players: ["B"], confirmed: true },
+  ],
+  start: true,
+});
+const heat = T.evaluate(battle).rows[0].id;
+assert.deepEqual(
+  edit(battle, {
+    matches: [
+      {
+        id: heat,
+        lobby: [
+          [1, 2],
+          [2, 1],
+        ],
+      },
+    ],
+  }).lobbies[heat],
+  [
+    [1, 2],
+    [2, 1],
+  ],
+);
+assert.equal(source.name, "Exemple");
+console.log(
+  "Transactional voice setup, payouts, schedule, rosters and scores verified.",
+);

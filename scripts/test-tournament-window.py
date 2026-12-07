@@ -64,6 +64,34 @@ def capture_window(page, pid, path):
     delta = ImageStat.Stat(ImageChops.difference(image.crop(region).resize(expected.size), expected)).mean
     assert max(delta) < 14, f"Native bracket differs from its document by {delta}"
 
+    return hwnd, child
+
+
+def check_overlay(hwnd, child, shown, before=None, save=None):
+    user = ctypes.windll.user32
+    deadline = time.monotonic() + 8
+    while bool(user.IsWindowVisible(child)) == shown:
+        if time.monotonic() >= deadline:
+            raise AssertionError("Native tournament overlay did not take or return focus")
+        time.sleep(.04)
+    if not shown:
+        return
+    time.sleep(.4)
+    rect = wintypes.RECT()
+    user.GetWindowRect(hwnd, ctypes.byref(rect))
+    image = ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom), all_screens=True).convert("RGB")
+    image.save(save)
+    for box in ((18,12,380,46),(16,54,350,78),(42,100,330,175)):
+        plain = ImageStat.Stat(before.crop(box).convert("L")).stddev[0]
+        dim = ImageStat.Stat(image.crop(box).convert("L")).stddev[0]
+        assert dim < plain * .8, (box,plain,dim)
+
+
+def press(key):
+    user = ctypes.windll.user32
+    user.keybd_event(key,0,0,0)
+    user.keybd_event(key,0,2,0)
+
 
 def run(exe, root, out, resume):
     with socket.socket() as sock:
@@ -106,7 +134,7 @@ def run(exe, root, out, resume):
                 page.locator('[data-choice="tn_'+key+'"]').click()
                 page.locator('[data-pick="'+value+'"]').click()
             if resume:
-                expect(page.locator("h1")).to_have_text("Open de test")
+                expect(page.locator("h1")).to_have_text("open de test")
                 act("ranking")
                 expect(page.locator("#tn-dialog-title")).to_have_text("Classement final")
                 expect(page.locator(".tn-ranking").first).to_contain_text("Atlas")
@@ -114,10 +142,22 @@ def run(exe, root, out, resume):
             expect(page.locator("h1")).to_have_text("Coupe Horizon")
             page.evaluate("document.fonts.ready")
             page.wait_for_timeout(450)
-            capture_window(page,proc.pid,out/"tournoi.png")
+            hwnd, child = capture_window(page,proc.pid,out/"tournoi.png")
+            before = Image.open(out/"tournoi.png").convert("RGB")
+            assert page.locator('.tn-actions > :last-child').get_attribute('data-act') == 'tn:new'
+            expect(page.locator('[data-choice="tn_lane"]')).to_contain_text("Upper bracket")
+            assert page.locator('[data-act="tn:new"]').bounding_box()["height"] == 28
+            act("voice")
+            check_overlay(hwnd,child,True,before,out/"tournoi-voix.png")
+            press(0x1B)
+            check_overlay(hwnd,child,False)
             act("new")
-            field("name").fill("Open de test")
-            submit()
+            check_overlay(hwnd,child,True,before,out/"tournoi-creation.png")
+            for ch in "open de test":
+                press(ord(ch.upper()))
+                time.sleep(.025)
+            press(0x0D)
+            check_overlay(hwnd,child,False)
             field("count").fill("2")
             field("count").blur()
             option("size","1")

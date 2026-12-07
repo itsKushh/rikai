@@ -92,6 +92,7 @@ pub(super) struct Surface {
     web: WebView,
     events: async_channel::Sender<Event>,
     shown: Cell<bool>,
+    parked: Cell<bool>,
     ready: Rc<Cell<bool>>,
     bounds: Cell<Option<Bounds<Pixels>>>,
     keys: RefCell<[String; 2]>,
@@ -118,9 +119,13 @@ impl Surface {
         let allowed = url.to_owned();
         let trusted = url.to_owned();
         let bindings = serde_json::to_string(&keys)?;
-        let init = format!(
+        let mut init = format!(
             "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiKeys={bindings};"
         );
+        if tournament {
+            use appearance::*;
+            init.push_str(&format!("window.rikaiControls={{height:{CONTROL_HEIGHT},x:{CONTROL_PAD_X},y:{CONTROL_PAD_Y},radius:{CONTROL_RADIUS},text:{CONTROL_TEXT},icon:{CONTROL_ICON},gap:{CONTROL_GAP}}};"));
+        }
         let events = tx.clone();
         let ready = Rc::new(Cell::new(false));
         let content_ready = ready.clone();
@@ -140,6 +145,20 @@ impl Surface {
                         "editor-ready" => {
                             content_ready.set(true);
                             Event::EditorReady
+                        }
+                        "tournament-new" => Event::Tournament(tournament::Event::New),
+                        "tournament-prepare" => Event::MusicPrepareBackdrop,
+                        msg if msg.len() <= 192_000 && msg.starts_with("tournament-voice:") => {
+                            match serde_json::from_str(&msg["tournament-voice:".len()..]) {
+                                Ok(v) => Event::Tournament(tournament::Event::Listen(v)),
+                                Err(_) => return,
+                            }
+                        }
+                        msg if msg.len() <= 192_000 && msg.starts_with("tournament-applied:") => {
+                            match serde_json::from_str(&msg["tournament-applied:".len()..]) {
+                                Ok(v) => Event::Tournament(tournament::Event::Applied(v)),
+                                Err(_) => return,
+                            }
                         }
                         "tournament-dialog:open" => Event::TournamentDialog(true),
                         "tournament-dialog:closed" => Event::TournamentDialog(false),
@@ -211,6 +230,7 @@ impl Surface {
             web,
             events,
             shown: Cell::new(false),
+            parked: Cell::new(false),
             ready,
             bounds: Cell::new(None),
             keys: RefCell::new(keys),
@@ -223,9 +243,31 @@ impl Surface {
     }
 
     pub(super) fn hide(&self) {
-        if self.shown.replace(false) {
+        let parked = self.parked.replace(false);
+        if self.shown.replace(false) || parked {
             let _ = self.web.set_visible(false);
             let _ = self.web.focus_parent();
+        }
+    }
+
+    // Keep WebView2 painting the live bracket while GPUI composites its captures
+    // under the native voice overlay. A hidden controller can return a stale frame.
+    fn park_for_voice(&self) {
+        let Some(b) = self.bounds.get() else {
+            self.hide();
+            return;
+        };
+        let width = f32::from(b.size.width);
+        let away = wry::Rect {
+            position: wry::dpi::LogicalPosition::new(-width - 16., 0.).into(),
+            size: wry::dpi::LogicalSize::new(width, f32::from(b.size.height)).into(),
+        };
+        if self.web.set_bounds(away).is_ok() {
+            self.parked.set(true);
+            self.shown.set(false);
+            let _ = self.web.focus_parent();
+        } else {
+            self.hide();
         }
     }
 
@@ -243,6 +285,27 @@ impl Surface {
                 .web
                 .evaluate_script(&format!("window.musicPickFont({value})"));
         }
+    }
+
+    pub(super) fn create_tournament(&self, name: &str) -> Result<()> {
+        self.web.evaluate_script(&format!(
+            "TourUI.createTournament({})",
+            serde_json::to_string(name)?
+        ))?;
+        Ok(())
+    }
+
+    pub(super) fn apply_tournament_command(
+        &self,
+        session: u64,
+        sequence: u64,
+        command: &Value,
+    ) -> Result<()> {
+        self.web.evaluate_script(&format!(
+            "TourUI.applyVoice({session},{sequence},{})",
+            serde_json::to_string(command)?
+        ))?;
+        Ok(())
     }
 
     pub(super) fn dismiss_tournament_dialog(&self) {
@@ -325,7 +388,8 @@ impl Surface {
     }
 
     fn place(&self, b: Bounds<Pixels>) {
-        if self.bounds.replace(Some(b)) != Some(b) {
+        let parked = self.parked.replace(false);
+        if self.bounds.replace(Some(b)) != Some(b) || parked {
             let bounds = wry::Rect {
                 position: wry::dpi::LogicalPosition::new(
                     f32::from(b.origin.x),
@@ -494,7 +558,14 @@ impl Desk {
                 let _ = desk.update(cx, |s, cx| {
                     if s.music.covered && s.music.request == request {
                         if let Some(view) = s.editor_surface() {
-                            view.hide();
+                            if s.tournament.panel == Some(tournament::Panel::Voice)
+                                && s.page == Page::Tournament
+                                && !s.tournament.missing_models
+                            {
+                                view.park_for_voice();
+                            } else {
+                                view.hide();
+                            }
                         }
                         s.music.swap_pending = false;
                         cx.notify();
@@ -504,10 +575,21 @@ impl Desk {
         }
     }
 
+    pub(super) fn refresh_tournament_backdrop(&mut self, cx: &Context<Self>) {
+        if self.music.covered
+            && let Some(view) = &self.tournament.surface
+        {
+            self.music.request = self.music.request.wrapping_add(1);
+            let _ = view.capture(self.music.request, cx);
+        }
+    }
+
     pub(super) fn receive_music_backdrop(&mut self, request: u64, image: Option<Arc<RenderImage>>) {
         if self.music.request == request {
             self.music.capturing = false;
-            self.music.still = image;
+            if image.is_some() {
+                self.music.still = image;
+            }
         }
     }
     pub(super) fn load_music_fonts(&mut self, cx: &Context<Self>) {

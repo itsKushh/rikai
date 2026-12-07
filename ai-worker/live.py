@@ -62,6 +62,7 @@ def decode(engine, inference_audio, config, quality, vad=True):
             vad_filter=vad,
             vad_parameters={"min_silence_duration_ms": 350},
             condition_on_previous_text=False,
+            **({"hotwords": config["hotwords"]} if config.get("hotwords") else {}),
         )
         parts = list(segments)
     source = config["source"] or info.language
@@ -405,19 +406,9 @@ class Track:
         return True
 
 
-def listen(p, report):
-    settings = p["settings"]
-    threads = apply_limits(settings)
-    import onnxruntime
-
-    onnxruntime.disable_telemetry_events()
+def open_whisper(settings, threads, report):
     from faster_whisper import WhisperModel
-    import numpy as np
-    from live_voices import LiveVoices
 
-    root = Path(p["directory"])
-    if p["target"] not in LANGUAGES:
-        raise ValueError("Langue ou passage invalide")
     device = settings.get("device", "cpu")
     report("Chargement du modèle de transcription", phase="load")
     if device == "cuda":
@@ -429,6 +420,23 @@ def listen(p, report):
         cpu_threads=threads,
         local_files_only=True,
     )
+    return engine
+
+
+def listen(p, report):
+    settings = p["settings"]
+    threads = apply_limits(settings)
+    import onnxruntime
+
+    onnxruntime.disable_telemetry_events()
+    import numpy as np
+    from live_voices import LiveVoices
+
+    root = Path(p["directory"])
+    if p["target"] not in LANGUAGES:
+        raise ValueError("Langue ou passage invalide")
+    device = settings.get("device", "cpu")
+    engine = open_whisper(settings, threads, report)
     config = dict(
         source=settings.get("language") or None,
         target=p["target"],

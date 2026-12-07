@@ -21,6 +21,13 @@
   --rim: #ffffff10;
   --preview: #171719;
   --hover: #323236;
+  --control-height: 28px;
+  --control-x: 9px;
+  --control-y: 3px;
+  --control-radius: 11px;
+  --control-text: 12px;
+  --control-icon: 15px;
+  --control-gap: 6px;
   --ease: cubic-bezier(0.2, 0.76, 0.25, 1);
   --shadow: 0 1px 3px #0003, inset 0 1px 0 var(--rim);
 }
@@ -133,8 +140,8 @@ select {
     opacity 0.18s var(--ease);
 }
 .ic {
-  width: 17px;
-  height: 17px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   display: inline-block;
   background: currentColor;
   mask: var(--art) center/contain no-repeat;
@@ -147,9 +154,10 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: var(--control-gap);
+  font-size: var(--control-text);
   line-height: 1.3;
-  font-weight: 510;
+  font-weight: 500;
   border: 0;
   background: none;
   color: var(--text);
@@ -160,9 +168,9 @@ select {
     linear-gradient(var(--control), var(--control)) padding-box,
     linear-gradient(#ffffff29, #ffffff09) border-box;
   box-shadow: var(--shadow);
-  border-radius: 12px;
-  padding: 0 13px;
-  min-height: 35px;
+  border-radius: var(--control-radius);
+  padding: var(--control-y) var(--control-x);
+  min-height: var(--control-height);
   white-space: nowrap;
 }
 .btn:hover:not(:disabled) {
@@ -203,8 +211,9 @@ select {
   color: var(--text);
 }
 .square {
-  width: 35px;
-  height: 35px;
+  width: calc(var(--control-icon) + 2 * var(--control-x) + 2px);
+  height: var(--control-height);
+  min-height: var(--control-height);
   padding: 0;
 }
 [hidden] {
@@ -323,16 +332,17 @@ select,
   border-radius: 10px;
   background: var(--base);
   width: 100%;
-  min-height: 37px;
-  padding: 7px 10px;
-  font-size: 13px;
+  min-height: var(--control-height);
+  padding: var(--control-y) var(--control-x);
+  font-size: var(--control-text);
   color: var(--text);
 }
 .choice {
   background: var(--control);
   justify-content: space-between;
   box-shadow: var(--shadow);
-  font-size: 13px;
+  border-radius: var(--control-radius);
+  font-size: var(--control-text);
 }
 .choice .ic {
   width: 13px;
@@ -651,10 +661,6 @@ kbd {
 @media (max-width: 660px) {
   .pagehead {
     gap: 9px;
-  }
-  .pagehead .btn {
-    font-size: 12px;
-    padding-inline: 9px;
   }
   .modalbody {
     padding: 13px;

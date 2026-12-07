@@ -1,5 +1,14 @@
 use gpui::{prelude::*, *};
 
+// The native controls and the embedded tournament editor share their geometry.
+pub(super) const CONTROL_HEIGHT: f32 = 28.;
+pub(super) const CONTROL_PAD_X: f32 = 9.;
+pub(super) const CONTROL_PAD_Y: f32 = 3.;
+pub(super) const CONTROL_RADIUS: f32 = 11.;
+pub(super) const CONTROL_TEXT: f32 = 12.;
+pub(super) const CONTROL_ICON: f32 = 15.;
+pub(super) const CONTROL_GAP: f32 = 6.;
+
 #[derive(Clone, Copy)]
 pub(super) struct Palette {
     pub base: u32,

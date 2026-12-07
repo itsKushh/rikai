@@ -1,5 +1,10 @@
 "use strict";
 const tournamentMessages = {
+  "Configuration vocale": ["Voice setup", "Configuración por voz", "Голосовая настройка", "音声で設定", "语音配置"],
+  "Consigne non reconnue.": ["Command not understood.", "No se ha entendido la instrucción.", "Команда не распознана.", "指示を認識できませんでした。", "未能识别指令。"],
+  "Élément introuvable.": ["Item not found.", "No se ha encontrado el elemento.", "Элемент не найден.", "対象が見つかりません。", "找不到该项目。"],
+  "Le tournoi a déjà commencé.": ["The tournament has already started.", "El torneo ya ha comenzado.", "Турнир уже начался.", "大会はすでに始まっています。", "锦标赛已开始。"],
+
   Tournois: ["Tournaments", "Torneos", "Турниры", "大会", "锦标赛"],
   Tournoi: ["Tournament", "Torneo", "Турнир", "大会", "锦标赛"],
   Tableau: ["Bracket", "Cuadro", "Сетка", "対戦表", "对阵图"],
@@ -122,7 +127,7 @@ const tournamentMessages = {
     "対戦表",
     "对阵图",
   ],
-  "Tableau supérieur": [
+  "Upper bracket": [
     "Upper bracket",
     "Cuadro superior",
     "Верхняя сетка",
@@ -136,7 +141,7 @@ const tournamentMessages = {
     "決勝トーナメント",
     "决赛阶段",
   ],
-  Repêchage: [
+  "Lower bracket": [
     "Lower bracket",
     "Cuadro inferior",
     "Нижняя сетка",

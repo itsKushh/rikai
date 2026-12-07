@@ -76,6 +76,8 @@ Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget a
 
 Ouvrez **Modules → Tournois**. Vous pouvez démarrer la Coupe Horizon avec ses huit équipes d’exemple, ou choisir **Nouveau tournoi** pour préparer votre événement. Confirmez les inscriptions dans **Équipes**. Dans **Tableau**, cliquez sur une rencontre pour régler son BO avant le départ, puis pour saisir son score pendant le tournoi.
 
+Le bouton micro configure le tournoi à la voix avec les modèles de transcription et de résumé local sélectionnés. Par exemple, « Crée la Coupe Atlas en 2s » prépare un tournoi Rocket League en 2v2. Dictez ensuite les équipes, les créneaux, les pauses ou les récompenses. **Terminer** traite la dernière phrase.
+
 **Planning** répartit les rencontres et les pauses dans vos journées en supposant un seul terrain. **Récompenses** attribue un lot ou une part du cash prize par place ou par équipe. Le tournoi est enregistré sur ce PC. Le menu d’export permet d’en conserver une copie complète en JSON, ou de partager le planning en CSV et PDF.
 
 ## Modèles et accélération

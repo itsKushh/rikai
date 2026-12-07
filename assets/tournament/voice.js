@@ -1,0 +1,219 @@
+"use strict";
+
+// Interpret a bounded edit on a copy. The same validator as JSON import checks
+// the complete result before the editor replaces or persists the active event.
+const TournamentVoice = (() => {
+  const formatFields = [
+    "name",
+    "game",
+    "discipline",
+    "format",
+    "size",
+    "count",
+    "bo",
+    "minutes",
+    "reset",
+    "groups",
+    "qualifiers",
+    "battleMode",
+    "heats",
+    "killValue",
+  ];
+  const keys = (value, allowed) => {
+    if (
+      !value ||
+      Array.isArray(value) ||
+      typeof value !== "object" ||
+      Object.keys(value).some((k) => !allowed.includes(k))
+    )
+      throw Error("Consigne non reconnue.");
+  };
+  function editRows(list, changes, fields, defaults, removable = true) {
+    if (!Array.isArray(changes) || changes.length > 256)
+      throw Error("Consigne non reconnue.");
+    // Indices refer to the list as it was before this utterance.
+    const removed = new Set();
+    for (const change of changes) {
+      keys(change, ["number", "remove", ...fields]);
+      const { number, remove, ...values } = change;
+      const i = number === undefined ? list.length : number - 1;
+      if (
+        (number !== undefined && !Number.isInteger(number)) ||
+        i < 0 ||
+        i > list.length ||
+        (!removable && i >= list.length)
+      )
+        throw Error("Élément introuvable.");
+      if (remove === true) {
+        if (!removable || i >= list.length || number === undefined)
+          throw Error("Élément introuvable.");
+        removed.add(i);
+      } else {
+        list[i] = { ...(list[i] ?? defaults), ...values };
+      }
+    }
+    return list.filter((_, i) => !removed.has(i));
+  }
+  function context(t, engine) {
+    const m = engine.evaluate(t);
+    return {
+      today: engine.localDate(new Date()),
+      name: t.name,
+      started: !!t.started,
+      settings: Object.fromEntries(
+        [...formatFields, "prize", "currency"].map((k) => [k, t[k]]),
+      ),
+      teams: t.teams.map((x) => x.name),
+      days: t.days,
+      breaks: t.breaks,
+      awards: t.awards,
+      matches: m.rows.slice(0, 100).map((row) => row.id),
+      finals: m.rows.slice(-6).map((row) => row.id),
+    };
+  }
+  function apply(current, command, engine, teamLabel) {
+    keys(command, [
+      "create",
+      "settings",
+      "teams",
+      "members",
+      "days",
+      "breaks",
+      "awards",
+      "matches",
+      "start",
+    ]);
+    if (!Object.keys(command).length) throw Error("Consigne non reconnue.");
+    const fresh = typeof command.create === "string" && command.create.trim();
+    if ("create" in command && !fresh) throw Error("Indiquez un nom.");
+    const t = fresh
+      ? engine.fresh(fresh, false, teamLabel)
+      : structuredClone(current);
+    const settings = command.settings ?? {};
+    keys(settings, [...formatFields, "prize", "currency"]);
+    if (
+      t.started &&
+      (Object.keys(settings).some(
+        (k) => formatFields.includes(k) && k !== "name",
+      ) ||
+        command.teams ||
+        command.members)
+    )
+      throw Error("Le tournoi a déjà commencé.");
+    let tab = "Format";
+    if ("game" in settings && settings.game !== t.game)
+      t.minutes = engine.games[settings.game];
+    if (
+      ["size", "count", "groups", "qualifiers", "format"].some(
+        (k) => k in settings && settings[k] !== t[k],
+      )
+    )
+      t.overrides = {};
+    Object.assign(t, settings);
+    // Check bounds before resizing or generating a bracket.
+    if (
+      !Number.isInteger(t.size) ||
+      t.size < 1 ||
+      t.size > 32 ||
+      !Number.isInteger(t.count) ||
+      t.count < 2 ||
+      t.count > 64
+    )
+      throw Error("Configuration du tournoi invalide.");
+    engine.resize(t, teamLabel);
+    if (!t.reset) delete t.overrides.RESET;
+    if (command.teams) {
+      t.teams = editRows(
+        t.teams,
+        command.teams,
+        ["name", "players", "confirmed"],
+        {},
+        false,
+      );
+      for (const change of command.teams) {
+        const i = change.number - 1;
+        if (Array.isArray(change.players) && change.players.length < t.size)
+          t.teams[i].players = change.players.concat(
+            Array(t.size - change.players.length).fill(""),
+          );
+        if (t.teams[i].confirmed && engine.issues(t, i))
+          throw Error(engine.issues(t, i));
+      }
+      tab = "Équipes";
+    }
+    if (command.members) {
+      if (!Array.isArray(command.members) || command.members.length > 256)
+        throw Error("Consigne non reconnue.");
+      for (const member of command.members) {
+        keys(member, ["team", "number", "name"]);
+        if (
+          !engine.limits(member.team, 1, t.count) ||
+          !engine.limits(member.number, 1, t.size) ||
+          typeof member.name !== "string"
+        )
+          throw Error("Élément introuvable.");
+        t.teams[member.team - 1].players[member.number - 1] =
+          member.name.trim();
+      }
+      tab = "Équipes";
+    }
+    if (
+      (command.teams || command.members) &&
+      t.teams.some((team, i) => team.confirmed && engine.issues(t, i))
+    )
+      throw Error("Effectifs invalides.");
+    if (command.days) {
+      t.days = editRows(t.days, command.days, ["date", "from", "to"], {
+        from: "14:00",
+        to: "22:00",
+      });
+      t.days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    }
+    if (command.breaks)
+      t.breaks = editRows(
+        t.breaks,
+        command.breaks,
+        ["label", "minutes", "after"],
+        { after: 0 },
+      );
+    if (command.days || command.breaks) tab = "Planning";
+    if (command.awards)
+      t.awards = editRows(
+        t.awards,
+        command.awards,
+        ["kind", "target", "amount", "label"],
+        { kind: "Argent", label: "", amount: 0 },
+      );
+    if (command.awards || "prize" in settings || "currency" in settings)
+      tab = "Récompenses";
+    if (command.start === true && !t.started) {
+      t.started = new Date().toISOString();
+      tab = "Tableau";
+    }
+    if (command.matches) {
+      if (!Array.isArray(command.matches) || command.matches.length > 256)
+        throw Error("Consigne non reconnue.");
+      for (const m of command.matches) {
+        keys(m, ["id", "bo", "score", "lobby"]);
+        const row = engine.evaluate(t).resolved.get(m.id);
+        if (!row) throw Error("Élément introuvable.");
+        if ("bo" in m) {
+          if (t.started || row.lobby || !engine.validBO(m.bo))
+            throw Error("BO de match invalide.");
+          t.overrides[m.id] = m.bo;
+        }
+        if ("score" in m || "lobby" in m) {
+          if (!t.started || !row.available || row.done)
+            throw Error("Score invalide.");
+          if ("score" in m) t.scores[m.id] = m.score;
+          if ("lobby" in m) t.lobbies[m.id] = m.lobby;
+        }
+      }
+      tab = "Tableau";
+    }
+    delete t.example;
+    return { item: engine.check(t), tab };
+  }
+  return { apply, context };
+})();
+if (typeof module !== "undefined") module.exports = TournamentVoice;

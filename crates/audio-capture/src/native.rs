@@ -100,6 +100,20 @@ fn processes() -> System {
         RefreshKind::nothing().with_processes(ProcessRefreshKind::everything()),
     )
 }
+pub fn default_microphone() -> Result<Input> {
+    let _com = Apartment::enter()?;
+    let device = DeviceEnumerator::new()?
+        .get_default_device(Direction::Capture)
+        .context("Aucun microphone par défaut dans Windows.")?;
+    Ok(Input {
+        name: device.get_friendlyname()?,
+        source: Source::Microphone {
+            endpoint: device.get_id()?,
+        },
+        peak: 0.,
+    })
+}
+
 pub fn discover() -> Result<Vec<Input>> {
     check_windows()?;
     let _com = Apartment::enter()?;

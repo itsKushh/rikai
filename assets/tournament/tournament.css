@@ -626,7 +626,7 @@
   .tn-actions .tn-more {
     display: inline-flex;
   }
-  .tn-actions > .square:not(.tn-more) {
+  .tn-actions > .square:not(.tn-more, .tn-voice) {
     display: none;
   }
   .tn-actions .choice {

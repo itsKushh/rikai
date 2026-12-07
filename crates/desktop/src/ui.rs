@@ -119,6 +119,7 @@ enum Event {
     MusicFontCatalog(Arc<[String]>),
     EditorReady,
     TournamentDialog(bool),
+    Tournament(tournament::Event),
     MusicDialog(Option<music::Overlay>),
     MusicJournal(music::Journal),
     MusicFontPicker(f32, f32),
@@ -220,6 +221,7 @@ struct Desk {
     nvidia_ready: bool,
     language_search: Field,
     spotify_client: Field,
+    tournament_name: Field,
     language_picker: Option<i64>,
     pending_translation: Option<(i64, String)>,
     translations: HashMap<i64, Vec<(String, String)>>,
@@ -434,6 +436,7 @@ impl Desk {
             nvidia_ready: false,
             language_search: field(cx),
             spotify_client: field(cx),
+            tournament_name: field(cx),
             language_picker: None,
             pending_translation: None,
             translations: HashMap::new(),
@@ -549,6 +552,8 @@ impl Desk {
             cx.notify();
         })
         .detach();
+        cx.observe(&s.tournament_name, |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&s.spotify_client, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&s.folder_name, |_, _, cx| cx.notify()).detach();
@@ -598,7 +603,7 @@ impl Desk {
                     .await;
                 let Ok(next) = this.update(cx, |s, cx| {
                     s.tick(cx);
-                    if s.playing.is_some_and(|p| !p.paused) {
+                    if s.voice_is_listening() || s.playing.is_some_and(|p| !p.paused) {
                         50
                     } else {
                         200
@@ -783,6 +788,7 @@ impl Desk {
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
         self.check_music(cx);
+        self.tick_tournament_voice(cx);
         if self.page == Page::Settings
             && self
                 .last_measure
@@ -834,7 +840,9 @@ impl Desk {
     fn apply(&mut self, event: Event, cx: &mut Context<Self>) -> Result<()> {
         match event {
             Event::MusicPrepareBackdrop => {
-                if self.music.overlay.is_none() && self.page == Page::Music {
+                if (self.music.overlay.is_none() && self.page == Page::Music)
+                    || (self.page == Page::Tournament && self.tournament.panel.is_none())
+                {
                     self.prepare_editor_backdrop(cx);
                 }
             }
@@ -877,6 +885,7 @@ impl Desk {
                 }
             }
             Event::EditorReady => {}
+            Event::Tournament(event) => self.tournament_event(event, cx)?,
             Event::TournamentDialog(open) => self.tournament.dialog = open,
             Event::MusicFonts => {
                 self.music.announce_fonts = true;
@@ -1498,6 +1507,7 @@ impl Desk {
         if self.live_active && page != Page::Settings {
             anyhow::bail!("Arrêtez la traduction en direct.")
         }
+        self.close_tournament_overlay();
         self.source_menu = None;
         self.record_menu = None;
         self.music.overlay = None;
@@ -1764,6 +1774,7 @@ enum Preference {
 }
 impl Drop for Desk {
     fn drop(&mut self) {
+        self.close_tournament_overlay();
         self.stop_test(false);
         super::playback::stop();
     }

@@ -492,6 +492,12 @@ def transcribe(p, progress):
     return {"segments": segments, "turns": turns, "proposals": proposals, "device": device}
 
 
+def open_summary_model(settings, **options):
+    from llama_cpp import Llama
+
+    return Llama(model_path=str(local_path(settings["gguf"])), n_ctx=8192, verbose=False, **options)
+
+
 def summarize(p, progress):
     progress("Préparation du moteur de synthèse", phase="load")
     if p.get("remote_consent") is True:
@@ -499,11 +505,7 @@ def summarize(p, progress):
 
         llm = Remote(p["settings"], True)
     else:
-        from llama_cpp import Llama
-
-        llm = Llama(
-            model_path=str(local_path(p["settings"]["gguf"])), n_ctx=8192, verbose=False
-        )
+        llm = open_summary_model(p["settings"])
     progress("Rédaction du compte rendu")
     return generate_report(
         p["segments"], llm, progress, constrain=p.get("remote_consent") is not True

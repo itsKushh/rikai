@@ -1,4 +1,6 @@
 "use strict";
+for (const [key, value] of Object.entries(window.rikaiControls || {}))
+  document.documentElement.style.setProperty("--control-" + key, value + "px");
 let pdfLibrary;
 function loadPdf() {
   return (pdfLibrary ??= new Promise((resolve, reject) => {
@@ -23,6 +25,13 @@ function applyTournamentTheme(light, language = window.rikaiLocale || "fr") {
   }
 }
 applyTournamentTheme(window.rikaiLight);
+document.addEventListener("pointerover", (event) => {
+  if (
+    event.target.closest('[data-act="tn:new"],[data-act="tn:voice"]') &&
+    !event.relatedTarget?.closest?.('[data-act="tn:new"],[data-act="tn:voice"]')
+  )
+    window.ipc?.postMessage("tournament-prepare");
+});
 const tournamentDialog = document.querySelector("#tour-dialog");
 new MutationObserver(() =>
   window.ipc?.postMessage(

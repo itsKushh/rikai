@@ -118,12 +118,12 @@ fn control(
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(6.))
-        .min_h(px(28.))
-        .px(px(9.))
-        .py(px(3.))
-        .rounded(px(11.))
-        .text_size(px(12.))
+        .gap(px(CONTROL_GAP))
+        .min_h(px(CONTROL_HEIGHT))
+        .px(px(CONTROL_PAD_X))
+        .py(px(CONTROL_PAD_Y))
+        .rounded(px(CONTROL_RADIUS))
+        .text_size(px(CONTROL_TEXT))
         .font_weight(FontWeight::MEDIUM)
         .role(gpui::Role::Button)
         .focusable()
@@ -142,7 +142,7 @@ fn control(
         } else {
             rgb_to_hsla(rgb(p.edge)).opacity(0.25)
         })
-        .when(tab, |s| s.rounded(px(11.)))
+        .when(tab, |s| s.rounded(px(CONTROL_RADIUS)))
         .when(!quiet, |s| s.shadow(p.bevel()))
         .text_color(rgb(fg))
         .when(!tab, |d| d.hover(move |s| s.bg(rgb(hover_bg))))
@@ -168,7 +168,7 @@ fn control(
         .when(icon_only, |b| {
             b.tooltip(move |_, cx| cx.new(|_| ControlHint(hint.clone())).into())
         })
-        .when_some(icon, |s, icon| s.child(glyph(icon, 15., fg)))
+        .when_some(icon, |s, icon| s.child(glyph(icon, CONTROL_ICON, fg)))
         .when(!icon_only, |s| s.child(display))
 }
 struct ControlHint(String);

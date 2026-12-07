@@ -217,11 +217,17 @@ const TourUI = (() => {
         t.id,
         switchTour,
       ) +
-      btn("Nouveau tournoi", "new", "plus") +
       ic("Actions du tournoi", "more", "dots-vertical", "btn square tn-more") +
       ic("Dupliquer le tournoi", "duplicate", "duplicate", "btn square") +
       ic("Importer un tournoi JSON", "import", "import", "btn square") +
       ic("Exporter le tournoi", "exports", "download", "btn square") +
+      ic(
+        "Configuration vocale",
+        "voice",
+        "microphone-2",
+        "btn square tn-voice",
+      ) +
+      btn("Nouveau tournoi", "new", "plus", "btn primary") +
       "</div>";
     const sub = [
       t.example ? tt("Exemple") : null,
@@ -414,7 +420,7 @@ const TourUI = (() => {
       .map((n, k) => {
         const list = rows.filter((r) => r.round === n);
         let label = tt("Tour") + " " + n;
-        if (["Tableau supérieur", "Tableau final", "Playoffs"].includes(lane)) {
+        if (["Upper bracket", "Tableau final", "Playoffs"].includes(lane)) {
           label =
             {
               0: "Finale",
@@ -1390,11 +1396,9 @@ const TourUI = (() => {
       d.idx === null ? list.push(value) : list.splice(d.idx, 1, value);
     if (d.kind === "new") {
       if (!d.name.trim()) return fail("Indiquez un nom.");
-      const item = T.fresh(d.name.trim(), false, tt("Équipe"));
-      book.items.push(item);
+      const name = d.name.trim();
       dialog.close();
-      switchTour(item.id);
-      go("Format");
+      createTournament(name);
       return;
     } else if (d.kind === "team") {
       const tm = {
@@ -1819,6 +1823,16 @@ const TourUI = (() => {
       dialog.close();
       return;
     }
+    if (op === "voice") {
+      window.ipc?.postMessage(
+        "tournament-voice:" + JSON.stringify(voiceContext()),
+      );
+      return;
+    }
+    if (op === "new" && window.ipc) {
+      window.ipc.postMessage("tournament-new");
+      return;
+    }
     if (op === "new") {
       open("new", { name: "" });
       return;
@@ -1986,6 +2000,94 @@ const TourUI = (() => {
     }
   });
   let observer;
+  function createTournament(name) {
+    if (typeof name !== "string" || !name.trim() || name.trim().length > 100)
+      return;
+    const item = T.fresh(name.trim(), false, tt("Équipe"));
+    book.items.push(item);
+    switchTour(item.id);
+    go("Format");
+  }
+
+  function voiceContext() {
+    return TournamentVoice.context(tour(), T);
+  }
+
+  function applyVoice(session, sequence, command) {
+    let feedback;
+    try {
+      const current = tour();
+      const { item, tab } = TournamentVoice.apply(
+        current,
+        command,
+        T,
+        tt("Équipe"),
+      );
+      if (item.id !== current.id) {
+        book.items.push(item);
+        book.active = item.id;
+        lane = "";
+        teamFilter = "";
+      } else {
+        book.items[book.items.indexOf(current)] = item;
+      }
+      state.tourTab = tab;
+      matchPage = 0;
+      commit();
+      const details = [
+        discipline(item),
+        item.size + "v" + item.size,
+        tt(T.formats[item.format]),
+      ];
+      if (command.settings?.bo) details.push("BO" + item.bo);
+      if (command.settings?.count)
+        details.push(item.count + " " + tt("Équipes"));
+      if (tab === "Récompenses") {
+        details.splice(
+          0,
+          details.length,
+          money(item, item.prize),
+          ...item.awards
+            .slice(-4)
+            .map((a) => (a.kind === "Argent" ? a.amount + " %" : a.label)),
+        );
+      } else if (tab === "Planning") {
+        details.splice(
+          0,
+          details.length,
+          ...item.days
+            .slice(-2)
+            .map((d) => dateLabel(d.date) + " " + d.from + "–" + d.to),
+          ...item.breaks
+            .slice(-2)
+            .map((b) => b.label + " · " + duration(b.minutes)),
+        );
+      } else if (tab === "Équipes") {
+        const numbers = [
+          ...(command.teams || []).map((x) => x.number),
+          ...(command.members || []).map((x) => x.team),
+        ];
+        details.splice(
+          0,
+          details.length,
+          ...[...new Set(numbers)].slice(-3).map((n) => item.teams[n - 1].name),
+        );
+      }
+      feedback = [item.name, ...details].join(" · ");
+    } catch (error) {
+      feedback = tournamentIssue(error.message);
+    }
+    window.ipc?.postMessage(
+      "tournament-applied:" +
+        JSON.stringify({
+          session,
+          sequence,
+          feedback,
+          context: voiceContext(),
+        }),
+    );
+  }
+
   function translateDialog() {
     if (dialog.open && draft) dialogBody();
   }
@@ -2003,6 +2105,8 @@ const TourUI = (() => {
     pane,
     after,
     translateDialog,
+    createTournament,
+    applyVoice,
     choices: (k) => choicesMap.get(k).items,
     value: (k) => choicesMap.get(k).value,
     selectValue,

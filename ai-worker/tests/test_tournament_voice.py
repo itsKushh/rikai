@@ -1,0 +1,49 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tournament_voice import interpret, reconcile_edits, simple_composition
+
+
+class SpokenEdits(unittest.TestCase):
+    def test_stack_alias_and_explicit_team_size(self):
+        for command in ["2S", "Deux S.", "Passe-le en two stack"]:
+            self.assertEqual(
+                interpret(None, command, {}),
+                {"settings": {"size": 2, "game": "Rocket League"}},
+            )
+        self.assertEqual(
+            simple_composition("Mets-le en 2v2"), {"settings": {"size": 2}}
+        )
+        for words in ["Pas en 2S", "Du 2S sur Valorant", "Renomme-le 2S"]:
+            self.assertIsNone(simple_composition(words))
+
+    def test_explicit_cash_pool_and_existing_award(self):
+        context = {"awards": [{"kind": "Argent", "target": "p1", "amount": 55}]}
+        result = reconcile_edits(
+            {"awards": [{"kind": "Argent", "target": "p1", "amount": 70}]},
+            "Mets 500 euros de cash prize",
+            context,
+        )
+        self.assertEqual(result["settings"], {"prize": 500, "currency": "EUR"})
+        self.assertEqual(result["awards"][0]["number"], 1)
+        self.assertEqual(reconcile_edits({}, "Pas 500 euros de cash prize", {}), {})
+
+    def test_match_number_is_not_a_break_index(self):
+        pause = {"label": "Pause technique", "minutes": 10, "after": 3, "number": 3}
+        patch = reconcile_edits(
+            {"breaks": [pause]}, "Ajoute une pause après le match 3", {"breaks": []}
+        )
+        self.assertNotIn("number", patch["breaks"][0])
+        self.assertEqual(patch["breaks"][0]["after"], 3)
+
+    def test_empty_lists_are_not_a_successful_edit(self):
+        self.assertEqual(
+            reconcile_edits(
+                {"awards": [], "settings": {"bo": 3}},
+                "bonjour",
+                {"settings": {"bo": 3}},
+            ),
+            {},
+        )

@@ -312,6 +312,122 @@ impl Desk {
             .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr("Le Client ID reste sur ce PC. Gardez le Client Secret pour vous.")))
     }
 
+    fn tournament_overlay_panel(
+        &self,
+        panel: tournament::Panel,
+        v: f32,
+        cx: &Context<Self>,
+    ) -> Div {
+        use tournament::Panel;
+        let p = *cx.global::<Palette>();
+        let close = |s: &mut Desk, _: &mut Context<Desk>| {
+            s.close_tournament_overlay();
+            Ok(())
+        };
+        let sheet = match panel {
+            Panel::New => {
+                let name = self.tournament_name.read(cx).as_str().trim();
+                p.panel()
+                    .id("new-tournament-dialog")
+                    .p_4()
+                    .gap_3()
+                    .w(px(420.))
+                    .max_w(relative(0.92))
+                    .child(label("Nouveau tournoi"))
+                    .child(input(
+                        cx,
+                        &self.tournament_name,
+                        "new-tournament-name",
+                        "Nom du tournoi",
+                    ))
+                    .child(
+                        row()
+                            .justify_end()
+                            .child(action("Annuler", false, cx, close))
+                            .child(if name.is_empty() || name.encode_utf16().count() > 100 {
+                                disabled_button("Créer le tournoi", p)
+                            } else {
+                                action("Créer le tournoi", true, cx, Self::submit_tournament_name)
+                            }),
+                    )
+            }
+            Panel::Voice => {
+                let bars = row()
+                    .gap(px(4.))
+                    .h(px(60.))
+                    .items_center()
+                    .justify_center()
+                    .children(self.tournament.bars.iter().map(|peak| {
+                        div()
+                            .w(px(4.))
+                            .h(px(5. + 48. * peak))
+                            .rounded(px(2.))
+                            .bg(rgb(p.text))
+                    }));
+                col()
+                    .id("tournament-voice")
+                    .items_center()
+                    .gap_3()
+                    .w(px(480.))
+                    .max_w(relative(0.92))
+                    .child(bars)
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .child(self.tournament.state.clone()),
+                    )
+                    .when(!self.tournament.transcript.is_empty(), |d| {
+                        d.child(div().child(self.tournament.transcript.clone()))
+                    })
+                    .when(!self.tournament.feedback.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.muted))
+                                .child(self.tournament.feedback.clone()),
+                        )
+                    })
+                    .child(
+                        row()
+                            .child(action("Fermer", false, cx, close))
+                            .when(self.voice_is_listening(), |d| {
+                                d.child(action("Terminer", true, cx, |s, _| {
+                                    s.finish_tournament_voice();
+                                    Ok(())
+                                }))
+                            })
+                            .when(self.tournament.missing_models, |d| {
+                                d.child(action("Configurer les modèles", true, cx, |s, _| {
+                                    s.close_tournament_overlay();
+                                    s.go(Page::Settings)?;
+                                    s.section = 0;
+                                    Ok(())
+                                }))
+                            }),
+                    )
+            }
+        };
+        preferences_panel::overlay(
+            v,
+            sheet
+                .role(Role::Dialog)
+                .aria_label(tr(if panel == Panel::New {
+                    "Nouveau tournoi"
+                } else {
+                    "Configuration vocale"
+                }))
+                .aria_modal(true)
+                .track_focus(&self.drawer_focus)
+                .occlude(),
+            div()
+                .id("tournament-native-backdrop")
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.close_tournament_overlay();
+                    cx.notify();
+                })),
+        )
+    }
+
     fn music_overlay_panel(
         &self,
         overlay: music::Overlay,
@@ -962,6 +1078,7 @@ impl Render for Desk {
         let narrow = window.viewport_size().width < px(810.);
         let package = matches!(self.page, Page::ConfirmDownload(_) | Page::StorageChange);
         let update = !self.live_active
+            && self.tournament.panel.is_none()
             && !package
             && self.confirmation.is_none()
             && self.update_info.is_some()
@@ -1095,8 +1212,50 @@ impl Render for Desk {
         if account_dialog.is_none() && !leaving_dialog {
             self.music.last_dialog = None;
         }
+        let tournament_panel = self
+            .tournament
+            .panel
+            .filter(|_| page == Page::Tournament && !drawer && !modal);
+        if tournament_panel.is_some() {
+            self.tournament.last_panel = tournament_panel;
+        }
+        let tournament_hidden = self
+            .tournament
+            .surface
+            .as_ref()
+            .is_none_or(|v| !v.is_shown());
+        let tour_visibility = preferences_panel::visibility(
+            "tournament-native-visibility",
+            tournament_panel.is_some() && tournament_hidden,
+            window,
+            cx,
+        );
+        let tour_leaving = tour_visibility > 0.001
+            && tournament_panel.is_none()
+            && page == Page::Tournament
+            && !drawer
+            && !modal;
+        if tournament_panel.is_none() && !tour_leaving {
+            self.tournament.last_panel = None;
+        }
+        if tournament_hidden
+            && self.tournament.focus_panel
+            && let Some(panel) = tournament_panel
+        {
+            if panel == tournament::Panel::New {
+                self.tournament_name
+                    .read(cx)
+                    .focus_handle(cx)
+                    .focus(window, cx);
+            } else {
+                self.drawer_focus.focus(window, cx);
+            }
+            self.tournament.focus_panel = false;
+        }
         let covered = matches!(page, Page::Music | Page::Tournament)
-            && (music_overlay.is_some()
+            && (tournament_panel.is_some()
+                || tour_leaving
+                || music_overlay.is_some()
                 || leaving_dialog
                 || drawer
                 || visibility > 0.001
@@ -1194,6 +1353,33 @@ impl Render for Desk {
         window_frame::surface(p)
             .track_focus(&self.root_focus)
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
+                if let Some(panel) = s.tournament.panel {
+                    match ev.keystroke.key.as_str() {
+                        "escape" => s.close_tournament_overlay(),
+                        "enter"
+                            if panel == tournament::Panel::New
+                                && s.tournament_name.read(cx).focus_handle(cx).is_focused(w) =>
+                        {
+                            if let Err(e) = s.submit_tournament_name(cx) {
+                                s.message = e.to_string();
+                            }
+                        }
+                        "tab" => {
+                            if ev.keystroke.modifiers.shift {
+                                w.focus_prev(cx);
+                            } else {
+                                w.focus_next(cx);
+                            }
+                            if !s.drawer_focus.contains_focused(w, cx) {
+                                s.drawer_focus.focus(w, cx);
+                            }
+                        }
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if s.page == Page::Tournament && s.tournament.dialog {
                     return;
                 }
@@ -1351,6 +1537,12 @@ impl Render for Desk {
                         },
                     )
                 },
+            )
+            .when_some(
+                self.tournament
+                    .last_panel
+                    .filter(|_| tournament_hidden && page == Page::Tournament && !modal && !drawer),
+                |d, panel| d.child(self.tournament_overlay_panel(panel, tour_visibility, cx)),
             )
             .when_some(painted_music_overlay, |s, overlay| {
                 s.child(self.music_overlay_panel(overlay, account_visibility, cx))
