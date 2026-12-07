@@ -641,10 +641,24 @@
 }
 
 .tn-catalog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: 6px;
 }
 .tn-catalog .tn-listrow {
   min-height: 54px;
+}
+/* The library keeps its import and create actions available on narrow windows. */
+.tn-page:has(.tn-catalog) .tn-actions {
+  justify-content: flex-end;
+}
+.tn-page:has(.tn-catalog) .tn-actions .square {
+  display: inline-flex;
+}
+.tn-item-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tn-item-name {
   display: grid;

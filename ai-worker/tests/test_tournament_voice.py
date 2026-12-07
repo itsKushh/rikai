@@ -112,6 +112,14 @@ class SpokenEdits(unittest.TestCase):
                 [("p1", 50), ("p2", 30), ("p3", 20)],
             )
 
+    def test_prize_and_duration_in_one_clause(self):
+        patch = interpret(
+            None, "100 euros de cash prize et sept minutes par manche", {}
+        )
+        self.assertEqual(
+            patch["settings"], {"prize": 100, "currency": "EUR", "minutes": 7}
+        )
+
     def test_rounds_stack_and_duration(self):
         self.assertEqual(
             interpret(None, "De la 5S sur Valorant", {}),

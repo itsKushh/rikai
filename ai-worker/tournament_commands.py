@@ -493,6 +493,8 @@ def fast_command(text, context):
     for handler in (series_command, cash_command, planning_command):
         part = handler(s, context)
         if part:
+            if "settings" in part:
+                patch.setdefault("settings", {}).update(part.pop("settings"))
             patch.update(part)
     opts = patch.get("settings", {}).copy()
     modes = {
