@@ -76,7 +76,8 @@ def check_overlay(hwnd, child, shown, before=None, save=None):
         time.sleep(.04)
     if not shown or save is None:
         return
-    time.sleep(.4)
+    # Give the software renderer time to paint the settled native surface.
+    time.sleep(1.3)
     rect = wintypes.RECT()
     user.GetWindowRect(hwnd, ctypes.byref(rect))
     image = ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom), all_screens=True).convert("RGB")

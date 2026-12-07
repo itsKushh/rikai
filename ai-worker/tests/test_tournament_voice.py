@@ -121,6 +121,7 @@ class SpokenEdits(unittest.TestCase):
         )
 
     def test_rounds_stack_and_duration(self):
+        self.assertEqual(interpret(None, "Coupe.", {}), {})
         self.assertEqual(
             interpret(None, "De la 5S sur Valorant", {}),
             {"settings": {"size": 5, "game": "Valorant"}},
@@ -137,6 +138,14 @@ class SpokenEdits(unittest.TestCase):
         self.assertEqual(
             interpret(None, "Set each round to ten minutes", {}),
             {"settings": {"minutes": 10}},
+        )
+
+    def test_spoken_technical_break_homophone(self):
+        command = interpret(
+            None, "Ajoute une pose technique de 10 minutes après le 3e match", {}
+        )
+        self.assertEqual(
+            command["breaks"], [{"label": "Pause technique", "minutes": 10, "after": 3}]
         )
 
     def test_named_item_schedule_and_library(self):

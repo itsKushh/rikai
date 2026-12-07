@@ -312,6 +312,10 @@ class Track:
         if len(gaps):
             end = (int(active[gaps[0]]) + 8) * BLOCK
             endpoint = True
+        # CPU dictation applies complete instructions. Let audio accumulate to the
+        # next pause instead of running the same Whisper encoder on each prefix.
+        if config.get("complete_phrases_only") and not endpoint:
+            return False
         voiced_end = (int(active[-1]) + 1) * BLOCK
         forced = (
             (not finished or len(samples) == window_size)

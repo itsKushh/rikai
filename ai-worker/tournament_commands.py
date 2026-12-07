@@ -110,7 +110,7 @@ STAGES = re.compile(
     + "|".join("(?P<" + k + ">" + v + ")" for k, v in STAGE_WORDS.items())
     + r")\b"
 )
-BO = re.compile(r"\b(?:bo|b[ .-]?o|best[ -]of)[ -]?(\d{1,3})\b")
+BO = re.compile(r"\b(?:bo|b[ .-]?o|beau|best[ -]of)[ -]?(\d{1,3})\b")
 CASH = re.compile(
     r"\b(?:(?:cash|cache)[ -]?(?:pri[czs]e|prize)|cagnotte|prize pool|cash pool|dotation|prize money|pot commun)\b"
 )
@@ -351,6 +351,8 @@ def clocks(s):
 
 
 def planning_command(s, ctx):
+    # A frequent French ASR homophone, unambiguous when qualifying a break.
+    s = re.sub(r"\bpose(?= (?:technique|de \d+ min))", "pause", s)
     minutes = re.search(r"\b(\d+)\s*(?:min(?:utes?)?)\b", s)
     if re.search(r"\b(?:pause|break|intermission|intro(?:duction)?)\b", s):
         if not minutes:

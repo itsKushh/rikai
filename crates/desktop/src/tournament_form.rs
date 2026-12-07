@@ -72,6 +72,11 @@ impl Desk {
                 selected,
             } => {
                 let k = key.clone();
+                let icon = match key.as_str() {
+                    "tn:calprev" => Some(include_str!("../../../assets/nucleo/chevron-left.svg")),
+                    "tn:calnext" => Some(include_str!("../../../assets/nucleo/chevron-right.svg")),
+                    _ => None,
+                };
                 button(
                     label.clone(),
                     if *selected {
@@ -79,14 +84,14 @@ impl Desk {
                     } else {
                         Button::Quiet
                     },
-                    None,
-                    false,
+                    icon,
+                    icon.is_some(),
                     cx,
                     move |s, cx| s.send_form_action("action", &k, "", cx),
                 )
                 .id(SharedString::from(key.clone()))
                 .px(px(3.))
-                .w_full()
+                .when(icon.is_none(), |button| button.w_full())
                 .into_any_element()
             }
             Node::Choice {
@@ -108,19 +113,15 @@ impl Desk {
                     return body.child(current).into_any_element();
                 }
                 body = body.child(
-                    button(
-                        current,
-                        Button::Secondary,
-                        Some(CHEVRON),
-                        false,
-                        cx,
-                        move |s, _| {
-                            s.tournament.choice = if open { None } else { Some(k.clone()) };
-                            Ok(())
-                        },
-                    )
+                    action(current, false, cx, move |s, _| {
+                        s.tournament.choice = if open { None } else { Some(k.clone()) };
+                        Ok(())
+                    })
+                    .id(SharedString::from(key.clone()))
                     .w_full()
-                    .justify_between(),
+                    .justify_between()
+                    .aria_expanded(open)
+                    .child(glyph(CHEVRON, 14., p.muted)),
                 );
                 if open {
                     let options = col().gap(px(2.)).children(items.iter().map(|i| {

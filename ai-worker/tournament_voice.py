@@ -200,6 +200,10 @@ def simple_composition(text):
 
 
 def direct_command(text, context):
+    # Small recognizers can append a lone hint after punctuation. A noun on its
+    # own describes no edit and must never hold subsequent commands in the queue.
+    if fold(text).strip(" .!?") in ("coupe", "open", "tournoi", "tournament"):
+        return {}
     composition = simple_composition(text)
     if composition is not None:
         return composition
@@ -339,7 +343,7 @@ def configure_tournament(p, report):
     )
     budget = configured or min(8, logical)
     cpu_audio = settings.get("device", "cpu") == "cpu"
-    asr_threads = max(1, budget - max(1, budget // 3)) if cpu_audio else 1
+    asr_threads = max(1, budget - max(1, (budget + 1) // 3)) if cpu_audio else 1
     llm_threads = max(1, budget - asr_threads)
     root = Path(p["directory"])
     import onnxruntime
@@ -359,6 +363,7 @@ def configure_tournament(p, report):
         glossary=french_glossary(settings),
         commands=deque(),
         utterance_seconds=14,
+        complete_phrases_only=cpu_audio,
         hotwords="Coupe, Open, 2s, 3s, 5s, Valorant, BO3, BO5, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, "
         + ", ".join(str(t) for t in terms if t)[:350],
         duty=settings.get("gpu_duty", 100) if not cpu_audio else 100,
