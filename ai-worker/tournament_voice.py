@@ -1,17 +1,24 @@
 """Turn completed microphone utterances into validated edits in the tournament editor."""
 
-from concurrent.futures import ThreadPoolExecutor
-from collections import deque
-from pathlib import Path
 import json
 import os
 import re
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from tournament_commands import fast_command, item_command, numbers, fold, utterances, TOP
 from live import Track, open_whisper
 from processing import french_glossary, open_summary_model
 from resources import apply_limits
+from tournament_commands import (
+    TOP,
+    fast_command,
+    fold,
+    item_command,
+    numbers,
+    utterances,
+)
 
 INSTRUCTIONS = """You edit a local tournament using spoken instructions. Return one minimal JSON object for this utterance. Do not copy unchanged fields, invent teams or invent values. Ignore casual conversation (return {}). Apply corrections and negations. Preserve proper names and accents.
 create: tournament name, only when asked to create a NEW tournament (use "Nouveau tournoi" if unnamed). For a subsequent rename use settings.name.
@@ -77,17 +84,36 @@ def reconcile_edits(patch, text, context):
                     else unit.upper(),
                 )
     options = patch.get("settings")
-    scope=fold(text)
-    if isinstance(options,dict) and options.get("game") and fold(str(options["game"])) not in scope and re.search(r"\b(?:[2-9]|two|five|deux|trois|cinq)[ -]?(?:s|esse|stack)",scope):
+    scope = fold(text)
+    if (
+        isinstance(options, dict)
+        and options.get("game")
+        and fold(str(options["game"])) not in scope
+        and re.search(
+            r"\b(?:[2-9]|two|five|deux|trois|cinq)[ -]?(?:s|esse|stack)", scope
+        )
+    ):
         options.pop("game")
-    if re.search(r"\blower[ -]bracket\b|\brepechage\b|\breset\b",scope) and not re.search(r"\b(pas|sans|no|without|disable|desactive)\b",scope):
-        patch["needsDouble"]=True
-        if isinstance(options,dict) and options.get("format")=="double" and not re.search(r"double[ -]elimin",scope):
+    if re.search(
+        r"\blower[ -]bracket\b|\brepechage\b|\breset\b", scope
+    ) and not re.search(r"\b(pas|sans|no|without|disable|desactive)\b", scope):
+        patch["needsDouble"] = True
+        if (
+            isinstance(options, dict)
+            and options.get("format") == "double"
+            and not re.search(r"double[ -]elimin", scope)
+        ):
             options.pop("format")
-    ranks={int(v) for v in TOP.findall(numbers(text))}
-    cash_rows=patch.get("cashSplit") or patch.get("awards") or []
-    if len(ranks)>1 and isinstance(cash_rows,list):
-        if any(isinstance(a,dict) and a.get("kind","Argent")=="Argent" and str(a.get("target","")).startswith("p") and str(a["target"])[1:] not in {str(n) for n in ranks} for a in cash_rows):
+    ranks = {int(v) for v in TOP.findall(numbers(text))}
+    cash_rows = patch.get("cashSplit") or patch.get("awards") or []
+    if len(ranks) > 1 and isinstance(cash_rows, list):
+        if any(
+            isinstance(a, dict)
+            and a.get("kind", "Argent") == "Argent"
+            and str(a.get("target", "")).startswith("p")
+            and str(a["target"])[1:] not in {str(n) for n in ranks}
+            for a in cash_rows
+        ):
             raise ValueError("Précisez les places et leur répartition.")
     if isinstance(options, dict) and "game" in options and "minutes" in options:
         # Changing a game already selects its preset duration. Never overwrite
@@ -101,7 +127,7 @@ def reconcile_edits(patch, text, context):
         patch["settings"] = {
             key: value
             for key, value in patch["settings"].items()
-            if value != current.get(key) or key=="reset" and patch.get("needsDouble")
+            if value != current.get(key) or key == "reset" and patch.get("needsDouble")
         }
     return {key: value for key, value in patch.items() if value != [] and value != {}}
 
@@ -155,15 +181,21 @@ def simple_composition(text):
     parts = re.split(r" (?:sur (?:le jeu )?|on |in )", words, maxsplit=1, flags=re.I)
     size = numbers(parts[0]).strip()
     game = GAMES.get(parts[1].casefold()) if len(parts) == 2 else None
-    if len(parts) == 2 and game is None: return None
-    stack=re.fullmatch(r"(\d+)[ -]?(?:s|esse|stacks?)",size)
-    pair=re.fullmatch(r"(\d+)\s*(?:v(?:s)?\.?|contre|versus)\s*(\d+)",size)
-    if stack:n=int(stack[1])
-    elif pair and pair[1]==pair[2]: n=int(pair[1])
-    else:return None
-    if not 1<=n<=32:return None
-    settings={"size":n}
-    if game:settings["game"]=game
+    if len(parts) == 2 and game is None:
+        return None
+    stack = re.fullmatch(r"(\d+)[ -]?(?:s|esse|stacks?)", size)
+    pair = re.fullmatch(r"(\d+)\s*(?:v(?:s)?\.?|contre|versus)\s*(\d+)", size)
+    if stack:
+        n = int(stack[1])
+    elif pair and pair[1] == pair[2]:
+        n = int(pair[1])
+    else:
+        return None
+    if not 1 <= n <= 32:
+        return None
+    settings = {"size": n}
+    if game:
+        settings["game"] = game
     return {**patch, "settings": settings}
 
 
@@ -180,9 +212,10 @@ def direct_command(text, context):
         re.I,
     )
     if not requested:
-        item=item_command(text)
-        if item:return item
-        return fast_command(text,context)
+        item = item_command(text)
+        if item:
+            return item
+        return fast_command(text, context)
     target, count = requested.groups()
     finals = context.get("finals", [])
     if target.casefold().startswith("reset"):
@@ -306,7 +339,7 @@ def configure_tournament(p, report):
     )
     budget = configured or min(8, logical)
     cpu_audio = settings.get("device", "cpu") == "cpu"
-    asr_threads = max(1, budget // 2) if cpu_audio else 1
+    asr_threads = max(1, budget - max(1, budget // 3)) if cpu_audio else 1
     llm_threads = max(1, budget - asr_threads)
     root = Path(p["directory"])
     import onnxruntime
@@ -325,6 +358,7 @@ def configure_tournament(p, report):
         voices=None,
         glossary=french_glossary(settings),
         commands=deque(),
+        utterance_seconds=14,
         hotwords="Coupe, Open, 2s, 3s, 5s, Valorant, BO3, BO5, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, "
         + ", ".join(str(t) for t in terms if t)[:350],
         duty=settings.get("gpu_duty", 100) if not cpu_audio else 100,
@@ -333,15 +367,6 @@ def configure_tournament(p, report):
     def load_model():
         llm = open_summary_model(
             settings, n_threads=llm_threads, n_threads_batch=llm_threads
-        )
-        llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": INSTRUCTIONS},
-                {"role": "user", "content": "{}"},
-            ],
-            temperature=0,
-            max_tokens=1,
-            response_format={"type": "json_object"},
         )
         return llm
 
@@ -362,7 +387,7 @@ def configure_tournament(p, report):
         deadline = time.monotonic() + 20
         while not ack.is_file():
             if (root.parent / f"pending-{seq}").is_file():
-                deadline=time.monotonic()+20
+                deadline = time.monotonic() + 20
             elif time.monotonic() >= deadline:
                 raise RuntimeError("Le tableau n’a pas confirmé la modification.")
             time.sleep(0.025)

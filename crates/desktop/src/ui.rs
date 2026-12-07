@@ -118,7 +118,6 @@ enum Event {
     MusicFonts,
     MusicFontCatalog(Arc<[String]>),
     EditorReady,
-    TournamentDialog(bool),
     Tournament(tournament::Event),
     MusicDialog(Option<music::Overlay>),
     MusicJournal(music::Journal),
@@ -886,7 +885,6 @@ impl Desk {
             }
             Event::EditorReady => {}
             Event::Tournament(event) => self.tournament_event(event, cx)?,
-            Event::TournamentDialog(open) => self.tournament.dialog = open,
             Event::MusicFonts => {
                 self.music.announce_fonts = true;
                 self.load_music_fonts(cx);
@@ -902,7 +900,7 @@ impl Desk {
             }
             Event::EditorShortcut(code) => {
                 if ((self.page == Page::Music && self.music.overlay.is_none())
-                    || (self.page == Page::Tournament && !self.tournament.dialog))
+                    || (self.page == Page::Tournament && self.tournament.panel.is_none()))
                     && !self.release_was_open
                     && self.confirmation.is_none()
                 {

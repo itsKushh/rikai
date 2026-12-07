@@ -9,7 +9,6 @@ pub(super) const URL: &str = "http://rikai.localhost/tournament/index.html";
 pub(super) struct TournamentEditor {
     pub(super) surface: Option<Rc<music::Surface>>,
     pub(super) opening: bool,
-    pub(super) dialog: bool,
     pub(super) path: String,
     pub(super) form: Form,
     pub(super) fields: HashMap<String, Field>,
@@ -268,8 +267,7 @@ impl Desk {
                     || self.tournament.panel.is_some()
                     || self.busy()
                     || self.release_was_open
-                    || self.project_form.is_some()
-                    || self.tournament.dialog => {}
+                    || self.project_form.is_some() => {}
             Event::New => {
                 self.tournament_name.update(cx, |v, cx| v.emplace("", cx));
                 self.tournament.panel = Some(Panel::New);

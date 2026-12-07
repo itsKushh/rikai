@@ -105,28 +105,79 @@ class SpokenEdits(unittest.TestCase):
             "Mets un cash price de 100 euros et divise-le sur le top 1, top 2, top 3 de manière non équitable et au final que ça fasse 100%.",
             "Set a 100 euro cash prize, split it unequally between the top 3.",
         ]:
-            patch=interpret(None,words,{"settings":{"count":8}})
-            self.assertEqual(patch["settings"]["prize"],100)
-            self.assertEqual([(a["target"],a["amount"]) for a in patch["cashSplit"]],[("p1",50),("p2",30),("p3",20)])
+            patch = interpret(None, words, {"settings": {"count": 8}})
+            self.assertEqual(patch["settings"]["prize"], 100)
+            self.assertEqual(
+                [(a["target"], a["amount"]) for a in patch["cashSplit"]],
+                [("p1", 50), ("p2", 30), ("p3", 20)],
+            )
 
     def test_rounds_stack_and_duration(self):
-        self.assertEqual(interpret(None,"De la 5S sur Valorant",{}),{"settings":{"size":5,"game":"Valorant"}})
-        self.assertEqual(interpret(None,"five stack",{}),{"settings":{"size":5}})
-        self.assertEqual(interpret(None,"Mets les demi-finales et la finale en BO5",{})["series"],
-                         [{"stage":"semi","bo":5},{"stage":"final","bo":5}])
-        self.assertEqual(interpret(None,"quarters BO3, semis BO5 and final BO7",{})["series"][-1],{"stage":"final","bo":7})
-        self.assertEqual(interpret(None,"Set each round to ten minutes",{}),{"settings":{"minutes":10}})
+        self.assertEqual(
+            interpret(None, "De la 5S sur Valorant", {}),
+            {"settings": {"size": 5, "game": "Valorant"}},
+        )
+        self.assertEqual(interpret(None, "five stack", {}), {"settings": {"size": 5}})
+        self.assertEqual(
+            interpret(None, "Mets les demi-finales et la finale en BO5", {})["series"],
+            [{"stage": "semi", "bo": 5}, {"stage": "final", "bo": 5}],
+        )
+        self.assertEqual(
+            interpret(None, "quarters BO3, semis BO5 and final BO7", {})["series"][-1],
+            {"stage": "final", "bo": 7},
+        )
+        self.assertEqual(
+            interpret(None, "Set each round to ten minutes", {}),
+            {"settings": {"minutes": 10}},
+        )
 
     def test_named_item_schedule_and_library(self):
-        ctx={"today":"2026-12-07","tournaments":["Coupe Atlas"],"teams":["Atlas","Orbite"]}
-        self.assertEqual(interpret(None,"Attribue un lot numérique nommé Pass Or pour le top 1",ctx)["awards"][0]["label"],"Pass Or")
-        self.assertEqual(interpret(None,"Ajoute une pause technique vendredi à 15h30 pendant dix minutes",ctx)["breaks"][0]["at"],"15:30")
-        self.assertEqual(interpret(None,"Add a day on Friday from 9am to 5pm",ctx)["days"][0],{"date":"2026-12-11","from":"09:00","to":"17:00"})
-        self.assertEqual(interpret(None,"Duplique Coupe Atlas et renomme-le Coupe Hiver",ctx),{"duplicate":"Coupe Atlas","settings":{"name":"Coupe Hiver"}})
-        self.assertEqual(interpret(None,"Export Coupe Atlas in CSV",ctx),{"export":{"name":"Coupe Atlas","type":"csv"}})
-        self.assertEqual(interpret(None,"Quarts de finale entre Atlas et Orbite en BO3",ctx)["series"][0]["teams"],["Atlas","Orbite"])
+        ctx = {
+            "today": "2026-12-07",
+            "tournaments": ["Coupe Atlas"],
+            "teams": ["Atlas", "Orbite"],
+        }
+        self.assertEqual(
+            interpret(
+                None, "Attribue un lot numérique nommé Pass Or pour le top 1", ctx
+            )["awards"][0]["label"],
+            "Pass Or",
+        )
+        self.assertEqual(
+            interpret(
+                None,
+                "Ajoute une pause technique vendredi à 15h30 pendant dix minutes",
+                ctx,
+            )["breaks"][0]["at"],
+            "15:30",
+        )
+        self.assertEqual(
+            interpret(None, "Add a day on Friday from 9am to 5pm", ctx)["days"][0],
+            {"date": "2026-12-11", "from": "09:00", "to": "17:00"},
+        )
+        self.assertEqual(
+            interpret(None, "Duplique Coupe Atlas et renomme-le Coupe Hiver", ctx),
+            {"duplicate": "Coupe Atlas", "settings": {"name": "Coupe Hiver"}},
+        )
+        self.assertEqual(
+            interpret(None, "Export Coupe Atlas in CSV", ctx),
+            {"export": {"name": "Coupe Atlas", "type": "csv"}},
+        )
+        self.assertEqual(
+            interpret(None, "Quarts de finale entre Atlas et Orbite en BO3", ctx)[
+                "series"
+            ][0]["teams"],
+            ["Atlas", "Orbite"],
+        )
 
     def test_format_proposal_and_unbalanced_split(self):
-        self.assertEqual(interpret(None,"Mets le reset de grande finale avec un lower bracket",{"settings":{"format":"single"}}),{"needsDouble":True,"settings":{"reset":True}})
+        self.assertEqual(
+            interpret(
+                None,
+                "Mets le reset de grande finale avec un lower bracket",
+                {"settings": {"format": "single"}},
+            ),
+            {"needsDouble": True, "settings": {"reset": True}},
+        )
         with self.assertRaises(ValueError):
-            interpret(None,"Cash prize 100 euros top 1 80%, top 2 50%",{})
+            interpret(None, "Cash prize 100 euros top 1 80%, top 2 50%", {})

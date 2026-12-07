@@ -74,7 +74,7 @@ def check_overlay(hwnd, child, shown, before=None, save=None):
         if time.monotonic() >= deadline:
             raise AssertionError("Native tournament overlay did not take or return focus")
         time.sleep(.04)
-    if not shown:
+    if not shown or save is None:
         return
     time.sleep(.4)
     rect = wintypes.RECT()
@@ -135,8 +135,10 @@ def run(exe, root, out, resume):
                 assert ident and page.evaluate("window.rikaiNativeForms")
                 page.evaluate("args=>TourUI.nativeFormAction(...args)",[int(ident),op,key,value,fields or {}])
             def submit(fields=None):
+                check_overlay(hwnd,child,True)
                 form_action("submit",fields=fields)
-                page.wait_for_function("!document.querySelector('#tour-dialog').dataset.formId")
+                expect(page.locator("#tour-dialog[data-form-id]")).to_have_count(0)
+                check_overlay(hwnd,child,False)
 
             def option(key,value):
                 page.locator('[data-choice="tn_'+key+'"]').click()
@@ -170,7 +172,7 @@ def run(exe, root, out, resume):
                 # Escape closes the actual native form, using the settings transition.
                 press(0x1B)
                 check_overlay(hwnd,child,False)
-                page.wait_for_function("!document.querySelector('#tour-dialog').dataset.formId")
+                expect(page.locator("#tour-dialog[data-form-id]")).to_have_count(0)
             act("voice")
             check_overlay(hwnd,child,True,before,out/"tournoi-voix.png")
             press(0x1B)

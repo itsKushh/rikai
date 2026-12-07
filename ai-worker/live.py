@@ -272,8 +272,10 @@ class Track:
     def step(self, engine, config, finished, report):
         import numpy as np
 
+        limit = RATE * config.get("utterance_seconds", 6)
+        window_size = limit + 2 * RATE
         incoming = read_frames(
-            self.path, self.start + len(self.pcm), 8 * RATE - len(self.pcm)
+            self.path, self.start + len(self.pcm), window_size - len(self.pcm)
         )
         if incoming is not None and len(incoming):
             self.last_audio = time.monotonic()
@@ -283,7 +285,7 @@ class Track:
 
         # Prefer a pause instead of cutting the final consonant. Trim leading
         # silence in bounded batches so an idle source needs no ASR inference.
-        samples = self.pcm[: 8 * RATE]
+        samples = self.pcm[:window_size]
         blocks = (
             samples[: len(samples) // BLOCK * BLOCK]
             .reshape(-1, BLOCK)
@@ -306,19 +308,17 @@ class Track:
         # Loopback devices can stop sending packets as soon as playback stops.
         # Commit only real samples so a later packet keeps its original timestamp.
         starved = incoming is None and time.monotonic() - self.last_audio >= 0.4
-        endpoint = (
-            finished or starved or tail >= RATE * 0.32 or len(samples) >= RATE * 6
-        )
+        endpoint = finished or starved or tail >= RATE * 0.32 or len(samples) >= limit
         if len(gaps):
             end = (int(active[gaps[0]]) + 8) * BLOCK
             endpoint = True
         voiced_end = (int(active[-1]) + 1) * BLOCK
         forced = (
-            (not finished or len(samples) == 8 * RATE)
+            (not finished or len(samples) == window_size)
             and not starved
             and not len(gaps)
             and tail < RATE * 0.32
-            and len(samples) >= RATE * 6
+            and len(samples) >= limit
         )
         # Start the quality pass during a possible pause. Only commit it after the
         # full endpoint interval has elapsed without a new voiced frame.

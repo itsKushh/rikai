@@ -1298,7 +1298,6 @@ impl Render for Desk {
         {
             view.hide();
         }
-        let tournament_modal = page == Page::Tournament && self.tournament.dialog && !covered;
         if self.music.focus_overlay
             && let Some(overlay) = music_overlay
         {
@@ -1416,9 +1415,6 @@ impl Render for Desk {
                     cx.notify();
                     return;
                 }
-                if s.page == Page::Tournament && s.tournament.dialog {
-                    return;
-                }
                 if s.music.overlay == Some(music::Overlay::Setup)
                     && ev.keystroke.key == "enter"
                     && s.spotify_client.read(cx).focus_handle(cx).is_focused(w)
@@ -1512,25 +1508,6 @@ impl Render for Desk {
                     })
                     .child(div().flex_1().min_h_0().child(layout)),
             )
-            .when(tournament_modal, |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .occlude()
-                        .backdrop_blur(px(7.))
-                        .bg(black().opacity(0.42))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|s, _, _, cx| {
-                                if let Some(view) = &s.tournament.surface {
-                                    view.dismiss_tournament_dialog();
-                                }
-                                cx.stop_propagation();
-                            }),
-                        ),
-                )
-            })
             .when(!package && (drawer || visibility > 0.001), |s| {
                 s.child(self.settings_drawer(visibility, window, cx))
             })

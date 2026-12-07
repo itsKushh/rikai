@@ -181,8 +181,6 @@ impl Surface {
                                 Err(_) => return,
                             }
                         }
-                        "tournament-dialog:open" => Event::TournamentDialog(true),
-                        "tournament-dialog:closed" => Event::TournamentDialog(false),
                         code if code.starts_with("shortcut:") && code.len() <= 105 => {
                             Event::EditorShortcut(code[9..].to_owned())
                         }
@@ -353,11 +351,6 @@ impl Surface {
         Ok(())
     }
 
-    pub(super) fn dismiss_tournament_dialog(&self) {
-        let _ = self
-            .web
-            .evaluate_script("document.querySelector('#tour-dialog')?.close()");
-    }
     pub(super) fn journal_closed(&self) {
         let _ = self.web.evaluate_script("window.musicJournalClosed?.()");
     }

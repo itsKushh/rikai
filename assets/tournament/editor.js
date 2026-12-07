@@ -33,13 +33,6 @@ document.addEventListener("pointerover", (event) => {
     window.ipc?.postMessage("tournament-prepare");
 });
 const tournamentDialog = document.querySelector("#tour-dialog");
-new MutationObserver(() =>
-  window.ipc?.postMessage(
-    tournamentDialog.open
-      ? "tournament-dialog:open"
-      : "tournament-dialog:closed",
-  ),
-).observe(tournamentDialog, { attributes: true, attributeFilter: ["open"] });
 document.addEventListener("keydown", (event) => {
   if (
     event.defaultPrevented ||

@@ -2286,7 +2286,7 @@ const TourUI = (() => {
           );
           return;
         }
-        edit.settings = { ...edit.settings, format: "double" };
+        edit.settings = { reset: false, ...edit.settings, format: "double" };
       }
       if (needsDouble && !Object.keys(edit).length)
         edit.settings = { format: "double" };
@@ -2339,8 +2339,22 @@ const TourUI = (() => {
             .map((d) => dateLabel(d.date) + " " + d.from + "–" + d.to),
           ...item.breaks
             .slice(-2)
-            .map((b) => b.label + " · " + duration(b.minutes)),
+            .map((b) =>
+              [b.label, b.date && dateLabel(b.date), b.at, duration(b.minutes)]
+                .filter(Boolean)
+                .join(" · "),
+            ),
         );
+      } else if (tab === "Tableau" && (command.series || command.matches)) {
+        const ids = Object.keys(item.overrides).filter(
+          (id) => item.overrides[id] !== base.overrides[id],
+        );
+        if (ids.length)
+          details.splice(
+            0,
+            details.length,
+            ...ids.slice(0, 5).map((id) => id + " · BO" + item.overrides[id]),
+          );
       } else if (tab === "Équipes") {
         const numbers = [
           ...(command.teams || []).map((x) => x.number),
@@ -2360,7 +2374,7 @@ const TourUI = (() => {
   }
 
   function translateDialog() {
-    if (dialog.open && draft) dialogBody();
+    if (draft && !closing) dialogBody();
   }
   function after() {
     observer?.disconnect();
