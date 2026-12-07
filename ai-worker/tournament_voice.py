@@ -118,6 +118,12 @@ def simple_composition(text):
         re.I,
     )
     patch = {}
+    unnamed = re.fullmatch(
+        r"(?:crée(?:r|z)?|fais|faire) (?:un |le )tournoi (?:en |de )?(.+)", words, re.I
+    )
+    if not creation and unnamed:
+        patch["create"] = "Nouveau tournoi"
+        words = unnamed[1]
     if creation:
         name, words = creation.groups()
         if re.search(
@@ -156,11 +162,65 @@ def simple_composition(text):
     return {**patch, "settings": settings}
 
 
+def direct_command(text, context):
+    composition = simple_composition(text)
+    if composition is not None:
+        return composition
+    # A best-of targeted at one match must never alter the default for every match.
+    requested = re.fullmatch(
+        r"(?:(?:mets|mettre|passe|joue|jouer) )?(?:(?:uniquement|seulement) )?"
+        r"(?:la |le )?(grande finale|finale|reset(?: de (?:la )?grande finale)?|[UL]\d+-\d+|GF)"
+        r" (?:en |au )?bo[ -]?(\d{1,3}|un|trois|cinq|sept|neuf|onze|treize)",
+        text.strip().rstrip(".!? "),
+        re.I,
+    )
+    if not requested:
+        return None
+    target, count = requested.groups()
+    finals = context.get("finals", [])
+    if target.casefold().startswith("reset"):
+        target = "RESET"
+    elif "finale" in target.casefold():
+        target = (
+            "GF"
+            if "GF" in finals
+            else (
+                finals[-1]
+                if finals
+                and context.get("settings", {}).get("format") in ("single", "groups")
+                else None
+            )
+        )
+    if not target:
+        return None
+    words = {
+        "un": 1,
+        "trois": 3,
+        "cinq": 5,
+        "sept": 7,
+        "neuf": 9,
+        "onze": 11,
+        "treize": 13,
+    }
+    return {
+        "matches": [
+            {
+                "id": target.upper(),
+                "bo": int(count) if count.isdigit() else words[count.lower()],
+            }
+        ]
+    }
+
+
 def interpret(llm, text, context):
-    # Budget context by tokens, trimming arrays at item boundaries before decoding.
-    direct = simple_composition(text)
+    direct = direct_command(text, context)
     if direct is not None:
         return direct
+    return infer_edit(llm, text, context)
+
+
+def infer_edit(llm, text, context):
+    # Budget context by tokens, trimming arrays at item boundaries before decoding.
     original = context
     context = dict(context)
     # Rich participant/match context is only needed for a reference to one of them.
@@ -281,9 +341,9 @@ def configure_tournament(p, report):
     def apply_command(seq, text):
         nonlocal context
         try:
-            patch = simple_composition(text)
+            patch = direct_command(text, context)
             if patch is None:
-                patch = interpret(model.result(), text, context)
+                patch = infer_edit(model.result(), text, context)
         except ValueError as error:
             report("Configuration vocale", live={"feedback": str(error)})
             return

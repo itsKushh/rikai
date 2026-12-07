@@ -39,6 +39,23 @@ class SpokenEdits(unittest.TestCase):
             {"settings": {"size": 3, "game": "Valorant"}},
         )
 
+    def test_new_stack_and_final_only(self):
+        self.assertEqual(
+            interpret(None, "Fais un tournoi 2S.", {}),
+            {
+                "create": "Nouveau tournoi",
+                "settings": {"size": 2, "game": "Rocket League"},
+            },
+        )
+        self.assertEqual(
+            interpret(
+                None,
+                "Mets uniquement la grande finale en BO sept.",
+                {"finals": ["GF", "RESET"]},
+            ),
+            {"matches": [{"id": "GF", "bo": 7}]},
+        )
+
     def test_explicit_cash_pool_and_existing_award(self):
         context = {"awards": [{"kind": "Argent", "target": "p1", "amount": 55}]}
         result = reconcile_edits(
