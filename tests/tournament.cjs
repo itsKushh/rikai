@@ -182,3 +182,67 @@ assert.equal(source.name, "Exemple");
 console.log(
   "Transactional voice setup, payouts, schedule, rosters and scores verified.",
 );
+const paid = edit(source, {
+  awards: [{ kind: "Physique", label: "Coupe", target: "p1" }],
+  settings: { prize: 100 },
+});
+const shares = [
+  { target: "p1", amount: 50 },
+  { target: "p2", amount: 30 },
+  { target: "p3", amount: 20 },
+];
+const split = edit(paid, { cashSplit: shares });
+assert.equal(T.prizeError(split), "");
+assert.deepEqual(
+  split.awards.filter((a) => a.kind === "Argent").map((a) => a.amount),
+  [50, 30, 20],
+);
+assert.ok(split.awards.some((a) => a.label === "Coupe"));
+assert.throws(() => edit(paid, { cashSplit: [{ target: "p5", amount: 33 }] }));
+const single = edit(source, {
+  settings: { format: "single", bo: 1 },
+  series: [
+    { stage: "semi", bo: 5 },
+    { stage: "final", bo: 7 },
+    { stage: "quarter", teams: ["Atlas", "Éclipse"], bo: 3 },
+  ],
+});
+assert.deepEqual(single.overrides, {
+  "U2-1": 5,
+  "U2-2": 5,
+  "U3-1": 7,
+  "U1-1": 3,
+});
+const timed = edit(single, {
+  breaks: [
+    {
+      date: single.days[0].date,
+      at: "15:00",
+      minutes: 20,
+      label: "Pause",
+      after: 0,
+    },
+  ],
+});
+for (const maximum of [true, false]) {
+  const plan = T.schedule(timed, T.evaluate(timed), maximum);
+  assert.ok(plan.blocks.some((b) => b.label === "Pause" && b.start === 900));
+  assert.ok(
+    plan.blocks
+      .filter((b) => b.match && b.date === single.days[0].date)
+      .every((b) => b.end <= 900 || b.start >= 920),
+  );
+}
+assert.throws(() =>
+  edit(timed, {
+    breaks: [
+      {
+        date: single.days[0].date,
+        at: "15:10",
+        minutes: 10,
+        label: "Collision",
+        after: 0,
+      },
+    ],
+  }),
+);

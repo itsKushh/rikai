@@ -30,7 +30,8 @@ const TourUI = (() => {
     storageError = true;
   }
   state.tourTab = "Tableau";
-  let lane = "",
+  let library = true,
+    lane = "",
     draft = null,
     origin = null,
     calMonth = "",
@@ -148,8 +149,18 @@ const TourUI = (() => {
     save();
     refresh();
   };
+  function showLibrary() {
+    library = true;
+    window.ipc?.postMessage("tournament-path:");
+    refresh();
+  }
+  function showEditor() {
+    library = false;
+    window.ipc?.postMessage("tournament-path:" + tour().name);
+  }
   function switchTour(id) {
     book.active = id;
+    showEditor();
     lane = "";
     teamFilter = "";
     matchPage = 0;
@@ -239,7 +250,55 @@ const TourUI = (() => {
       .join(" · ");
     return head(t.name, sub, controls) + strip("tourTab", tabs);
   }
+  function libraryPage() {
+    const actions =
+      '<div class="actions tn-actions">' +
+      ic("Importer un tournoi JSON", "import", "import", "btn square") +
+      ic("Configuration vocale", "voice", "microphone-2", "btn square") +
+      btn("Nouveau tournoi", "new", "plus", "btn primary") +
+      "</div>";
+    const rows = [...book.items].reverse().map((t) => {
+      const status = !t.started
+        ? "Préparation"
+        : currentState(t, T.evaluate(t));
+      const tone = {
+        Préparation: "draft",
+        "En cours": "live",
+        Terminé: "done",
+      }[status];
+      return (
+        '<button class="tn-listrow" data-act="tn:open:' +
+        esc(t.id) +
+        '">' +
+        '<span class="rowglyph">' +
+        icon("trophy") +
+        '</span><span class="flex tn-item-name"><strong>' +
+        esc(t.name) +
+        "</strong><small>" +
+        esc(
+          [t.example ? tt("Exemple") : "", discipline(t), t.size + "v" + t.size]
+            .filter(Boolean)
+            .join(" · "),
+        ) +
+        '</small></span><span class="tn-badge ' +
+        tone +
+        '">' +
+        esc(tt(status)) +
+        "</span>" +
+        icon("chevron-right") +
+        "</button>"
+      );
+    });
+    return wrap(
+      head(tt("Tournois"), "", actions) +
+        '<div class="panel tn-catalog">' +
+        rows.join("") +
+        "</div>",
+      "tn-page",
+    );
+  }
   function page() {
+    if (library) return libraryPage();
     const t = tour(),
       m = T.evaluate(t);
     return wrap(
@@ -829,9 +888,11 @@ const TourUI = (() => {
               '"><strong class="flex">' +
               esc(b.label) +
               "</strong><small>" +
-              (!b.after
-                ? tt("À l’ouverture")
-                : tt("Après le match {0}", b.after)) +
+              (b.at
+                ? dateLabel(b.date) + " · " + b.at
+                : !b.after
+                  ? tt("À l’ouverture")
+                  : tt("Après le match {0}", b.after)) +
               " · " +
               duration(b.minutes) +
               "</small>" +
@@ -974,12 +1035,88 @@ const TourUI = (() => {
     );
   }
   const dialog = $("#tour-dialog");
+  let formId = 0;
+  let closing = false;
+  function presentForm() {
+    if (window.rikaiNativeForms && draft)
+      window.ipc.postMessage(
+        "tournament-form:" +
+          JSON.stringify({
+            id: formId,
+            ...describeTournamentForm(dialog, choicesMap),
+          }),
+      );
+  }
+  function finishDialog() {
+    closeChoices(false);
+    draft = null;
+    delete dialog.dataset.formId;
+    closing = false;
+    dialog.classList.remove("leaving");
+    if (origin?.isConnected) origin.focus({ preventScroll: true });
+    else $(".tn-page [aria-selected=true]")?.focus({ preventScroll: true });
+  }
+  function closeDialog() {
+    if (!draft || closing) return;
+    if (window.rikaiNativeForms) {
+      window.ipc.postMessage("tournament-form-closed:" + formId);
+      finishDialog();
+      return;
+    }
+    closing = true;
+    dialog.classList.add("leaving");
+    Promise.all(
+      dialog.getAnimations().map((anim) => anim.finished.catch(() => {})),
+    ).then(() => {
+      if (dialog.open && closing) dialog.close();
+    });
+  }
+  function nativeFormAction(id, op, key, value, fields) {
+    if (!draft || id !== formId) return;
+    for (const el of dialog.querySelectorAll("input[data-tv]:not(:disabled)")) {
+      if (!Object.hasOwn(fields, el.dataset.tv)) continue;
+      el.value = fields[el.dataset.tv];
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (op === "close") closeDialog();
+    else if (op === "submit") {
+      const form = dialog.querySelector("form");
+      const invalid = form.querySelector("input:invalid");
+      if (invalid) {
+        $("#tn-error").textContent =
+          invalid.closest("label").querySelector("span").textContent +
+          " · " +
+          invalid.validationMessage;
+        presentForm();
+      } else form.requestSubmit();
+    } else if (op === "choice") {
+      if (choicesMap.get(key)?.items.some((i) => i.v === value))
+        selectValue(key, value);
+    } else if (op === "toggle") {
+      const el = [...dialog.querySelectorAll("[data-tt]")].find(
+        (el) => el.dataset.tt === key,
+      );
+      if (el && !el.disabled) {
+        el.checked = !el.checked;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        presentForm();
+      }
+    } else if (op === "action") {
+      [...dialog.querySelectorAll("[data-act]")]
+        .find((b) => b.dataset.act === key)
+        ?.click();
+    }
+  }
   function open(kind, data = {}) {
+    if (closing || draft) return;
+    formId++;
+    dialog.dataset.formId = String(formId);
     closeChoices(false);
     origin = document.activeElement;
     draft = { kind, ...data };
     if (kind === "day") calMonth = draft.date.slice(0, 7);
     dialogBody();
+    if (window.rikaiNativeForms) return;
     dialog.showModal();
     const first = dialog.querySelector(
       ".modalbody input:not(:disabled), .modalbody .choice:not(:disabled), .tn-selected-day, .modalfoot button:last-child",
@@ -1317,7 +1454,25 @@ const TourUI = (() => {
         tt("Remise des prix") +
         '</option></datalist><div class="twocol">' +
         num("Durée en minutes", "minutes", d.minutes, 1, 600) +
-        num("Après le match nº", "after", d.after, 0, m.rows.length) +
+        (d.at
+          ? txt("Heure", "at", d.at, 'type="time" required')
+          : num("Après le match nº", "after", d.after, 0, m.rows.length)) +
+        "</div>" +
+        select(
+          "Placer la pause",
+          "breakday",
+          [
+            ["", "Après le match nº"],
+            ...t.days.map((day) => [day.date, dateLabel(day.date, true)]),
+          ],
+          d.date || "",
+          (v) => {
+            d.date = v;
+            d.at = v ? d.at || t.days.find((day) => day.date === v).from : "";
+            dialogBody();
+          },
+        ) +
+        "<div>" +
         "</div><small>" +
         tt("Indiquez 0 pour placer la pause à l’ouverture.") +
         "</small>";
@@ -1375,16 +1530,18 @@ const TourUI = (() => {
       (remove
         ? ic("Supprimer", "remove", "trash", "quiet square tn-remove")
         : "") +
-      btn(submit ? "Annuler" : "Fermer", "close", "", "quiet") +
+      btn(submit ? "Annuler" : "Fermer", "close") +
       (submit
         ? '<button type="submit" class="btn primary">' +
           esc(tt(submit)) +
           "</button>"
         : "") +
       "</div></form>";
+    presentForm();
   }
   const fail = (msg) => {
     $("#tn-error").textContent = tournamentIssue(msg);
+    presentForm();
     return false;
   };
   function submit(e) {
@@ -1397,7 +1554,7 @@ const TourUI = (() => {
     if (d.kind === "new") {
       if (!d.name.trim()) return fail("Indiquez un nom.");
       const name = d.name.trim();
-      dialog.close();
+      closeDialog();
       createTournament(name);
       return;
     } else if (d.kind === "team") {
@@ -1439,15 +1596,35 @@ const TourUI = (() => {
       if (d.to <= d.from) return fail("La fin doit suivre l’ouverture.");
       if (t.days.some((v, i) => i !== d.idx && v.date === d.date))
         return fail("Cette date est déjà prévue.");
-      put(t.days, { date: d.date, from: d.from, to: d.to });
-      t.days.sort((a, b) => a.date.localeCompare(b.date));
+      const days = [...t.days];
+      put(days, { date: d.date, from: d.from, to: d.to });
+      days.sort((a, b) => a.date.localeCompare(b.date));
+      const breaks = t.breaks.map((b) =>
+        b.at && b.date === t.days[d.idx]?.date ? { ...b, date: d.date } : b,
+      );
+      try {
+        T.check({ ...t, days, breaks });
+      } catch (e) {
+        return fail(e.message);
+      }
+      t.days = days;
+      t.breaks = breaks;
     } else if (d.kind === "break") {
       if (!d.label.trim()) return fail("Nommez la pause.");
-      put(t.breaks, {
+      const pause = {
         label: d.label.trim(),
         minutes: +d.minutes,
-        after: +d.after,
-      });
+        after: +d.after || 0,
+        ...(d.at ? { at: d.at, date: d.date } : {}),
+      };
+      const breaks = [...t.breaks];
+      put(breaks, pause);
+      try {
+        T.check({ ...t, breaks });
+      } catch (e) {
+        return fail(e.message);
+      }
+      t.breaks = breaks;
     } else if (d.kind === "award") {
       if (d.reward !== "Argent" && !d.label.trim())
         return fail("Nommez le lot.");
@@ -1458,7 +1635,7 @@ const TourUI = (() => {
         amount: d.reward === "Argent" ? +d.amount : 0,
       });
     }
-    dialog.close();
+    closeDialog();
     commit();
   }
   dialog.addEventListener("submit", submit);
@@ -1475,12 +1652,10 @@ const TourUI = (() => {
       e.target.blur();
     }
   });
-  dialog.addEventListener("close", () => {
-    closeChoices(false);
-    draft = null;
-    if (origin?.isConnected) origin.focus({ preventScroll: true });
-    else if (state.page === "tournoi")
-      $(".tn-page [aria-selected=true]")?.focus({ preventScroll: true });
+  dialog.addEventListener("close", finishDialog);
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    closeDialog();
   });
   dialog.addEventListener("click", (e) => {
     if (e.target !== dialog) return;
@@ -1491,7 +1666,7 @@ const TourUI = (() => {
       e.clientY < b.top ||
       e.clientY > b.bottom
     )
-      dialog.close();
+      closeDialog();
   });
   dialog.addEventListener("input", (e) => {
     if (!draft) return;
@@ -1556,6 +1731,7 @@ const TourUI = (() => {
         .filter(Boolean)
         .join(" · ");
     if (k === "name") {
+      showEditor();
       const ac = $('[data-choice="tn_active"]');
       ac.firstElementChild.textContent = t.name;
       ac.setAttribute("aria-label", tt("Tournoi") + " · " + t.name);
@@ -1727,9 +1903,8 @@ const TourUI = (() => {
         .join(""),
     );
   }
-  async function download(type) {
-    const t = tour(),
-      m = T.evaluate(t),
+  async function download(type, t = tour()) {
+    const m = T.evaluate(t),
       plan = T.schedule(t, m);
     const stem =
       t.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").trim() || "Tournoi";
@@ -1819,8 +1994,12 @@ const TourUI = (() => {
       t = tour(),
       m = T.evaluate(t),
       idx = arg === "new" ? null : Number(arg);
+    if (op === "open") {
+      switchTour(arg);
+      return;
+    }
     if (op === "close") {
-      dialog.close();
+      closeDialog();
       return;
     }
     if (op === "voice") {
@@ -1866,13 +2045,7 @@ const TourUI = (() => {
     }
     if (op === "duplicate") {
       closeChoices(false);
-      const item = JSON.parse(JSON.stringify(t));
-      item.id = T.uid();
-      item.name = t.name.slice(0, 92) + " (" + tt("copie") + ")";
-      delete item.example;
-      item.scores = {};
-      item.lobbies = {};
-      item.started = null;
+      const item = duplicateTournament(t);
       book.items.push(item);
       switchTour(item.id);
       notify("Configuration dupliquée.");
@@ -1978,8 +2151,15 @@ const TourUI = (() => {
         draft.kind
       ];
       if (list && draft.idx !== null) {
+        if (
+          draft.kind === "day" &&
+          t.breaks.some((b) => b.date === list[draft.idx].date)
+        )
+          return fail(
+            "Déplacez les pauses de cette journée avant de la supprimer.",
+          );
         list.splice(draft.idx, 1);
-        dialog.close();
+        closeDialog();
         commit();
       }
       return;
@@ -2009,20 +2189,111 @@ const TourUI = (() => {
     go("Format");
   }
 
+  function duplicateTournament(t) {
+    const item = JSON.parse(JSON.stringify(t));
+    item.id = T.uid();
+    item.name = t.name.slice(0, 92) + " (" + tt("copie") + ")";
+    delete item.example;
+    item.scores = {};
+    item.lobbies = {};
+    item.started = null;
+    return item;
+  }
   function voiceContext() {
-    return TournamentVoice.context(tour(), T);
+    return {
+      ...TournamentVoice.context(tour(), T),
+      tournaments: book.items.map((t) => t.name),
+    };
   }
 
-  function applyVoice(session, sequence, command) {
+  let pendingChange = null;
+  function decideVoice(session, sequence, approved) {
+    const pending = pendingChange;
+    if (
+      !pending ||
+      pending.session !== session ||
+      pending.sequence !== sequence
+    )
+      return;
+    pendingChange = null;
+    if (approved) applyVoice(session, sequence, pending.command, true);
+    else acknowledge(session, sequence, tt("Format conservé."));
+  }
+  function acknowledge(session, sequence, feedback) {
+    window.ipc?.postMessage(
+      "tournament-applied:" +
+        JSON.stringify({
+          session,
+          sequence,
+          feedback,
+          context: voiceContext(),
+        }),
+    );
+  }
+  function namedTournament(name) {
+    if (name === true || name === "") return tour();
+    if (typeof name !== "string") throw Error("Élément introuvable.");
+    const norm = (s) => s.normalize("NFKC").trim().toLocaleLowerCase();
+    const matches = book.items.filter((t) => norm(t.name) === norm(name));
+    if (matches.length !== 1) throw Error("Indiquez un nom de tournoi unique.");
+    return matches[0];
+  }
+  async function applyVoice(session, sequence, command, approved = false) {
     let feedback;
     try {
       const current = tour();
-      const { item, tab } = TournamentVoice.apply(
-        current,
-        command,
-        T,
-        tt("Équipe"),
-      );
+      const { duplicate, export: output, needsDouble, ...edit } = command;
+      if (output) {
+        if (
+          !["csv", "pdf", "json"].includes(output.type) ||
+          Object.keys(edit).length ||
+          duplicate
+        )
+          throw Error("Consigne non reconnue.");
+        const chosen = namedTournament(output.name ?? true);
+        await download(output.type, chosen);
+        acknowledge(
+          session,
+          sequence,
+          chosen.name +
+            " · " +
+            tt("Exporter le tournoi") +
+            " · " +
+            output.type.toUpperCase(),
+        );
+        return;
+      }
+      const base = duplicate
+        ? duplicateTournament(namedTournament(duplicate))
+        : current;
+      if (duplicate && edit.create) throw Error("Consigne non reconnue.");
+      const prior = edit.create ? "single" : base.format;
+      const incompatible = needsDouble || edit.settings?.reset === true;
+      if (incompatible && (edit.settings?.format ?? prior) !== "double") {
+        if (!approved) {
+          if (base.started && !edit.create)
+            throw Error("Le tournoi a déjà commencé.");
+          pendingChange = { session, sequence, command };
+          window.ipc?.postMessage(
+            "tournament-propose:" +
+              JSON.stringify({
+                session,
+                sequence,
+                reason: tt(
+                  "Le lower bracket et le reset de grande finale nécessitent une double élimination. Passer à ce format ?",
+                ),
+              }),
+          );
+          return;
+        }
+        edit.settings = { ...edit.settings, format: "double" };
+      }
+      if (needsDouble && !Object.keys(edit).length)
+        edit.settings = { format: "double" };
+      const { item, tab } =
+        duplicate && !Object.keys(edit).length
+          ? { item: base, tab: "Tableau" }
+          : TournamentVoice.apply(base, edit, T, tt("Équipe"));
       if (item.id !== current.id) {
         book.items.push(item);
         book.active = item.id;
@@ -2031,6 +2302,7 @@ const TourUI = (() => {
       } else {
         book.items[book.items.indexOf(current)] = item;
       }
+      showEditor();
       state.tourTab = tab;
       matchPage = 0;
       commit();
@@ -2049,7 +2321,14 @@ const TourUI = (() => {
           money(item, item.prize),
           ...item.awards
             .slice(-4)
-            .map((a) => (a.kind === "Argent" ? a.amount + " %" : a.label)),
+            .map(
+              (a) =>
+                (a.target.startsWith("p")
+                  ? "Top " + a.target.slice(1)
+                  : item.teams[+a.target.slice(1)].name) +
+                " · " +
+                (a.kind === "Argent" ? a.amount + " %" : a.label),
+            ),
         );
       } else if (tab === "Planning") {
         details.splice(
@@ -2077,15 +2356,7 @@ const TourUI = (() => {
     } catch (error) {
       feedback = tournamentIssue(error.message);
     }
-    window.ipc?.postMessage(
-      "tournament-applied:" +
-        JSON.stringify({
-          session,
-          sequence,
-          feedback,
-          context: voiceContext(),
-        }),
-    );
+    acknowledge(session, sequence, feedback);
   }
 
   function translateDialog() {
@@ -2102,11 +2373,14 @@ const TourUI = (() => {
   }
   return {
     page,
+    showLibrary,
+    nativeFormAction,
     pane,
     after,
     translateDialog,
     createTournament,
     applyVoice,
+    decideVoice,
     choices: (k) => choicesMap.get(k).items,
     value: (k) => choicesMap.get(k).value,
     selectValue,

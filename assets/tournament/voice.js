@@ -87,6 +87,8 @@ const TournamentVoice = (() => {
   function apply(current, command, engine, teamLabel) {
     keys(command, [
       "create",
+      "cashSplit",
+      "series",
       "settings",
       "teams",
       "members",
@@ -109,7 +111,9 @@ const TournamentVoice = (() => {
       (Object.keys(settings).some((k) => k !== "name" && k !== "discipline") ||
         command.teams ||
         command.members ||
-        command.awards)
+        command.awards ||
+        command.cashSplit ||
+        command.series)
     )
       throw Error("Le tournoi a déjà commencé.");
     let tab = "Format";
@@ -183,7 +187,7 @@ const TournamentVoice = (() => {
       t.breaks = editRows(
         t.breaks,
         command.breaks,
-        ["label", "minutes", "after"],
+        ["label", "minutes", "after", "date", "at"],
         { after: 0 },
       );
     if (command.days || command.breaks) tab = "Planning";
@@ -194,10 +198,112 @@ const TournamentVoice = (() => {
         ["kind", "target", "amount", "label"],
         { kind: "Argent", label: "", amount: 0 },
       );
-    if (command.awards || "prize" in settings || "currency" in settings)
+    if (command.cashSplit) {
+      const shares = command.cashSplit;
+      if (
+        !Array.isArray(shares) ||
+        !shares.length ||
+        shares.length > t.count ||
+        shares.some(
+          (a) =>
+            !/^p[1-9]\d*$/.test(a.target) ||
+            +a.target.slice(1) > t.count ||
+            !Number.isFinite(a.amount) ||
+            a.amount <= 0,
+        ) ||
+        new Set(shares.map((a) => a.target)).size !== shares.length ||
+        shares.reduce((n, a) => n + Math.round(a.amount * 100), 0) !== 10000
+      )
+        throw Error("La répartition doit totaliser 100 %.");
+      t.awards = t.awards
+        .filter((a) => a.kind !== "Argent")
+        .concat(
+          shares.map((a) => ({
+            target: a.target,
+            amount: a.amount,
+            kind: "Argent",
+            label: "",
+          })),
+        );
+    }
+    if (
+      command.awards?.some(
+        (a) => a.kind === "Argent" || ("amount" in a && !a.kind),
+      )
+    ) {
+      const cash = t.awards.filter((a) => a.kind === "Argent");
+      if (
+        new Set(cash.map((a) => a.target)).size !== cash.length ||
+        cash.reduce((n, a) => n + Math.round(a.amount * 100), 0) > 10000
+      )
+        throw Error("La répartition doit totaliser 100 %.");
+    }
+    if (
+      command.cashSplit ||
+      command.awards ||
+      "prize" in settings ||
+      "currency" in settings
+    )
       tab = "Récompenses";
     if (command.start === true && !t.started) {
       t.started = new Date().toISOString();
+      tab = "Tableau";
+    }
+    if (command.series) {
+      if (
+        !Array.isArray(command.series) ||
+        !command.series.length ||
+        command.series.length > 128 ||
+        t.started
+      )
+        throw Error("BO de match invalide.");
+      const m = engine.evaluate(t);
+      const normalize = (name) =>
+        name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
+      for (const spec of command.series) {
+        keys(spec, ["stage", "lane", "teams", "bo"]);
+        if (!engine.validBO(spec.bo)) throw Error("BO de match invalide.");
+        const stage = spec.stage;
+        const upper = m.rows.filter((r) => r.id.startsWith("U"));
+        const lower = spec.lane === "lower";
+        const bracket = lower
+          ? m.rows.filter((r) => r.id.startsWith("L"))
+          : upper;
+        const last = bracket.reduce((n, r) => Math.max(n, r.round), 0);
+        const offset = {
+          final: 0,
+          semi: 1,
+          quarter: 2,
+          eighth: 3,
+          sixteenth: 4,
+        };
+        let rows;
+        if (stage === "reset") rows = m.rows.filter((r) => r.id === "RESET");
+        else if (
+          stage === "grand" ||
+          (stage === "final" && !spec.lane && t.format === "double")
+        )
+          rows = m.rows.filter((r) => r.id === "GF");
+        else if (Object.hasOwn(offset, stage))
+          rows = bracket.filter((r) => r.round === last - offset[stage]);
+        else if (stage === "match") rows = m.rows.filter((r) => !r.lobby);
+        else throw Error("Élément introuvable.");
+        if (spec.teams) {
+          if (!Array.isArray(spec.teams) || spec.teams.length !== 2)
+            throw Error("Rencontre introuvable.");
+          const ids = spec.teams.map((name) =>
+            t.teams.flatMap((tm, i) =>
+              normalize(tm.name) === normalize(name) ? [i] : [],
+            ),
+          );
+          if (ids.some((x) => x.length !== 1) || ids[0][0] === ids[1][0])
+            throw Error("Rencontre introuvable.");
+          rows = rows.filter((r) => ids.every(([i]) => r.a === i || r.b === i));
+          if (rows.length !== 1) throw Error("Rencontre introuvable.");
+        }
+        if (!rows.length) throw Error("Rencontre introuvable.");
+        for (const r of rows) t.overrides[r.id] = spec.bo;
+      }
       tab = "Tableau";
     }
     if (command.matches) {

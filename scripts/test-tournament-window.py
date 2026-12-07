@@ -129,15 +129,31 @@ def run(exe, root, out, resume):
             page.set_default_timeout(10000)
             act = lambda name: page.locator('[data-act="tn:'+name+'"]').first.click()
             field = lambda name: page.locator('[data-tv="'+name+'"]').first
-            submit = lambda: page.locator('#tn-form [type="submit"]').click()
+            def form_action(op,key="",value="",fields=None):
+                form=page.locator("#tour-dialog")
+                ident=form.get_attribute("data-form-id")
+                assert ident and page.evaluate("window.rikaiNativeForms")
+                page.evaluate("args=>TourUI.nativeFormAction(...args)",[int(ident),op,key,value,fields or {}])
+            def submit(fields=None):
+                form_action("submit",fields=fields)
+                page.wait_for_function("!document.querySelector('#tour-dialog').dataset.formId")
+
             def option(key,value):
                 page.locator('[data-choice="tn_'+key+'"]').click()
                 page.locator('[data-pick="'+value+'"]').click()
+            expect(page.locator("h1")).to_have_text("Tournois")
+            page.wait_for_timeout(450)
+            if not resume:
+                page.screenshot(path=str(out/"tournoi-liste.png"))
+            chosen="open de test" if resume else "Coupe Horizon"
+            entry=page.locator(".tn-catalog .tn-listrow").filter(has_text=chosen)
+            expect(entry.locator(".tn-badge")).to_have_text("Terminé" if resume else "Préparation")
+            entry.click()
             if resume:
                 expect(page.locator("h1")).to_have_text("open de test")
                 act("ranking")
                 expect(page.locator("#tn-dialog-title")).to_have_text("Classement final")
-                expect(page.locator(".tn-ranking").first).to_contain_text("Atlas")
+                assert "Atlas" in page.locator(".tn-ranking").first.text_content()
                 return
             expect(page.locator("h1")).to_have_text("Coupe Horizon")
             page.evaluate("document.fonts.ready")
@@ -147,6 +163,14 @@ def run(exe, root, out, resume):
             assert page.locator('.tn-actions > :last-child').get_attribute('data-act') == 'tn:new'
             expect(page.locator('[data-choice="tn_lane"]')).to_contain_text("Upper bracket")
             assert page.locator('[data-act="tn:new"]').bounding_box()["height"] == 28
+            for tab,op in [("Récompenses","award:new"),("Planning","break:new"),("Planning","day:new"),("Équipes","team:0"),("Tableau","match:U1-1")]:
+                page.get_by_role("tab",name=tab,exact=True).click()
+                act(op)
+                check_overlay(hwnd,child,True,before,out/("tournoi-"+op.split(":")[0]+".png"))
+                # Escape closes the actual native form, using the settings transition.
+                press(0x1B)
+                check_overlay(hwnd,child,False)
+                page.wait_for_function("!document.querySelector('#tour-dialog').dataset.formId")
             act("voice")
             check_overlay(hwnd,child,True,before,out/"tournoi-voix.png")
             press(0x1B)
@@ -166,23 +190,21 @@ def run(exe, root, out, resume):
             page.get_by_role("tab",name="Équipes",exact=True).click()
             for i,name in enumerate(["Atlas","Orbite"]):
                 act(f"team:{i}")
-                field("name").fill(name)
-                field("player0").fill("Joueur "+str(i))
-                page.locator('[data-tt="confirmed"]').check()
-                submit()
+                fields={"name":name,"player0":"Joueur "+str(i)}
+                form_action("toggle","confirmed",fields=fields)
+                submit(fields)
             act("start"); submit()
             def win(match,a,b):
                 act("match:"+match)
-                field("score0").fill(str(a))
-                field("score1").fill(str(b))
-                submit()
+                submit({"score0":str(a),"score1":str(b)})
             win("U1-1",1,0)
             option("lane","Grande finale")
             win("GF",0,1)
             win("RESET",1,0)
             act("ranking")
-            expect(page.locator(".tn-ranking").first).to_contain_text("Atlas")
-            page.locator("#tour-dialog .sheethead button").click()
+            assert "Atlas" in page.locator(".tn-ranking").first.text_content()
+            form_action("close")
+            check_overlay(hwnd,child,False)
             # Exercise the actual browser downloads emitted by the installed app.
             for ext in ("json","csv","pdf"):
                 act("exports")

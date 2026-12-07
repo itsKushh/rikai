@@ -1528,6 +1528,12 @@ impl Desk {
         self.project_choice = false;
         self.quick_start = false;
         self.model_choice = false;
+        if page == Page::Tournament && self.page != Page::Settings {
+            self.tournament.path.clear();
+            if let Some(view) = &self.tournament.surface {
+                view.tournament_library();
+            }
+        }
         if page == Page::Music {
             self.start_music();
         }

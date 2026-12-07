@@ -124,7 +124,7 @@ impl Surface {
         );
         if tournament {
             use appearance::*;
-            init.push_str(&format!("window.rikaiControls={{height:{CONTROL_HEIGHT},x:{CONTROL_PAD_X},y:{CONTROL_PAD_Y},radius:{CONTROL_RADIUS},text:{CONTROL_TEXT},icon:{CONTROL_ICON},gap:{CONTROL_GAP}}};"));
+            init.push_str(&format!("window.rikaiNativeForms=true;window.rikaiControls={{height:{CONTROL_HEIGHT},x:{CONTROL_PAD_X},y:{CONTROL_PAD_Y},radius:{CONTROL_RADIUS},text:{CONTROL_TEXT},icon:{CONTROL_ICON},gap:{CONTROL_GAP}}};"));
         }
         let events = tx.clone();
         let ready = Rc::new(Cell::new(false));
@@ -145,6 +145,27 @@ impl Surface {
                         "editor-ready" => {
                             content_ready.set(true);
                             Event::EditorReady
+                        }
+                        msg if msg.starts_with("tournament-path:") && msg.len() < 500 => {
+                            Event::Tournament(tournament::Event::Path(msg[16..].to_string()))
+                        }
+                        msg if msg.starts_with("tournament-propose:") && msg.len() < 8192 => {
+                            let Ok(data) = serde_json::from_str(&msg[19..]) else {
+                                return;
+                            };
+                            Event::Tournament(tournament::Event::Propose(data))
+                        }
+                        msg if msg.starts_with("tournament-form:") && msg.len() < 1_048_576 => {
+                            let Ok(form) = serde_json::from_str(&msg[16..]) else {
+                                return;
+                            };
+                            Event::Tournament(tournament::Event::Form(form))
+                        }
+                        msg if msg.starts_with("tournament-form-closed:") => {
+                            let Ok(id) = msg[23..].parse() else {
+                                return;
+                            };
+                            Event::Tournament(tournament::Event::FormClosed(id))
                         }
                         "tournament-new" => Event::Tournament(tournament::Event::New),
                         "tournament-prepare" => Event::MusicPrepareBackdrop,
@@ -285,6 +306,30 @@ impl Surface {
                 .web
                 .evaluate_script(&format!("window.musicPickFont({value})"));
         }
+    }
+
+    pub(super) fn decide_voice(&self, session: u64, sequence: u64, accept: bool) -> Result<()> {
+        self.web.evaluate_script(&format!(
+            "TourUI.decideVoice({session},{sequence},{accept})"
+        ))?;
+        Ok(())
+    }
+    pub(super) fn form_action(
+        &self,
+        id: u64,
+        op: &str,
+        key: &str,
+        value: &str,
+        fields: Value,
+    ) -> Result<()> {
+        self.web.evaluate_script(&format!(
+            "TourUI.nativeFormAction(...{})",
+            json!([id, op, key, value, fields])
+        ))?;
+        Ok(())
+    }
+    pub(super) fn tournament_library(&self) {
+        let _ = self.web.evaluate_script("TourUI.showLibrary()");
     }
 
     pub(super) fn create_tournament(&self, name: &str) -> Result<()> {

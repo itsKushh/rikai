@@ -1,4 +1,21 @@
 {
+  "Vous êtes-vous trompé ?": ["Did you mean to change the format?", "¿Querías cambiar el formato?", "Изменить формат?", "形式を変更しますか？", "要更改赛制吗？"],
+  "Conserver le format": ["Keep format", "Conservar formato", "Сохранить формат", "形式を維持", "保留赛制"],
+  "Approuver": ["Approve", "Aprobar", "Подтвердить", "承認", "确认"],
+  "Format conservé.": ["Format kept.", "Se ha conservado el formato.", "Формат сохранён.", "形式を維持しました。", "已保留原赛制。"],
+  "Le lower bracket et le reset de grande finale nécessitent une double élimination. Passer à ce format ?": ["A lower bracket or grand final reset requires double elimination. Switch formats?", "El cuadro inferior y el reinicio de la gran final requieren doble eliminación. ¿Cambiar el formato?", "Для нижней сетки и переигровки гранд-финала нужна двойная система выбывания. Переключиться?", "敗者側ブラケットとグランドファイナルのリセットにはダブルエリミネーションが必要です。変更しますか？", "败者组和总决赛重置需要双败淘汰制。是否切换？"],
+  "Placer la pause": ["Schedule break", "Programar pausa", "Запланировать перерыв", "休憩を設定", "安排休息"],
+  "Heure": ["Time", "Hora", "Время", "時刻", "时间"],
+  "Précisez les places et leur répartition.": ["Specify the places and their shares.", "Indica los puestos y sus porcentajes.", "Укажите места и их доли.", "順位と配分を指定してください。", "请指定名次和分配比例。"],
+  "La répartition doit totaliser 100 %.": ["Shares must total 100%.", "Los porcentajes deben sumar el 100 %.", "Сумма долей должна составлять 100 %.", "配分の合計は100%にしてください。", "分配比例的总和必须为 100%。"],
+  "Rencontre introuvable.": ["Match not found.", "No se encontró el encuentro.", "Матч не найден.", "試合が見つかりません。", "未找到比赛。"],
+  "Indiquez un nom de tournoi unique.": ["Specify a unique tournament name.", "Indica un nombre de torneo único.", "Укажите однозначное название турнира.", "大会を特定できる名前を指定してください。", "请指定唯一的赛事名称。"],
+  "Précisez la journée de la pause.": ["Specify the day of the break.", "Indica el día de la pausa.", "Укажите день перерыва.", "休憩の日を指定してください。", "请指定休息日期。"],
+  "La pause doit être dans une journée du tournoi.": ["Select a tournament day for the break.", "Elige un día del torneo para la pausa.", "Выберите для перерыва день турнира.", "大会日から休憩日を選んでください。", "请选择一个比赛日安排休息。"],
+  "Cette pause chevauche un autre créneau.": ["This break overlaps another slot or falls outside opening hours.", "Esta pausa coincide con otra franja o queda fuera del horario.", "Перерыв пересекается с другим или выходит за пределы расписания.", "休憩時間が重複しているか、大会時間外です。", "休息时间重叠或超出比赛时段。"],
+  "Déplacez les pauses de cette journée avant de la supprimer.": ["Move this day’s breaks before removing it.", "Mueve las pausas de este día antes de eliminarlo.", "Перенесите перерывы, прежде чем удалить день.", "この日の休憩を移動してから削除してください。", "删除比赛日前请先移动当天的休息。"],
+  "Choisissez JSON, CSV ou PDF.": ["Choose JSON, CSV or PDF.", "Elige JSON, CSV o PDF.", "Выберите JSON, CSV или PDF.", "JSON、CSV、PDFのいずれかを選んでください。", "请选择 JSON、CSV 或 PDF。"],
+
   "Aucune modification.": ["No changes.", "Sin cambios.", "Без изменений.", "変更はありません。", "未作更改。"],
   "Configuration vocale": [
     "Voice setup",

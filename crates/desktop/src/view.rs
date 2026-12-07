@@ -278,7 +278,7 @@ fn raw_label(s: impl Into<SharedString>) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .child(s.into())
 }
-fn input(cx: &App, f: &Field, id: &'static str, hint: &'static str) -> impl IntoElement {
+fn input(cx: &App, f: &Field, id: impl Into<ElementId>, hint: &'static str) -> impl IntoElement {
     let p = *cx.global::<Palette>();
     text_input(id)
         .state(f.downgrade())

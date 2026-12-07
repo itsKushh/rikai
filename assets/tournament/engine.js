@@ -254,8 +254,13 @@ const Tournament = (() => {
         lr++;
         lower = merged.map(
           (v, i) =>
-            create("L" + lr + "-" + (i + 1), "Lower bracket", lr, v, incoming[i])
-              .win,
+            create(
+              "L" + lr + "-" + (i + 1),
+              "Lower bracket",
+              lr,
+              v,
+              incoming[i],
+            ).win,
         );
       }
       const grand = create("GF", "Grande finale", 1, curr[0], lower[0]);
@@ -499,30 +504,52 @@ const Tournament = (() => {
     const blocks = [];
     for (let i = 0; i <= events.length; i++) {
       t.breaks.forEach((b) => {
-        if (Math.min(b.after, events.length) === i)
+        if (!b.at && Math.min(b.after, events.length) === i)
           blocks.push({ label: b.label, minutes: b.minutes });
       });
       if (events[i]) blocks.push(events[i]);
     }
+    const fixed = t.breaks
+      .filter((b) => b.at)
+      .map((b) => ({
+        label: b.label,
+        minutes: b.minutes,
+        date: b.date,
+        start: clockValue(b.at),
+        end: clockValue(b.at) + b.minutes,
+      }));
     let day = 0,
-      cursor = null,
-      total = 0;
-    for (const b of blocks) {
-      total += b.minutes;
+      cursor = null;
+    const total = [...blocks, ...fixed].reduce((n, b) => n + b.minutes, 0);
+    for (const block of blocks) {
       while (day < t.days.length) {
         const d = t.days[day];
-        if (cursor == null) cursor = clockValue(d.from);
-        if (cursor + b.minutes <= clockValue(d.to)) {
-          b.date = d.date;
-          b.start = cursor;
-          cursor += b.minutes;
-          b.end = cursor;
+        cursor ??= clockValue(d.from);
+        const reserved = fixed
+          .filter((b) => b.date === d.date)
+          .sort((a, b) => a.start - b.start);
+        for (const slot of reserved)
+          if (cursor < slot.end && cursor + block.minutes > slot.start)
+            cursor = slot.end;
+        if (cursor + block.minutes <= clockValue(d.to)) {
+          Object.assign(block, {
+            date: d.date,
+            start: cursor,
+            end: cursor + block.minutes,
+          });
+          cursor = block.end;
           break;
         }
         day++;
         cursor = null;
       }
     }
+    blocks.push(...fixed);
+    blocks.sort(
+      (a, b) =>
+        (a.date || "9999").localeCompare(b.date || "9999") ||
+        (a.start ?? 0) - (b.start ?? 0),
+    );
     return { blocks, total, overflow: blocks.filter((b) => !b.date).length };
   }
   function prizeError(t) {
@@ -614,6 +641,24 @@ const Tournament = (() => {
       )
     )
       err("Pauses invalides.");
+    const booked = new Map();
+    for (const pause of t.breaks) {
+      if (!pause.at && !pause.date) continue;
+      const d = t.days.find((d) => d.date === pause.date);
+      if (!d || !validClock(pause.at))
+        err("La pause doit être dans une journée du tournoi.");
+      const start = clockValue(pause.at),
+        end = start + pause.minutes;
+      const slots = booked.get(d.date) || [];
+      if (
+        start < clockValue(d.from) ||
+        end > clockValue(d.to) ||
+        slots.some(([a, b]) => start < b && end > a)
+      )
+        err("Cette pause chevauche un autre créneau.");
+      slots.push([start, end]);
+      booked.set(d.date, slots);
+    }
     if (
       !Number.isFinite(t.prize) ||
       t.prize < 0 ||

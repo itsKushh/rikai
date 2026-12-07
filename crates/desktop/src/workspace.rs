@@ -1,4 +1,6 @@
 use super::*;
+#[path = "tournament_form.rs"]
+mod tournament_form;
 
 #[derive(IntoElement)]
 struct TabBackground {
@@ -325,6 +327,7 @@ impl Desk {
             Ok(())
         };
         let sheet = match panel {
+            Panel::Form => self.tournament_form(cx),
             Panel::New => {
                 let name = self.tournament_name.read(cx).as_str().trim();
                 p.panel()
@@ -379,6 +382,21 @@ impl Desk {
                     .when(!self.tournament.transcript.is_empty(), |d| {
                         d.child(div().child(self.tournament.transcript.clone()))
                     })
+                    .when_some(self.tournament.proposal.as_ref(), |d, proposal| {
+                        d.child(raw_label(tr("Vous êtes-vous trompé ?")))
+                            .child(
+                                div().child(proposal["reason"].as_str().unwrap_or("").to_owned()),
+                            )
+                            .child(
+                                row()
+                                    .child(action("Conserver le format", false, cx, |s, _| {
+                                        s.decide_tournament_change(false)
+                                    }))
+                                    .child(action("Approuver", true, cx, |s, _| {
+                                        s.decide_tournament_change(true)
+                                    })),
+                            )
+                    })
                     .when(!self.tournament.feedback.is_empty(), |d| {
                         d.child(
                             div()
@@ -411,11 +429,11 @@ impl Desk {
             v,
             sheet
                 .role(Role::Dialog)
-                .aria_label(tr(if panel == Panel::New {
-                    "Nouveau tournoi"
-                } else {
-                    "Configuration vocale"
-                }))
+                .aria_label(match panel {
+                    Panel::Form => self.tournament.form.title.clone(),
+                    Panel::New => tr("Nouveau tournoi").to_owned(),
+                    Panel::Voice => tr("Configuration vocale").to_owned(),
+                })
                 .aria_modal(true)
                 .track_focus(&self.drawer_focus)
                 .occlude(),
@@ -685,6 +703,9 @@ impl Desk {
                 }
             }
             _ => {}
+        }
+        if page == Page::Tournament && !self.tournament.path.is_empty() {
+            path.push((page, self.tournament.path.clone()));
         }
         let mut trail = div()
             .flex()
@@ -1355,7 +1376,22 @@ impl Render for Desk {
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
                 if let Some(panel) = s.tournament.panel {
                     match ev.keystroke.key.as_str() {
+                        "escape" if s.tournament.choice.is_some() => {
+                            s.tournament.choice = None;
+                        }
                         "escape" => s.close_tournament_overlay(),
+                        "enter"
+                            if panel == tournament::Panel::Form
+                                && !s.tournament.form.submit.is_empty()
+                                && s.tournament
+                                    .fields
+                                    .values()
+                                    .any(|f| f.read(cx).focus_handle(cx).is_focused(w)) =>
+                        {
+                            if let Err(e) = s.send_form_action("submit", "", "", cx) {
+                                s.message = e.to_string();
+                            }
+                        }
                         "enter"
                             if panel == tournament::Panel::New
                                 && s.tournament_name.read(cx).focus_handle(cx).is_focused(w) =>

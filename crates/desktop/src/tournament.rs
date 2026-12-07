@@ -10,6 +10,11 @@ pub(super) struct TournamentEditor {
     pub(super) surface: Option<Rc<music::Surface>>,
     pub(super) opening: bool,
     pub(super) dialog: bool,
+    pub(super) path: String,
+    pub(super) form: Form,
+    pub(super) fields: HashMap<String, Field>,
+    pub(super) choice: Option<String>,
+    pub(super) proposal: Option<Value>,
     pub(super) error: String,
     pub(super) panel: Option<Panel>,
     pub(super) last_panel: Option<Panel>,
@@ -37,7 +42,7 @@ pub(super) fn asset(_: wry::WebViewId, request: Request<Vec<u8>>) -> Response<Co
     let file = assets! {
         "text/html; charset=utf-8" => ["tournament/index.html"],
         "text/css; charset=utf-8" => ["tournament/controls.css","tournament/tournament.css"],
-        "text/javascript; charset=utf-8" => ["tournament/locales.js","tournament/controls.js","tournament/engine.js","tournament/tournament.js","tournament/editor.js","tournament/voice.js","tournament/pdf-lib.min.js"],
+        "text/javascript; charset=utf-8" => ["tournament/locales.js","tournament/controls.js","tournament/engine.js","tournament/tournament.js","tournament/editor.js","tournament/form.js","tournament/voice.js","tournament/pdf-lib.min.js"],
         "font/ttf" => ["inter/Inter.ttf"],
         "image/svg+xml" => ["nucleo/microphone-2.svg","nucleo/trophy.svg","nucleo/calendar-days.svg","nucleo/gift.svg","nucleo/stopwatch.svg","nucleo/users.svg","nucleo/sliders-3-vertical.svg","nucleo/plus.svg","nucleo/duplicate.svg","nucleo/import.svg","nucleo/download.svg","nucleo/pencil.svg","nucleo/media-play.svg","nucleo/arrow.svg","nucleo/trash.svg","nucleo/chevron-left.svg","nucleo/chevron-right.svg","nucleo/chevron-down.svg","nucleo/xmark.svg","nucleo/check.svg","nucleo/magnifier.svg","nucleo/dots-vertical.svg"],
     };
@@ -55,18 +60,98 @@ pub(super) fn asset(_: wry::WebViewId, request: Request<Vec<u8>>) -> Response<Co
         .unwrap()
 }
 
+#[derive(Default, serde::Deserialize)]
+pub(super) struct Form {
+    pub id: u64,
+    pub title: String,
+    pub nodes: Vec<Node>,
+    pub error: String,
+    pub submit: String,
+    pub remove: bool,
+}
+#[derive(serde::Deserialize)]
+pub(super) struct OptionLabel {
+    pub v: String,
+    pub label: String,
+}
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub(super) enum Node {
+    Text {
+        label: String,
+        muted: bool,
+    },
+    Field {
+        key: String,
+        label: String,
+        value: String,
+        disabled: bool,
+    },
+    Choice {
+        key: String,
+        label: String,
+        value: String,
+        items: Vec<OptionLabel>,
+        disabled: bool,
+    },
+    Toggle {
+        key: String,
+        label: String,
+        checked: bool,
+        disabled: bool,
+    },
+    Action {
+        key: String,
+        label: String,
+        selected: bool,
+    },
+    Group {
+        columns: usize,
+        children: Vec<Node>,
+    },
+}
+impl Form {
+    fn initialize(&self, cx: &mut Context<Desk>) -> HashMap<String, Field> {
+        fn walk(nodes: &[Node], out: &mut HashMap<String, Field>, cx: &mut Context<Desk>) {
+            for node in nodes {
+                match node {
+                    Node::Field {
+                        key,
+                        value,
+                        disabled: false,
+                        ..
+                    } => {
+                        let f = field(cx);
+                        f.update(cx, |f, cx| f.emplace(value, cx));
+                        out.insert(key.clone(), f);
+                    }
+                    Node::Group { children, .. } => walk(children, out, cx),
+                    _ => {}
+                }
+            }
+        }
+        let mut fields = HashMap::new();
+        walk(&self.nodes, &mut fields, cx);
+        fields
+    }
+}
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Panel {
+    Form,
     New,
     Voice,
 }
 
 pub(super) enum Event {
+    Path(String),
+    Form(Form),
+    FormClosed(u64),
     New,
     Listen(Value),
     Ready(u64, Control),
     Progress(u64, crate::worker::Progress),
     Applied(Value),
+    Propose(Value),
     Finished(u64, Result<()>),
 }
 
@@ -80,6 +165,13 @@ struct Voice {
 
 impl Desk {
     pub(super) fn close_tournament_overlay(&mut self) {
+        if self.tournament.panel == Some(Panel::Form)
+            && let Some(view) = &self.tournament.surface
+        {
+            let _ = view.form_action(self.tournament.form.id, "close", "", "", json!({}));
+        }
+        self.tournament.choice = None;
+        self.tournament.proposal = None;
         self.tournament.panel = None;
         if let Some(voice) = self.tournament.voice.take() {
             if let Some(control) = voice.control {
@@ -116,6 +208,22 @@ impl Desk {
         }
     }
 
+    pub(super) fn decide_tournament_change(&mut self, accept: bool) -> Result<()> {
+        if let Some(data) = self.tournament.proposal.as_ref() {
+            self.tournament
+                .surface
+                .as_ref()
+                .context("Éditeur indisponible")?
+                .decide_voice(
+                    self.tournament.serial,
+                    data["sequence"].as_u64().unwrap_or_default(),
+                    accept,
+                )?;
+            self.tournament.proposal = None;
+        }
+        Ok(())
+    }
+
     pub(super) fn finish_tournament_voice(&mut self) {
         if let Some(v) = &mut self.tournament.voice
             && let Some(control) = &v.control
@@ -137,6 +245,24 @@ impl Desk {
 
     pub(super) fn tournament_event(&mut self, e: Event, cx: &mut Context<Self>) -> Result<()> {
         match e {
+            Event::Form(form)
+                if self.page == Page::Tournament
+                    && matches!(self.tournament.panel, None | Some(Panel::Form)) =>
+            {
+                let fresh = self.tournament.panel != Some(Panel::Form);
+                self.tournament.fields = form.initialize(cx);
+                self.tournament.form = form;
+                self.tournament.choice = None;
+                self.tournament.panel = Some(Panel::Form);
+                self.tournament.focus_panel = fresh;
+            }
+            Event::FormClosed(id)
+                if self.tournament.form.id == id && self.tournament.panel == Some(Panel::Form) =>
+            {
+                self.tournament.panel = None;
+                self.tournament.choice = None;
+            }
+            Event::Path(path) => self.tournament.path = path,
             Event::New | Event::Listen(_)
                 if self.page != Page::Tournament
                     || self.tournament.panel.is_some()
@@ -208,6 +334,15 @@ impl Desk {
                             .context("Éditeur indisponible")?
                             .apply_tournament_command(id, seq, &data["command"])?;
                     }
+                }
+            }
+            Event::Propose(data) if data["session"].as_u64() == Some(self.tournament.serial) => {
+                if let Some(v) = &self.tournament.voice
+                    && let Some(seq) = data["sequence"].as_u64()
+                    && v.awaiting == Some(seq)
+                {
+                    std::fs::write(v.directory.join(format!("pending-{seq}")), [])?;
+                    self.tournament.proposal = Some(data);
                 }
             }
             Event::Applied(data) if data["session"].as_u64() == Some(self.tournament.serial) => {

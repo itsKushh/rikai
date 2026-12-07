@@ -8,6 +8,7 @@ import os
 import re
 import time
 
+from tournament_commands import fast_command, item_command, numbers, fold, utterances, TOP
 from live import Track, open_whisper
 from processing import french_glossary, open_summary_model
 from resources import apply_limits
@@ -15,11 +16,11 @@ from resources import apply_limits
 INSTRUCTIONS = """You edit a local tournament using spoken instructions. Return one minimal JSON object for this utterance. Do not copy unchanged fields, invent teams or invent values. Ignore casual conversation (return {}). Apply corrections and negations. Preserve proper names and accents.
 create: tournament name, only when asked to create a NEW tournament (use "Nouveau tournoi" if unnamed). For a subsequent rename use settings.name.
 settings: object with name, game (Rocket League, Valorant, Apex Legends, League of Legends, Counter-Strike 2, Overwatch 2, Fortnite, Personnalisé), discipline (custom game name), format (single, double, groups, league, battle), size (players on each team), count (teams), bo (odd), minutes (per game), reset (boolean grand final reset), groups, qualifiers, battleMode (placement or points), heats, killValue, prize (total money), currency (EUR/USD/GBP/CHF/CAD).
-2s / deux S / two stack / doubles means Rocket League and size 2 unless another game is named. 2v2 or deux contre deux alone means size 2 and does not specify a game. 3v3 means size 3.
+Ns / N-stack / NvN refer only to players per team, in any game. Change game only when explicitly named. For before-start series edits use series:[{stage:"semi"|"quarter"|"eighth"|"sixteenth"|"final"|"grand"|"reset"|"match",bo:odd,teams?:[both exact team names],lane?:"upper"|"lower"}]. Do not invent match ids. A requested lower bracket or final reset sets needsDouble:true. Do not silently change a format to resolve conflicts. For an entire cash distribution set cashSplit:[{target:"p1",amount:50},{target:"p2",amount:30},{target:"p3",amount:20}], totaling exactly 100. Only allocate the requested places. Non-cash prizes keep their exact name. Scheduled breaks may carry date:YYYY-MM-DD and at:HH:MM instead of a match number. duplicate:exact tournament name (or true for current), combine with settings.name for new name. export:{name:exact tournament name or true,type:json|csv|pdf}.
 teams: array of {number (1-based), name, players:[all names], confirmed:boolean}. To change an individual player use members:[{team:1,number:1,name:"replacement"}] at the root. Never confirm incomplete rosters.
 days: [{number,date:"YYYY-MM-DD",from:"HH:MM",to:"HH:MM"}]; breaks: [{number,label,minutes,after:preceding match number (0 for introduction)}]; awards: [{number,kind:"Argent"|"Physique"|"Numérique",target:"p1" for first place, "p2" for second or "t0" for first team etc.,amount:percentage (0..100),label:item name}]. Index number is NOT a match number or podium place. Never include a number when adding a new break. For these lists use the existing 1-based number to edit or {number,remove:true} to delete. Omit number to append. Replace the first default day (number 1) when specifying the start date. Adjust an existing cash allocation for the same target by number.
 matches: [{id:exact match id,bo:odd,score:[a,b],lobby:[[place,kills],...]}], only include fields requested; BO before start, scores after start. start:true only when explicitly asked to start play. Today's date and the current state are provided. Use the same language as the user for free text.
-Examples: "Crée la Coupe Lune en 2S" => {"create":"Coupe Lune","settings":{"game":"Rocket League","size":2}}. "Passe-le en 3v3 sur Valorant, double élimination avec reset" => {"settings":{"size":3,"game":"Valorant","format":"double","reset":true}}. "Cash prize 500 euros, 70 et 30 pour les deux premiers" => {"settings":{"prize":500,"currency":"EUR"},"awards":[{"kind":"Argent","target":"p1","amount":70},{"kind":"Argent","target":"p2","amount":30}]}.
+Examples: "Crée la Coupe Lune en 2S" => {"create":"Coupe Lune","settings":{"size":2}}. "Passe-le en 3v3 sur Valorant, double élimination avec reset" => {"settings":{"size":3,"game":"Valorant","format":"double","reset":true}}. "Cash prize 500 euros, 70 et 30 pour les deux premiers" => {"settings":{"prize":500,"currency":"EUR"},"awards":[{"kind":"Argent","target":"p1","amount":70},{"kind":"Argent","target":"p2","amount":30}]}.
 """
 
 
@@ -76,6 +77,18 @@ def reconcile_edits(patch, text, context):
                     else unit.upper(),
                 )
     options = patch.get("settings")
+    scope=fold(text)
+    if isinstance(options,dict) and options.get("game") and fold(str(options["game"])) not in scope and re.search(r"\b(?:[2-9]|two|five|deux|trois|cinq)[ -]?(?:s|esse|stack)",scope):
+        options.pop("game")
+    if re.search(r"\blower[ -]bracket\b|\brepechage\b|\breset\b",scope) and not re.search(r"\b(pas|sans|no|without|disable|desactive)\b",scope):
+        patch["needsDouble"]=True
+        if isinstance(options,dict) and options.get("format")=="double" and not re.search(r"double[ -]elimin",scope):
+            options.pop("format")
+    ranks={int(v) for v in TOP.findall(numbers(text))}
+    cash_rows=patch.get("cashSplit") or patch.get("awards") or []
+    if len(ranks)>1 and isinstance(cash_rows,list):
+        if any(isinstance(a,dict) and a.get("kind","Argent")=="Argent" and str(a.get("target","")).startswith("p") and str(a["target"])[1:] not in {str(n) for n in ranks} for a in cash_rows):
+            raise ValueError("Précisez les places et leur répartition.")
     if isinstance(options, dict) and "game" in options and "minutes" in options:
         # Changing a game already selects its preset duration. Never overwrite
         # that preset with a model guess unless the speaker specified a duration.
@@ -88,7 +101,7 @@ def reconcile_edits(patch, text, context):
         patch["settings"] = {
             key: value
             for key, value in patch["settings"].items()
-            if value != current.get(key)
+            if value != current.get(key) or key=="reset" and patch.get("needsDouble")
         }
     return {key: value for key, value in patch.items() if value != [] and value != {}}
 
@@ -134,31 +147,23 @@ def simple_composition(text):
         if not words:
             return patch
     words = re.sub(
-        r"^(?:(?:mets(?:-le)?|passe(?:-le)?|fais(?:-le)?) en |en )",
+        r"^(?:(?:(?:je veux|je voudrais|mets(?:-le)?|passe(?:-le)?|fais(?:-le)?|we play|set it to) )?(?:en |de la |du |la )?)",
         "",
         words,
         flags=re.I,
     )
-    parts = re.split(r" sur (?:le jeu )?", words, maxsplit=1, flags=re.I)
-    size = parts[0].strip().lower()
+    parts = re.split(r" (?:sur (?:le jeu )?|on |in )", words, maxsplit=1, flags=re.I)
+    size = numbers(parts[0]).strip()
     game = GAMES.get(parts[1].casefold()) if len(parts) == 2 else None
-    if len(parts) == 2 and game is None:
-        return None
-    if re.fullmatch(r"(?:2|two|deux)[ -]?(?:s|esse|stack)", size):
-        settings = {"size": 2, "game": game or "Rocket League"}
-    else:
-        pair = re.fullmatch(
-            r"(\d+|un|deux|trois|quatre|cinq|six)\s*(?:v(?:s)?\.?|contre)\s*(\d+|un|deux|trois|quatre|cinq|six)",
-            size,
-        )
-        if not pair:
-            return None
-        sides = [int(n) if n.isdigit() else NUMBERS[n] for n in pair.groups()]
-        if sides[0] != sides[1] or not 1 <= sides[0] <= 32:
-            return None
-        settings = {"size": sides[0]}
-        if game:
-            settings["game"] = game
+    if len(parts) == 2 and game is None: return None
+    stack=re.fullmatch(r"(\d+)[ -]?(?:s|esse|stacks?)",size)
+    pair=re.fullmatch(r"(\d+)\s*(?:v(?:s)?\.?|contre|versus)\s*(\d+)",size)
+    if stack:n=int(stack[1])
+    elif pair and pair[1]==pair[2]: n=int(pair[1])
+    else:return None
+    if not 1<=n<=32:return None
+    settings={"size":n}
+    if game:settings["game"]=game
     return {**patch, "settings": settings}
 
 
@@ -175,7 +180,9 @@ def direct_command(text, context):
         re.I,
     )
     if not requested:
-        return None
+        item=item_command(text)
+        if item:return item
+        return fast_command(text,context)
     target, count = requested.groups()
     finals = context.get("finals", [])
     if target.casefold().startswith("reset"):
@@ -286,7 +293,7 @@ class CommandTrack(Track):
         text = payload["text"]
         if text:
             report("Écoute en direct", live={"text": text})
-            config["commands"].append(text)
+            config["commands"].extend(utterances(text))
 
 
 def configure_tournament(p, report):
@@ -318,7 +325,7 @@ def configure_tournament(p, report):
         voices=None,
         glossary=french_glossary(settings),
         commands=deque(),
-        hotwords="Coupe, Open, Rocket League, 2v2, 2s, Valorant, BO3, BO5, upper bracket, lower bracket, "
+        hotwords="Coupe, Open, 2s, 3s, 5s, Valorant, BO3, BO5, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, "
         + ", ".join(str(t) for t in terms if t)[:350],
         duty=settings.get("gpu_duty", 100) if not cpu_audio else 100,
     )
@@ -354,7 +361,9 @@ def configure_tournament(p, report):
         ack = root.parent / ("applied-" + str(seq) + ".json")
         deadline = time.monotonic() + 20
         while not ack.is_file():
-            if time.monotonic() >= deadline:
+            if (root.parent / f"pending-{seq}").is_file():
+                deadline=time.monotonic()+20
+            elif time.monotonic() >= deadline:
                 raise RuntimeError("Le tableau n’a pas confirmé la modification.")
             time.sleep(0.025)
         context = json.loads(ack.read_text(encoding="utf-8"))

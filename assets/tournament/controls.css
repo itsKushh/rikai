@@ -564,6 +564,9 @@ textarea:focus-visible {
   backdrop-filter: blur(7px);
   animation: fadein 0.2s var(--ease);
 }
+#tour-dialog.leaving { animation: modalclose .18s var(--ease) both; }
+#tour-dialog.leaving::backdrop { animation: fadein .18s var(--ease) reverse both; }
+@keyframes modalclose { to { opacity:0; transform:translateY(8px); } }
 @keyframes modalopen {
   from {
     opacity: 0;
