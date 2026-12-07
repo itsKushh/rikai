@@ -478,8 +478,15 @@ def library_command(text, context):
 
 def fast_command(text, context):
     s = numbers(text).strip().rstrip(".!?")
+    # Resolve an explicit opt-out before processing positive format requirements.
+    s, disable_reset = re.subn(
+        r"\b(?:sans|pas de|desactive[rz]?|retire[rz]?|without|disable|turn off|no) "
+        r"(?:(?:le|the|a|de|grand final) )*(?:reset)(?: de (?:la )?grande finale)?\b",
+        " ",
+        s,
+    )
     if re.search(
-        r"\b(?:ne pas|pas de|don't|do not|instead of|au lieu de|supprime|retire|remove|delete)\b",
+        r"\b(?:ne pas|pas de|don't|do not|instead of|au lieu de|sans|without|supprime|retire|remove|delete)\b",
         s,
     ):
         return None
@@ -535,7 +542,11 @@ def fast_command(text, context):
         opts["count"] = int(count[1])
     reset = bool(re.search(r"\breset\b", s))
     lower = bool(re.search(r"\blower[ -]bracket\b|\brepechage\b", s))
-    if reset and not patch.get("series"):
+    if disable_reset:
+        if reset:
+            return None
+        opts["reset"] = False
+    elif reset and not patch.get("series"):
         opts["reset"] = True
     if reset or lower:
         patch["needsDouble"] = True
@@ -610,5 +621,7 @@ def utterances(text):
             text,
             flags=re.I,
         )
+        # Small recognizers sometimes repeat a bare prompt noun after a sentence.
         if s.strip(" ,.;")
+        and fold(s).strip(" ,.;!?") not in {"coupe", "open", "tournoi", "tournament"}
     ]

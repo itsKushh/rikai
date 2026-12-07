@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tournament_voice import interpret, reconcile_edits, simple_composition
+from tournament_commands import utterances
 
 
 class SpokenEdits(unittest.TestCase):
@@ -121,7 +122,9 @@ class SpokenEdits(unittest.TestCase):
         )
 
     def test_rounds_stack_and_duration(self):
-        self.assertEqual(interpret(None, "Coupe.", {}), {})
+        self.assertEqual(
+            utterances("Demi-finales en BO5. Coupe."), ["Demi-finales en BO5"]
+        )
         self.assertEqual(
             interpret(None, "De la 5S sur Valorant", {}),
             {"settings": {"size": 5, "game": "Valorant"}},
@@ -196,5 +199,13 @@ class SpokenEdits(unittest.TestCase):
             ),
             {"needsDouble": True, "settings": {"reset": True}},
         )
+        for words in (
+            "Élimination simple sans reset de grande finale",
+            "Single elimination without a grand final reset",
+        ):
+            self.assertEqual(
+                interpret(None, words, {}),
+                {"settings": {"format": "single", "reset": False}},
+            )
         with self.assertRaises(ValueError):
             interpret(None, "Cash prize 100 euros top 1 80%, top 2 50%", {})

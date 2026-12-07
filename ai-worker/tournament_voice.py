@@ -200,10 +200,6 @@ def simple_composition(text):
 
 
 def direct_command(text, context):
-    # Small recognizers can append a lone hint after punctuation. A noun on its
-    # own describes no edit and must never hold subsequent commands in the queue.
-    if fold(text).strip(" .!?") in ("coupe", "open", "tournoi", "tournament"):
-        return {}
     composition = simple_composition(text)
     if composition is not None:
         return composition
