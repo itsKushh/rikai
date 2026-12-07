@@ -64,10 +64,23 @@ const TournamentVoice = (() => {
         [...formatFields, "prize", "currency"].map((k) => [k, t[k]]),
       ),
       teams: t.teams.map((x) => x.name),
+      rosters: t.teams.flatMap((team, i) =>
+        team.players.some(Boolean)
+          ? [{ team: i + 1, players: team.players, confirmed: team.confirmed }]
+          : [],
+      ),
       days: t.days,
       breaks: t.breaks,
       awards: t.awards,
-      matches: m.rows.slice(0, 100).map((row) => row.id),
+      matches: m.rows.slice(0, 100).map((row) => ({
+        id: row.id,
+        lane: row.lane,
+        round: row.round,
+        bo: row.bo,
+        teams: [row.a, row.b].map((n) =>
+          typeof n === "number" ? n + 1 : null,
+        ),
+      })),
       finals: m.rows.slice(-6).map((row) => row.id),
     };
   }
@@ -93,11 +106,10 @@ const TournamentVoice = (() => {
     keys(settings, [...formatFields, "prize", "currency"]);
     if (
       t.started &&
-      (Object.keys(settings).some(
-        (k) => formatFields.includes(k) && k !== "name",
-      ) ||
+      (Object.keys(settings).some((k) => k !== "name" && k !== "discipline") ||
         command.teams ||
-        command.members)
+        command.members ||
+        command.awards)
     )
       throw Error("Le tournoi a déjà commencé.");
     let tab = "Format";
@@ -136,8 +148,6 @@ const TournamentVoice = (() => {
           t.teams[i].players = change.players.concat(
             Array(t.size - change.players.length).fill(""),
           );
-        if (t.teams[i].confirmed && engine.issues(t, i))
-          throw Error(engine.issues(t, i));
       }
       tab = "Équipes";
     }

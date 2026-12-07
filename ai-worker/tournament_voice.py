@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 from pathlib import Path
 import json
+import os
 import re
 import time
 
@@ -51,9 +52,11 @@ def reconcile_edits(patch, text, context):
                 ]
                 if len(matches) == 1:
                     edit["number"] = matches[0]
-    if re.search(r"cash[ -]?prize|cagnotte|prize pool|dotation totale", text, re.I):
+    if re.search(
+        r"(?:cash|cache)[ -]?pri[sz]e|cagnotte|prize pool|dotation totale", text, re.I
+    ):
         amounts = re.findall(
-            r"(?<![\d.,])([0-9]+(?:[.,][0-9]{1,2})?)\s*(€|euros?\b|EUR\b|USD\b|GBP\b|CAD\b|CHF\b)",
+            r"(?<![\d.,])([0-9]+(?:[ \u00a0\u202f][0-9]{3})*(?:[.,][0-9]{1,2})?)\s*(€|euros?\b|EUR\b|USD\b|GBP\b|CAD\b|CHF\b)",
             text,
             re.I,
         )
@@ -63,13 +66,23 @@ def reconcile_edits(patch, text, context):
             value, unit = amounts[0]
             options = patch.setdefault("settings", {})
             if isinstance(options, dict):
-                options.setdefault("prize", float(value.replace(",", ".")))
+                options.setdefault(
+                    "prize", float("".join(value.split()).replace(",", "."))
+                )
                 options.setdefault(
                     "currency",
                     "EUR"
                     if unit.upper() in ("EUR", "EURO", "EUROS", "€")
                     else unit.upper(),
                 )
+    options = patch.get("settings")
+    if isinstance(options, dict) and "game" in options and "minutes" in options:
+        # Changing a game already selects its preset duration. Never overwrite
+        # that preset with a model guess unless the speaker specified a duration.
+        if not re.search(
+            r"minut|duration|durée|heure|hour|hora|минут|час|分|時間|小时", text, re.I
+        ):
+            options.pop("minutes")
     if isinstance(patch.get("settings"), dict) and "create" not in patch:
         current = context.get("settings", {})
         patch["settings"] = {
@@ -80,21 +93,67 @@ def reconcile_edits(patch, text, context):
     return {key: value for key, value in patch.items() if value != [] and value != {}}
 
 
-def simple_composition(text):
-    # Only match a complete request. Qualifiers, negations and compound commands
-    # must go through the language model with the rest of the sentence.
-    words = text.strip().lower().rstrip(" .!?")
-    match = re.fullmatch(
-        r"(?:(?:mets(?:-le)?|passe(?:-le)?|fais(?:-le)?) en )?"
-        r"(?:(?:2|two|deux)[ -]?(?:s|esse|stack)|(?:2|deux)\s*(?:v(?:s)?\.?|contre)\s*(?:2|deux))",
-        words,
+GAMES = {
+    name.casefold(): name
+    for name in (
+        "Rocket League",
+        "Valorant",
+        "Apex Legends",
+        "League of Legends",
+        "Counter-Strike 2",
+        "Overwatch 2",
+        "Fortnite",
     )
-    if not match:
+}
+NUMBERS = {"un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6}
+
+
+def simple_composition(text):
+    """Recognize only a complete, unambiguous creation or team-size instruction."""
+    words = text.strip().rstrip(" .!?")
+    creation = re.fullmatch(
+        r"(?:crée(?:r|z)?|fais) (?:un |le )?tournoi (?:qui s['’]appelle|nommé|appelé) "
+        r"([^,;.!?]+?)(?:,? en (.+))?",
+        words,
+        re.I,
+    )
+    patch = {}
+    if creation:
+        name, words = creation.groups()
+        if re.search(
+            r"\b(avec|puis|ensuite|et|sans|double élimination|sur le jeu)\b", name, re.I
+        ):
+            return None
+        patch["create"] = name.strip(' «»"')
+        if not words:
+            return patch
+    words = re.sub(
+        r"^(?:(?:mets(?:-le)?|passe(?:-le)?|fais(?:-le)?) en |en )",
+        "",
+        words,
+        flags=re.I,
+    )
+    parts = re.split(r" sur (?:le jeu )?", words, maxsplit=1, flags=re.I)
+    size = parts[0].strip().lower()
+    game = GAMES.get(parts[1].casefold()) if len(parts) == 2 else None
+    if len(parts) == 2 and game is None:
         return None
-    settings = {"size": 2}
-    if re.search(r"(?:s|esse|stack)$", words):
-        settings["game"] = "Rocket League"
-    return {"settings": settings}
+    if re.fullmatch(r"(?:2|two|deux)[ -]?(?:s|esse|stack)", size):
+        settings = {"size": 2, "game": game or "Rocket League"}
+    else:
+        pair = re.fullmatch(
+            r"(\d+|un|deux|trois|quatre|cinq|six)\s*(?:v(?:s)?\.?|contre)\s*(\d+|un|deux|trois|quatre|cinq|six)",
+            size,
+        )
+        if not pair:
+            return None
+        sides = [int(n) if n.isdigit() else NUMBERS[n] for n in pair.groups()]
+        if sides[0] != sides[1] or not 1 <= sides[0] <= 32:
+            return None
+        settings = {"size": sides[0]}
+        if game:
+            settings["game"] = game
+    return {**patch, "settings": settings}
 
 
 def interpret(llm, text, context):
@@ -102,7 +161,28 @@ def interpret(llm, text, context):
     direct = simple_composition(text)
     if direct is not None:
         return direct
+    original = context
     context = dict(context)
+    # Rich participant/match context is only needed for a reference to one of them.
+    named = any(
+        str(name).casefold() in text.casefold()
+        for name in context.get("teams", [])
+        if name
+    )
+    reference = re.search(
+        r"joueur|player|roster|jugador|игрок|選手|选手|équipe|team|equipo|команд|チーム|队",
+        text,
+        re.I,
+    )
+    if not named and not reference:
+        context.pop("rosters", None)
+    if not named and not re.search(
+        r"match|rencontre|final|bracket|série|score|lobby|manche|partido|матч|финал|試合|決勝|比赛|决赛|[UL]\d+-",
+        text,
+        re.I,
+    ):
+        context.pop("matches", None)
+        context.pop("finals", None)
 
     def prompt():
         return (
@@ -135,7 +215,7 @@ def interpret(llm, text, context):
     patch = json.loads(choice["message"]["content"])
     if not isinstance(patch, dict):
         raise ValueError("Consigne non reconnue.")
-    return reconcile_edits(patch, text, context)
+    return reconcile_edits(patch, text, original)
 
 
 class CommandTrack(Track):
@@ -151,76 +231,100 @@ class CommandTrack(Track):
 
 def configure_tournament(p, report):
     settings = p["settings"]
-    threads = apply_limits(settings)
+    configured = apply_limits(settings)
+    logical = (
+        len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else (os.cpu_count() or 2)
+    )
+    budget = configured or min(8, logical)
+    cpu_audio = settings.get("device", "cpu") == "cpu"
+    asr_threads = max(1, budget // 2) if cpu_audio else 1
+    llm_threads = max(1, budget - asr_threads)
     root = Path(p["directory"])
     import onnxruntime
 
     onnxruntime.disable_telemetry_events()
-    engine = open_whisper(settings, threads, report)
-    report("Préparation du moteur de synthèse", phase="load")
-    options = {"n_threads": threads} if threads else {}
-    llm = open_summary_model(settings, **options)
+    engine = open_whisper(settings, asr_threads, report)
     track = CommandTrack(0, root)
+    context = p["context"]
+    terms = [
+        context.get("name", ""),
+        *context.get("teams", [])[:12],
+        settings.get("vocabulary", ""),
+    ]
     config = dict(
         source=settings.get("language") or None,
         voices=None,
         glossary=french_glossary(settings),
         commands=deque(),
-        hotwords="Coupe, Open, Rocket League, 2v2, 2s, Valorant, BO3, BO5, upper bracket, lower bracket",
-        duty=settings.get("gpu_duty", 100) if settings.get("device") == "cuda" else 100,
+        hotwords="Coupe, Open, Rocket League, 2v2, 2s, Valorant, BO3, BO5, upper bracket, lower bracket, "
+        + ", ".join(str(t) for t in terms if t)[:350],
+        duty=settings.get("gpu_duty", 100) if not cpu_audio else 100,
     )
-    context = p["context"]
-    # Prime the invariant instruction prefix once; the next utterance reuses its KV cache.
-    llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": INSTRUCTIONS},
-            {"role": "user", "content": "{}"},
-        ],
-        temperature=0,
-        max_tokens=1,
-        response_format={"type": "json_object"},
-    )
-    report("Écoute en direct", live={"ready": True})
-    seq, pending, wait_ack = 0, None, None
+
+    def load_model():
+        llm = open_summary_model(
+            settings, n_threads=llm_threads, n_threads_batch=llm_threads
+        )
+        llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": INSTRUCTIONS},
+                {"role": "user", "content": "{}"},
+            ],
+            temperature=0,
+            max_tokens=1,
+            response_format={"type": "json_object"},
+        )
+        return llm
+
+    def apply_command(seq, text):
+        nonlocal context
+        try:
+            patch = simple_composition(text)
+            if patch is None:
+                patch = interpret(model.result(), text, context)
+        except ValueError as error:
+            report("Configuration vocale", live={"feedback": str(error)})
+            return
+        if not patch:
+            report("Configuration vocale", live={"feedback": "Aucune modification."})
+            return
+        report("Configuration vocale", live={"sequence": seq, "command": patch})
+        ack = root.parent / ("applied-" + str(seq) + ".json")
+        deadline = time.monotonic() + 20
+        while not ack.is_file():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Le tableau n’a pas confirmé la modification.")
+            time.sleep(0.025)
+        context = json.loads(ack.read_text(encoding="utf-8"))
+        ack.unlink()
+
+    # Each utterance is interpreted against the editor's last accepted state.
+    # ASR never delays dispatch of an already-decoded command or its acknowledgement.
+    seq = 0
+    pending = deque()
     heartbeat = time.monotonic()
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    with (
+        ThreadPoolExecutor(max_workers=1) as loading,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        model = loading.submit(load_model)
+        report("Écoute en direct", live={"ready": True})
         while True:
+            if model.done():
+                model.result()
             finished = (root / "finalise").exists()
             worked = track.step(engine, config, finished, report)
-            if pending and pending.done():
-                try:
-                    patch = pending.result()
-                except (ValueError, RuntimeError) as error:
-                    report("Configuration vocale", live={"feedback": str(error)})
-                else:
-                    if patch:
-                        report(
-                            "Configuration vocale",
-                            live={"sequence": seq, "command": patch},
-                        )
-                        wait_ack = time.monotonic()
-                    else:
-                        report(
-                            "Configuration vocale",
-                            live={"feedback": "Consigne non reconnue."},
-                        )
-                pending = None
-            if wait_ack is not None:
-                ack = root.parent / ("applied-" + str(seq) + ".json")
-                if ack.is_file():
-                    context = json.loads(ack.read_text(encoding="utf-8"))
-                    ack.unlink()
-                    wait_ack = None
-                elif time.monotonic() - wait_ack > 20:
-                    raise RuntimeError("Le tableau n’a pas confirmé la modification.")
-            if pending is None and wait_ack is None:
-                if config["commands"]:
-                    seq += 1
-                    pending = pool.submit(
-                        interpret, llm, config["commands"].popleft(), context
-                    )
-                elif finished and not worked:
-                    return {}
+            while config["commands"]:
+                seq += 1
+                pending.append(
+                    pool.submit(apply_command, seq, config["commands"].popleft())
+                )
+            while pending and pending[0].done():
+                pending.popleft().result()
+            if finished and not worked and not pending:
+                return {}
             if not worked:
                 time.sleep(0.025)
             if time.monotonic() - heartbeat >= 10:

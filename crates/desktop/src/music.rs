@@ -148,13 +148,13 @@ impl Surface {
                         }
                         "tournament-new" => Event::Tournament(tournament::Event::New),
                         "tournament-prepare" => Event::MusicPrepareBackdrop,
-                        msg if msg.len() <= 192_000 && msg.starts_with("tournament-voice:") => {
+                        msg if msg.len() <= 1_048_576 && msg.starts_with("tournament-voice:") => {
                             match serde_json::from_str(&msg["tournament-voice:".len()..]) {
                                 Ok(v) => Event::Tournament(tournament::Event::Listen(v)),
                                 Err(_) => return,
                             }
                         }
-                        msg if msg.len() <= 192_000 && msg.starts_with("tournament-applied:") => {
+                        msg if msg.len() <= 1_048_576 && msg.starts_with("tournament-applied:") => {
                             match serde_json::from_str(&msg["tournament-applied:".len()..]) {
                                 Ok(v) => Event::Tournament(tournament::Event::Applied(v)),
                                 Err(_) => return,
