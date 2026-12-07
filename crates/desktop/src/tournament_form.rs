@@ -153,7 +153,13 @@ impl Desk {
                 for group in children.chunks((*columns).clamp(1, 7)) {
                     let mut line = div().flex().gap(px(4.));
                     for n in group {
-                        line = line.child(div().flex_1().min_w_0().child(self.form_node(n, cx)));
+                        line = line.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .when(*columns == 7, |cell| cell.text_center())
+                                .child(self.form_node(n, cx)),
+                        );
                     }
                     for _ in group.len()..(*columns).min(7) {
                         line = line.child(div().flex_1());
