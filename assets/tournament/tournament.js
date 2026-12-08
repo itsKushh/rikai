@@ -130,7 +130,11 @@ const TourUI = (() => {
       .querySelector('[data-choice="' + k + '"]')
       ?.focus({ preventScroll: true });
   }
-  function save() {
+  let revision = 0;
+  function save(publishContext = true) {
+    revision++;
+    if (publishContext && VoiceDock.session !== null)
+      VoiceDock.send("context", { context: voiceContext() });
     try {
       localStorage.setItem(key, JSON.stringify(book));
       storageError = false;
@@ -145,8 +149,8 @@ const TourUI = (() => {
       requestAnimationFrame(draw);
     }
   }
-  const commit = () => {
-    save();
+  const commit = (publishContext = true) => {
+    save(publishContext);
     refresh();
   };
   function showLibrary() {
@@ -159,6 +163,7 @@ const TourUI = (() => {
     window.ipc?.postMessage("tournament-path:" + tour().name);
   }
   function switchTour(id) {
+    if (id !== book.active && VoiceDock.session !== null) VoiceDock.cancel();
     book.active = id;
     showEditor();
     lane = "";
@@ -2003,12 +2008,17 @@ const TourUI = (() => {
       return;
     }
     if (op === "voice") {
+      if (VoiceDock.session !== null) {
+        $("#voice-dock [data-dock=stop]").focus({ preventScroll: true });
+        return;
+      }
       window.ipc?.postMessage(
         "tournament-voice:" + JSON.stringify(voiceContext()),
       );
       return;
     }
     if (op === "new" && window.ipc) {
+      VoiceDock.lockNew();
       window.ipc.postMessage("tournament-new");
       return;
     }
@@ -2202,6 +2212,7 @@ const TourUI = (() => {
   function voiceContext() {
     return {
       ...TournamentVoice.context(tour(), T),
+      revision,
       tournaments: book.items.map((t) => t.name),
     };
   }
@@ -2216,16 +2227,18 @@ const TourUI = (() => {
     )
       return;
     pendingChange = null;
-    if (approved) applyVoice(session, sequence, pending.command, true);
+    if (approved)
+      applyVoice(session, sequence, pending.command, pending.revision, true);
     else acknowledge(session, sequence, tt("Format conservé."));
   }
-  function acknowledge(session, sequence, feedback) {
+  function acknowledge(session, sequence, feedback, retry = false) {
     window.ipc?.postMessage(
       "tournament-applied:" +
         JSON.stringify({
           session,
           sequence,
           feedback,
+          retry,
           context: voiceContext(),
         }),
     );
@@ -2238,7 +2251,31 @@ const TourUI = (() => {
     if (matches.length !== 1) throw Error("Indiquez un nom de tournoi unique.");
     return matches[0];
   }
-  async function applyVoice(session, sequence, command, approved = false) {
+  async function applyVoice(
+    session,
+    sequence,
+    command,
+    expectedRevision = null,
+    approved = false,
+  ) {
+    if (VoiceDock.session !== session) return;
+    if (
+      VoiceDock.defer(sequence, () =>
+        applyVoice(session, sequence, command, expectedRevision, approved),
+      )
+    )
+      return;
+    if (expectedRevision != null && expectedRevision !== revision) {
+      // Reinterpret against the manually saved state. Approval belongs only to the
+      // proposal the user saw, so an outdated confirmation requires a new command.
+      acknowledge(
+        session,
+        sequence,
+        approved ? tt("Le tournoi a changé. Répétez la consigne.") : "",
+        !approved,
+      );
+      return;
+    }
     let feedback;
     try {
       const current = tour();
@@ -2273,16 +2310,12 @@ const TourUI = (() => {
         if (!approved) {
           if (base.started && !edit.create)
             throw Error("Le tournoi a déjà commencé.");
-          pendingChange = { session, sequence, command };
-          window.ipc?.postMessage(
-            "tournament-propose:" +
-              JSON.stringify({
-                session,
-                sequence,
-                reason: tt(
-                  "Le lower bracket et le reset de grande finale nécessitent une double élimination. Passer à ce format ?",
-                ),
-              }),
+          pendingChange = { session, sequence, command, revision };
+          VoiceDock.confirm(
+            sequence,
+            tt(
+              "Le lower bracket et le reset de grande finale nécessitent une double élimination. Passer à ce format ?",
+            ),
           );
           return;
         }
@@ -2299,73 +2332,124 @@ const TourUI = (() => {
         book.active = item.id;
         lane = "";
         teamFilter = "";
+        showEditor();
+        state.tourTab = tab;
+        matchPage = 0;
       } else {
         book.items[book.items.indexOf(current)] = item;
+        if (!library && item.name !== current.name) showEditor();
       }
-      showEditor();
-      state.tourTab = tab;
-      matchPage = 0;
-      commit();
-      const details = [
-        discipline(item),
-        item.size + "v" + item.size,
-        tt(T.formats[item.format]),
-      ];
-      if (command.settings?.bo) details.push("BO" + item.bo);
-      if (command.settings?.count)
-        details.push(item.count + " " + tt("Équipes"));
-      if (tab === "Récompenses") {
-        details.splice(
-          0,
-          details.length,
-          money(item, item.prize),
-          ...item.awards
-            .slice(-4)
-            .map(
-              (a) =>
-                (a.target.startsWith("p")
-                  ? "Top " + a.target.slice(1)
-                  : item.teams[+a.target.slice(1)].name) +
-                " · " +
-                (a.kind === "Argent" ? a.amount + " %" : a.label),
-            ),
+      const focused = document.activeElement?.closest(
+        "#main [data-act], #main [data-choice], #main [role=tab]",
+      );
+      const focusKey =
+        focused &&
+        ["data-act", "data-choice", "id"].find((key) =>
+          focused.hasAttribute(key),
         );
-      } else if (tab === "Planning") {
-        details.splice(
-          0,
-          details.length,
-          ...item.days
-            .slice(-2)
-            .map((d) => dateLabel(d.date) + " " + d.from + "–" + d.to),
-          ...item.breaks
-            .slice(-2)
-            .map((b) =>
-              [b.label, b.date && dateLabel(b.date), b.at, duration(b.minutes)]
-                .filter(Boolean)
-                .join(" · "),
-            ),
+      const bracketLeft = $(".tn-bracket-scroll")?.scrollLeft;
+      // The acknowledgement already carries the updated editor context.
+      commit(false);
+      if (bracketLeft && item.id === current.id && $(".tn-bracket-scroll"))
+        $(".tn-bracket-scroll").scrollLeft = bracketLeft;
+      if (focusKey) {
+        $(
+          "#main [" +
+            focusKey +
+            '="' +
+            CSS.escape(focused.getAttribute(focusKey)) +
+            '"]',
+        )?.focus({ preventScroll: true });
+      }
+      const details = [];
+      const settings = edit.settings || {};
+      if ("game" in settings || "discipline" in settings)
+        details.push(discipline(item));
+      if ("format" in settings) details.push(tt(T.formats[item.format]));
+      if ("size" in settings) details.push(item.size + "v" + item.size);
+      if ("bo" in settings)
+        details.push(tt("BO par défaut") + " · BO" + item.bo);
+      if ("reset" in settings)
+        details.push(
+          tt("Reset de grande finale") + " · " + tt(item.reset ? "Oui" : "Non"),
         );
-      } else if (tab === "Tableau" && (command.series || command.matches)) {
-        const ids = Object.keys(item.overrides).filter(
-          (id) => item.overrides[id] !== base.overrides[id],
+      for (const [k, label] of Object.entries({
+        minutes: "Minutes par manche",
+        count: "Nombre d’équipes",
+        groups: "Poules",
+        qualifiers: "Qualifiés par poule",
+        heats: "Nombre de manches",
+        killValue: "Points par élimination",
+      })) {
+        if (k in settings) details.push(tt(label) + " · " + item[k]);
+      }
+      if ("battleMode" in settings)
+        details.push(
+          tt(
+            item.battleMode === "points" ? "Points cumulés" : "Placement final",
+          ),
         );
-        if (ids.length)
-          details.splice(
-            0,
-            details.length,
-            ...ids.slice(0, 5).map((id) => id + " · BO" + item.overrides[id]),
+      if ("prize" in settings || "currency" in settings || edit.cashSplit)
+        details.push(money(item, item.prize));
+      if (edit.start) details.push(tt("En cours"));
+
+      // Report the affected rows, including removals and edits near the top of a long schedule.
+      function changedRows(key, describe) {
+        const before = new Set(base[key].map((row) => JSON.stringify(row)));
+        const after = new Set(item[key].map((row) => JSON.stringify(row)));
+        const changes = item[key].filter(
+          (row) => !before.has(JSON.stringify(row)),
+        );
+        if (changes.length) details.push(...changes.slice(0, 5).map(describe));
+        else
+          details.push(
+            ...base[key]
+              .filter((row) => !after.has(JSON.stringify(row)))
+              .slice(0, 5)
+              .map((row) => "− " + describe(row)),
           );
-      } else if (tab === "Équipes") {
-        const numbers = [
-          ...(command.teams || []).map((x) => x.number),
-          ...(command.members || []).map((x) => x.team),
-        ];
-        details.splice(
-          0,
-          details.length,
-          ...[...new Set(numbers)].slice(-3).map((n) => item.teams[n - 1].name),
-        );
       }
+      if (edit.cashSplit || edit.awards)
+        changedRows(
+          "awards",
+          (a) =>
+            (a.target.startsWith("p")
+              ? "Top " + a.target.slice(1)
+              : item.teams[+a.target.slice(1)]?.name || tt("Équipe")) +
+            " · " +
+            (a.kind === "Argent" ? a.amount + " %" : a.label),
+        );
+      if (edit.days)
+        changedRows(
+          "days",
+          (d) => dateLabel(d.date) + " " + d.from + "–" + d.to,
+        );
+      if (edit.breaks)
+        changedRows("breaks", (b) =>
+          [
+            b.label,
+            b.date && dateLabel(b.date),
+            b.at || (b.after && tt("Après le match {0}", b.after)),
+            duration(b.minutes),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+      if (edit.series || edit.matches) {
+        for (const id of Object.keys(item.overrides)
+          .filter((id) => item.overrides[id] !== base.overrides[id])
+          .slice(0, 5))
+          details.push(id + " · BO" + item.overrides[id]);
+        for (const match of edit.matches || []) {
+          if (match.score)
+            details.push(match.id + " · " + item.scores[match.id].join("–"));
+          if (match.lobby) details.push(match.id + " · " + tt("Classement"));
+        }
+      }
+      for (const tm of edit.teams || [])
+        details.push(item.teams[tm.number - 1].name);
+      for (const member of edit.members || [])
+        details.push(item.teams[member.team - 1].name + " · " + member.name);
       feedback = [item.name, ...details].join(" · ");
     } catch (error) {
       feedback = tournamentIssue(error.message);
@@ -2377,6 +2461,7 @@ const TourUI = (() => {
     if (draft && !closing) dialogBody();
   }
   function after() {
+    VoiceDock.controls();
     observer?.disconnect();
     const board = $(".tn-bracket");
     if (board) {

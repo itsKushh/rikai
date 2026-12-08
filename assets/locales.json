@@ -1,4 +1,5 @@
 {
+  "Le tournoi a changé. Répétez la consigne.": ["The tournament changed. Please repeat your instruction.", "El torneo ha cambiado. Repite la instrucción.", "Турнир изменился. Повторите команду.", "大会の設定が変更されました。もう一度指示してください。", "赛事设置已更改，请重新说出指令。"],
   "Vous êtes-vous trompé ?": ["Did you mean to change the format?", "¿Querías cambiar el formato?", "Изменить формат?", "形式を変更しますか？", "要更改赛制吗？"],
   "Conserver le format": ["Keep format", "Conservar formato", "Сохранить формат", "形式を維持", "保留赛制"],
   "Approuver": ["Approve", "Aprobar", "Подтвердить", "承認", "确认"],

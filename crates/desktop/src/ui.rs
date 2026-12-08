@@ -787,7 +787,7 @@ impl Desk {
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
         self.check_music(cx);
-        self.tick_tournament_voice(cx);
+        self.tick_tournament_voice();
         if self.page == Page::Settings
             && self
                 .last_measure
@@ -1513,6 +1513,9 @@ impl Desk {
         if self.busy() {
             return Ok(());
         }
+        if page != Page::Tournament {
+            self.close_tournament_voice();
+        }
         self.stop_test(false);
         self.menu = None;
         self.stop_segment();
@@ -1778,6 +1781,7 @@ enum Preference {
 }
 impl Drop for Desk {
     fn drop(&mut self) {
+        self.close_tournament_voice();
         self.close_tournament_overlay();
         self.stop_test(false);
         super::playback::stop();

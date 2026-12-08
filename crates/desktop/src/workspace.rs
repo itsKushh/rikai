@@ -354,76 +354,6 @@ impl Desk {
                             }),
                     )
             }
-            Panel::Voice => {
-                let bars = row()
-                    .gap(px(4.))
-                    .h(px(60.))
-                    .items_center()
-                    .justify_center()
-                    .children(self.tournament.bars.iter().map(|peak| {
-                        div()
-                            .w(px(4.))
-                            .h(px(5. + 48. * peak))
-                            .rounded(px(2.))
-                            .bg(rgb(p.text))
-                    }));
-                col()
-                    .id("tournament-voice")
-                    .items_center()
-                    .gap_3()
-                    .w(px(480.))
-                    .max_w(relative(0.92))
-                    .child(bars)
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .child(self.tournament.state.clone()),
-                    )
-                    .when(!self.tournament.transcript.is_empty(), |d| {
-                        d.child(div().child(self.tournament.transcript.clone()))
-                    })
-                    .when_some(self.tournament.proposal.as_ref(), |d, proposal| {
-                        d.child(raw_label(tr("Vous êtes-vous trompé ?")))
-                            .child(
-                                div().child(proposal["reason"].as_str().unwrap_or("").to_owned()),
-                            )
-                            .child(
-                                row()
-                                    .child(action("Conserver le format", false, cx, |s, _| {
-                                        s.decide_tournament_change(false)
-                                    }))
-                                    .child(action("Approuver", true, cx, |s, _| {
-                                        s.decide_tournament_change(true)
-                                    })),
-                            )
-                    })
-                    .when(!self.tournament.feedback.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgb(p.muted))
-                                .child(self.tournament.feedback.clone()),
-                        )
-                    })
-                    .child(
-                        row()
-                            .child(action("Fermer", false, cx, close))
-                            .when(self.voice_is_listening(), |d| {
-                                d.child(action("Terminer", true, cx, |s, _| {
-                                    s.finish_tournament_voice();
-                                    Ok(())
-                                }))
-                            })
-                            .when(self.tournament.missing_models, |d| {
-                                d.child(action("Configurer les modèles", true, cx, |s, _| {
-                                    s.close_tournament_overlay();
-                                    s.go(Page::Settings)?;
-                                    s.section = 0;
-                                    Ok(())
-                                }))
-                            }),
-                    )
-            }
         };
         preferences_panel::overlay(
             v,
@@ -432,7 +362,6 @@ impl Desk {
                 .aria_label(match panel {
                     Panel::Form => self.tournament.form.title.clone(),
                     Panel::New => tr("Nouveau tournoi").to_owned(),
-                    Panel::Voice => tr("Configuration vocale").to_owned(),
                 })
                 .aria_modal(true)
                 .track_focus(&self.drawer_focus)

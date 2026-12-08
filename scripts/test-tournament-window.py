@@ -175,9 +175,41 @@ def run(exe, root, out, resume):
                 check_overlay(hwnd,child,False)
                 expect(page.locator("#tour-dialog[data-form-id]")).to_have_count(0)
             act("voice")
-            check_overlay(hwnd,child,True,before,out/"tournoi-voix.png")
+            dock = page.locator("#voice-dock")
+            expect(dock).to_be_visible()
+            # This clean installation has no models. The actual native reply opens
+            # inline guidance, leaving the editor HWND and its controls available.
+            expect(dock.get_by_role("button", name="Configurer les modèles")).to_be_visible()
+            assert ctypes.windll.user32.IsWindowVisible(child)
+            page.get_by_role("tab",name="Planning",exact=True).click()
+            expect(page.locator('[data-act="tn:day:new"]')).to_be_visible()
+            act("day:new")
+            check_overlay(hwnd,child,True)
             press(0x1B)
             check_overlay(hwnd,child,False)
+            expect(dock).to_be_visible()
+            page.evaluate("TourUI.applyVoice(VoiceDock.session,1,{settings:{minutes:12}})")
+            expect(page.get_by_role("tab", name="Planning", exact=True)).to_have_attribute("aria-selected", "true")
+            assert page.evaluate("JSON.parse(localStorage.getItem('rikai.tournaments.v1')).items.find(t=>t.name==='Coupe Horizon').minutes") == 12
+            # Supply repeatable level samples on the same display path as the mic;
+            # hosted runners have no physical microphone.
+            page.evaluate("VoiceDock.receive(VoiceDock.session,'ready',null)")
+            page.wait_for_timeout(300)
+            idle_width = dock.locator(".tn-voice-pill").bounding_box()["width"]
+            page.evaluate("VoiceDock.receive(VoiceDock.session,'level',72)")
+            page.wait_for_timeout(270)
+            assert dock.locator(".tn-voice-pill").bounding_box()["width"] > idle_width + 30
+            page.evaluate("VoiceDock.receive(VoiceDock.session,'feedback','Coupe Horizon · Top 1 · 50 %')")
+            page.evaluate("VoiceDock.receive(VoiceDock.session,'level',0)")
+            page.wait_for_timeout(500)
+            assert abs(dock.locator(".tn-voice-pill").bounding_box()["width"] - idle_width) < 2
+            expect(dock.get_by_role("log")).to_contain_text("Top 1")
+            rect = wintypes.RECT()
+            ctypes.windll.user32.GetWindowRect(hwnd,ctypes.byref(rect))
+            ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom), all_screens=True).save(out/"tournoi-voix.png")
+            dock.locator('[data-dock="stop"]').click()
+            expect(dock).to_be_hidden()
+            page.get_by_role("tab",name="Tableau",exact=True).click()
             act("new")
             check_overlay(hwnd,child,True,before,out/"tournoi-creation.png")
             for ch in "open de test":

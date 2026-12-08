@@ -13,18 +13,14 @@ pub(super) struct TournamentEditor {
     pub(super) form: Form,
     pub(super) fields: HashMap<String, Field>,
     pub(super) choice: Option<String>,
-    pub(super) proposal: Option<Value>,
     pub(super) error: String,
     pub(super) panel: Option<Panel>,
     pub(super) last_panel: Option<Panel>,
     pub(super) focus_panel: bool,
     serial: u64,
     voice: Option<Voice>,
-    pub(super) transcript: String,
-    pub(super) feedback: String,
-    pub(super) state: String,
-    pub(super) bars: [f32; 17],
-    pub(super) missing_models: bool,
+    dock_open: bool,
+    meter_active: bool,
 }
 
 // WebView2 maps the private protocol to a stable origin. All assets are compiled
@@ -41,7 +37,7 @@ pub(super) fn asset(_: wry::WebViewId, request: Request<Vec<u8>>) -> Response<Co
     let file = assets! {
         "text/html; charset=utf-8" => ["tournament/index.html"],
         "text/css; charset=utf-8" => ["tournament/controls.css","tournament/tournament.css"],
-        "text/javascript; charset=utf-8" => ["tournament/locales.js","tournament/controls.js","tournament/engine.js","tournament/tournament.js","tournament/editor.js","tournament/form.js","tournament/voice.js","tournament/pdf-lib.min.js"],
+        "text/javascript; charset=utf-8" => ["tournament/locales.js","tournament/controls.js","tournament/engine.js","tournament/tournament.js","tournament/editor.js","tournament/voice-dock.js","tournament/form.js","tournament/voice.js","tournament/pdf-lib.min.js"],
         "font/ttf" => ["inter/Inter.ttf"],
         "image/svg+xml" => ["nucleo/microphone-2.svg","nucleo/trophy.svg","nucleo/calendar-days.svg","nucleo/gift.svg","nucleo/stopwatch.svg","nucleo/users.svg","nucleo/sliders-3-vertical.svg","nucleo/plus.svg","nucleo/duplicate.svg","nucleo/import.svg","nucleo/download.svg","nucleo/pencil.svg","nucleo/media-play.svg","nucleo/arrow.svg","nucleo/trash.svg","nucleo/chevron-left.svg","nucleo/chevron-right.svg","nucleo/chevron-down.svg","nucleo/xmark.svg","nucleo/check.svg","nucleo/magnifier.svg","nucleo/dots-vertical.svg"],
     };
@@ -138,7 +134,6 @@ impl Form {
 pub(super) enum Panel {
     Form,
     New,
-    Voice,
 }
 
 pub(super) enum Event {
@@ -150,8 +145,25 @@ pub(super) enum Event {
     Ready(u64, Control),
     Progress(u64, crate::worker::Progress),
     Applied(Value),
-    Propose(Value),
+    Dock(DockAction),
     Finished(u64, Result<()>),
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct DockAction {
+    session: u64,
+    #[serde(flatten)]
+    action: DockCommand,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+enum DockCommand {
+    Close,
+    Finish,
+    Models,
+    Hold { sequence: u64 },
+    Context { context: Value },
 }
 
 struct Voice {
@@ -170,8 +182,24 @@ impl Desk {
             let _ = view.form_action(self.tournament.form.id, "close", "", "", json!({}));
         }
         self.tournament.choice = None;
-        self.tournament.proposal = None;
+        if self.tournament.panel == Some(Panel::New) {
+            self.send_dock("editorUnlocked", Value::Null);
+        }
         self.tournament.panel = None;
+    }
+
+    fn send_dock(&self, event: &str, data: Value) {
+        if self.tournament.dock_open
+            && let Some(view) = &self.tournament.surface
+        {
+            view.voice_dock(self.tournament.serial, event, data);
+        }
+    }
+
+    pub(super) fn close_tournament_voice(&mut self) {
+        self.send_dock("close", Value::Null);
+        self.tournament.dock_open = false;
+        self.tournament.meter_active = false;
         if let Some(voice) = self.tournament.voice.take() {
             if let Some(control) = voice.control {
                 control.stop();
@@ -193,45 +221,28 @@ impl Desk {
         Ok(())
     }
 
-    pub(super) fn tick_tournament_voice(&mut self, cx: &mut Context<Self>) {
-        if let Some(control) = self
-            .tournament
-            .voice
-            .as_ref()
-            .and_then(|v| v.control.as_ref())
-        {
-            let peak = control.levels().values().copied().fold(0., f32::max);
-            self.tournament.bars.rotate_left(1);
-            *self.tournament.bars.last_mut().unwrap() = peak.clamp(0., 1.).sqrt();
-            cx.notify();
+    pub(super) fn tick_tournament_voice(&mut self) {
+        if self.tournament.dock_open && self.workspace_page() != Page::Tournament {
+            self.close_tournament_voice();
+            return;
         }
-    }
-
-    pub(super) fn decide_tournament_change(&mut self, accept: bool) -> Result<()> {
-        if let Some(data) = self.tournament.proposal.as_ref() {
-            self.tournament
-                .surface
-                .as_ref()
-                .context("Éditeur indisponible")?
-                .decide_voice(
-                    self.tournament.serial,
-                    data["sequence"].as_u64().unwrap_or_default(),
-                    accept,
-                )?;
-            self.tournament.proposal = None;
-        }
-        Ok(())
-    }
-
-    pub(super) fn finish_tournament_voice(&mut self) {
-        if let Some(v) = &mut self.tournament.voice
-            && let Some(control) = &v.control
-        {
-            control.stop();
-            v.draining = true;
-            self.tournament.state = tr("Finalisation").into();
+        let Some(v) = &self.tournament.voice else {
+            return;
+        };
+        let Some(control) = &v.control else { return };
+        let peak = if v.draining {
+            0.
         } else {
-            self.close_tournament_overlay();
+            control.levels().values().copied().fold(0., f32::max)
+        };
+        let level = if peak < 0.006 {
+            0
+        } else {
+            (peak.clamp(0., 1.).sqrt() * 100.).round() as u8
+        };
+        if level > 0 || self.tournament.meter_active {
+            self.send_dock("level", json!(level));
+            self.tournament.meter_active = level > 0;
         }
     }
 
@@ -274,13 +285,12 @@ impl Desk {
                 self.tournament.focus_panel = true;
             }
             Event::Listen(context) => {
-                self.tournament.panel = Some(Panel::Voice);
-                self.tournament.focus_panel = true;
-                self.tournament.transcript.clear();
-                self.tournament.feedback.clear();
-                self.tournament.bars.fill(0.);
-                self.tournament.missing_models = false;
-                self.tournament.state = tr("Chargement du modèle de transcription").into();
+                if self.tournament.dock_open {
+                    return Ok(());
+                }
+                self.tournament.serial = self.tournament.serial.wrapping_add(1);
+                self.tournament.dock_open = true;
+                self.send_dock("open", json!(tr("Chargement du modèle de transcription")));
                 let whisper = self.settings["whisper"]
                     .as_str()
                     .is_some_and(|p| PathBuf::from(p).join("model.bin").is_file());
@@ -288,17 +298,16 @@ impl Desk {
                     .as_str()
                     .is_some_and(|p| std::path::Path::new(p).is_file());
                 if !whisper || !gguf {
-                    self.tournament.missing_models = true;
-                    self.tournament.state = tr(match (whisper, gguf) {
+                    let message = tr(match (whisper, gguf) {
                         (false, false) => {
                             "Choisissez un modèle de transcription et un modèle de résumé local."
                         }
                         (false, true) => "Choisissez d’abord un modèle de transcription.",
                         _ => "Choisissez un modèle de résumé local.",
-                    })
-                    .into();
+                    });
+                    self.send_dock("models", json!(message));
                 } else if let Err(e) = self.start_tournament_voice(context) {
-                    self.tournament.state = format!("{e:#}");
+                    self.send_dock("error", json!(format!("{e:#}")));
                 }
             }
             Event::Ready(id, ctl) if self.tournament.serial == id => {
@@ -312,35 +321,80 @@ impl Desk {
                 let Some(v) = &mut self.tournament.voice else {
                     return Ok(());
                 };
-                if !v.draining {
-                    self.tournament.state = crate::i18n::message(&progress.stage).to_string();
+                let draining = v.draining;
+                if !draining && progress.live.is_none() && progress.stage != "Écoute en direct" {
+                    self.send_dock("status", json!(crate::i18n::message(&progress.stage)));
                 }
                 if let Some(data) = progress.live {
-                    if let Some(text) = data["text"].as_str() {
-                        self.tournament.transcript = text.to_owned();
+                    if !draining {
+                        if data["ready"].as_bool() == Some(true) {
+                            self.send_dock("ready", Value::Null);
+                        }
+                        if let Some(text) = data["text"].as_str() {
+                            self.send_dock("heard", json!(text));
+                        }
+                        if let Some(text) = data["thinking"].as_str() {
+                            self.send_dock("thinking", json!(text));
+                        }
                     }
                     if let Some(text) = data["feedback"].as_str() {
-                        self.tournament.feedback = crate::i18n::message(text).to_string();
+                        self.send_dock("feedback", json!(crate::i18n::message(text)));
                     }
                     if let Some(seq) = data["sequence"].as_u64()
                         && data["command"].is_object()
                     {
-                        v.awaiting = Some(seq);
+                        self.tournament.voice.as_mut().unwrap().awaiting = Some(seq);
                         self.tournament
                             .surface
                             .as_ref()
                             .context("Éditeur indisponible")?
-                            .apply_tournament_command(id, seq, &data["command"])?;
+                            .apply_tournament_command(
+                                id,
+                                seq,
+                                &data["command"],
+                                &data["revision"],
+                            )?;
                     }
                 }
             }
-            Event::Propose(data) if data["session"].as_u64() == Some(self.tournament.serial) => {
-                if let Some(v) = &self.tournament.voice
-                    && let Some(seq) = data["sequence"].as_u64()
-                    && v.awaiting == Some(seq)
-                {
-                    std::fs::write(v.directory.join(format!("pending-{seq}")), [])?;
-                    self.tournament.proposal = Some(data);
+            Event::Dock(event)
+                if self.tournament.dock_open && event.session == self.tournament.serial =>
+            {
+                match event.action {
+                    DockCommand::Close => self.close_tournament_voice(),
+                    DockCommand::Finish => {
+                        if let Some(v) = &mut self.tournament.voice
+                            && let Some(control) = &v.control
+                        {
+                            control.stop();
+                            v.draining = true;
+                            self.send_dock("finishing", json!(tr("Finalisation")));
+                        } else {
+                            self.close_tournament_voice();
+                        }
+                    }
+                    DockCommand::Models if self.tournament.voice.is_none() => {
+                        self.close_tournament_voice();
+                        self.go(Page::Settings)?;
+                        self.section = 0;
+                    }
+                    DockCommand::Hold { sequence } => {
+                        if let Some(v) = &self.tournament.voice
+                            && v.awaiting == Some(sequence)
+                        {
+                            std::fs::write(v.directory.join(format!("pending-{sequence}")), [])?;
+                        }
+                    }
+                    DockCommand::Context { context } => {
+                        if let Some(v) = &self.tournament.voice
+                            && context.is_object()
+                        {
+                            let mut file = tempfile::NamedTempFile::new_in(&v.directory)?;
+                            serde_json::to_writer(&mut file, &context)?;
+                            file.persist(v.directory.join("editor-context.json"))?;
+                        }
+                    }
+                    _ => {}
                 }
             }
             Event::Applied(data) if data["session"].as_u64() == Some(self.tournament.serial) => {
@@ -354,20 +408,24 @@ impl Desk {
                     return Ok(());
                 }
                 let mut file = tempfile::NamedTempFile::new_in(&v.directory)?;
-                serde_json::to_writer(&mut file, &data["context"])?;
+                let mut context = data["context"].clone();
+                if data["retry"].as_bool() == Some(true) {
+                    context["retry"] = json!(true);
+                }
+                serde_json::to_writer(&mut file, &context)?;
                 file.persist(v.directory.join(format!("applied-{seq}.json")))?;
                 v.awaiting = None;
-                self.tournament.feedback = data["feedback"].as_str().unwrap_or("").to_owned();
-                self.refresh_tournament_backdrop(cx);
+                if let Some(text) = data["feedback"].as_str().filter(|s| !s.is_empty()) {
+                    self.send_dock("feedback", json!(text));
+                }
             }
             Event::Finished(id, result)
                 if self.tournament.serial == id && self.tournament.voice.take().is_some() =>
             {
                 match result {
-                    Ok(()) => self.close_tournament_overlay(),
+                    Ok(()) => self.send_dock("done", Value::Null),
                     Err(error) => {
-                        self.tournament.state = format!("{error:#}");
-                        self.tournament.bars.fill(0.);
+                        self.send_dock("error", json!(format!("{error:#}")));
                     }
                 }
             }
@@ -391,8 +449,7 @@ impl Desk {
             .as_ref()
             .map(|i| self.gain_db(&i.source))
             .unwrap_or(0);
-        let id = self.tournament.serial.wrapping_add(1);
-        self.tournament.serial = id;
+        let id = self.tournament.serial;
         let cancel = Arc::new(AtomicBool::new(false));
         self.tournament.voice = Some(Voice {
             cancel: cancel.clone(),

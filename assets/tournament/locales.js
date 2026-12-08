@@ -1,5 +1,12 @@
 "use strict";
 const tournamentMessages = {
+  "Configurer les modèles": ["Configure models", "Configurar modelos", "Настроить модели", "モデルを設定", "配置模型"],
+  "Terminer la dictée": ["Finish dictation", "Terminar el dictado", "Завершить диктовку", "音声入力を終了", "结束听写"],
+  "Écoute en direct": ["Listening", "Escuchando", "Слушаю", "聞き取り中", "正在聆听"],
+  "Dictée terminée": ["Dictation complete", "Dictado finalizado", "Диктовка завершена", "音声入力が完了しました", "听写已结束"],
+  "Analyse de la consigne…": ["Interpreting…", "Interpretando…", "Обрабатываю команду…", "指示を解析中…", "正在解析指令…"],
+  "En attente de la fin de votre saisie…": ["Waiting for you to finish editing…", "Esperando a que termines de editar…", "Ожидаю завершения ввода…", "編集が終わるのを待っています…", "正在等待编辑完成…"],
+  "Le tournoi a changé. Répétez la consigne.": ["The tournament changed. Please repeat your instruction.", "El torneo ha cambiado. Repite la instrucción.", "Турнир изменился. Повторите команду.", "大会の設定が変更されました。もう一度指示してください。", "赛事设置已更改，请重新说出指令。"],
   "Vous êtes-vous trompé ?": ["Did you mean to change the format?", "¿Querías cambiar el formato?", "Изменить формат?", "形式を変更しますか？", "要更改赛制吗？"],
   "Conserver le format": ["Keep format", "Conservar formato", "Сохранить формат", "形式を維持", "保留赛制"],
   "Approuver": ["Approve", "Aprobar", "Подтвердить", "承認", "确认"],
@@ -991,6 +998,7 @@ const tournamentMessages = {
   "Équipe B": ["Team B", "Equipo B", "Команда B", "チームB", "队伍 B"],
   Événement: ["Event", "Evento", "Событие", "予定", "事项"],
   Conditionnel: ["Conditional", "Condicional", "Условно", "条件付き", "有条件"],
+  Non: ["No", "No", "Нет", "いいえ", "否"],
   Oui: ["Yes", "Sí", "Да", "はい", "是"],
   Horaire: ["Time", "Horario", "Время", "時刻", "时间"],
   "Rencontre / pause": [

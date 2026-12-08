@@ -373,27 +373,52 @@ def configure_tournament(p, report):
 
     def apply_command(seq, text):
         nonlocal context
-        try:
-            patch = direct_command(text, context)
-            if patch is None:
-                patch = infer_edit(model.result(), text, context)
-        except ValueError as error:
-            report("Configuration vocale", live={"feedback": str(error)})
-            return
-        if not patch:
-            report("Configuration vocale", live={"feedback": "Aucune modification."})
-            return
-        report("Configuration vocale", live={"sequence": seq, "command": patch})
-        ack = root.parent / ("applied-" + str(seq) + ".json")
-        deadline = time.monotonic() + 20
-        while not ack.is_file():
-            if (root.parent / f"pending-{seq}").is_file():
-                deadline = time.monotonic() + 20
-            elif time.monotonic() >= deadline:
-                raise RuntimeError("Le tableau n’a pas confirmé la modification.")
-            time.sleep(0.025)
-        context = json.loads(ack.read_text(encoding="utf-8"))
-        ack.unlink()
+        # The user can also edit the tournament while the microphone is open.
+        snapshot = root.parent / "editor-context.json"
+        if snapshot.is_file():
+            manual = json.loads(snapshot.read_text(encoding="utf-8"))
+            if manual.get("revision", -1) > context.get("revision", -1):
+                context = manual
+        for _ in range(2):
+            try:
+                patch = direct_command(text, context)
+                if patch is None:
+                    report("Configuration vocale", live={"thinking": text})
+                    patch = infer_edit(model.result(), text, context)
+            except ValueError as error:
+                report("Configuration vocale", live={"feedback": str(error)})
+                return
+            if not patch:
+                report(
+                    "Configuration vocale", live={"feedback": "Aucune modification."}
+                )
+                return
+            report(
+                "Configuration vocale",
+                live={
+                    "sequence": seq,
+                    "command": patch,
+                    "revision": context.get("revision"),
+                },
+            )
+            ack = root.parent / ("applied-" + str(seq) + ".json")
+            held = root.parent / f"pending-{seq}"
+            deadline = time.monotonic() + 20
+            while not ack.is_file():
+                if held.is_file():
+                    deadline = time.monotonic() + 20
+                elif time.monotonic() >= deadline:
+                    raise RuntimeError("Le tableau n’a pas confirmé la modification.")
+                time.sleep(0.025)
+            context = json.loads(ack.read_text(encoding="utf-8"))
+            ack.unlink()
+            held.unlink(missing_ok=True)
+            if not context.pop("retry", False):
+                return
+        report(
+            "Configuration vocale",
+            live={"feedback": "Le tournoi a changé. Répétez la consigne."},
+        )
 
     # Each utterance is interpreted against the editor's last accepted state.
     # ASR never delays dispatch of an already-decoded command or its acknowledgement.

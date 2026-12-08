@@ -15,11 +15,35 @@
     <script defer src="engine.js"></script>
     <script defer src="form.js"></script>
     <script defer src="voice.js"></script>
+    <script defer src="voice-dock.js"></script>
     <script defer src="tournament.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
     <main id="main"></main>
+    <aside id="voice-dock" hidden>
+      <div
+        class="tn-voice-feed"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+      ></div>
+      <div class="tn-voice-status" role="status"></div>
+      <div class="tn-voice-decisions" hidden>
+        <button type="button" class="btn" data-dock="keep"></button>
+        <button type="button" class="btn primary" data-dock="approve"></button>
+        <button type="button" class="btn" data-dock="models"></button>
+      </div>
+      <div class="tn-voice-pill">
+        <i class="ic tn-mic-icon" aria-hidden="true"></i>
+        <div class="tn-voice-meter" aria-hidden="true">
+          <div class="tn-voice-bars"></div>
+        </div>
+        <button type="button" class="quiet" data-dock="stop">
+          <i aria-hidden="true"></i>
+        </button>
+      </div>
+    </aside>
     <dialog id="tour-dialog" aria-labelledby="tn-dialog-title"></dialog>
     <input type="file" id="tn-file" accept=".json,application/json" hidden />
     <div class="toast" id="notice" role="status" hidden></div>

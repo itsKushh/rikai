@@ -92,7 +92,6 @@ pub(super) struct Surface {
     web: WebView,
     events: async_channel::Sender<Event>,
     shown: Cell<bool>,
-    parked: Cell<bool>,
     ready: Rc<Cell<bool>>,
     bounds: Cell<Option<Bounds<Pixels>>>,
     keys: RefCell<[String; 2]>,
@@ -149,11 +148,12 @@ impl Surface {
                         msg if msg.starts_with("tournament-path:") && msg.len() < 500 => {
                             Event::Tournament(tournament::Event::Path(msg[16..].to_string()))
                         }
-                        msg if msg.starts_with("tournament-propose:") && msg.len() < 8192 => {
-                            let Ok(data) = serde_json::from_str(&msg[19..]) else {
+                        msg if msg.starts_with("tournament-dock:") && msg.len() < 1_048_576 => {
+                            let Ok(action) = serde_json::from_str(&msg["tournament-dock:".len()..])
+                            else {
                                 return;
                             };
-                            Event::Tournament(tournament::Event::Propose(data))
+                            Event::Tournament(tournament::Event::Dock(action))
                         }
                         msg if msg.starts_with("tournament-form:") && msg.len() < 1_048_576 => {
                             let Ok(form) = serde_json::from_str(&msg[16..]) else {
@@ -249,7 +249,6 @@ impl Surface {
             web,
             events,
             shown: Cell::new(false),
-            parked: Cell::new(false),
             ready,
             bounds: Cell::new(None),
             keys: RefCell::new(keys),
@@ -262,31 +261,9 @@ impl Surface {
     }
 
     pub(super) fn hide(&self) {
-        let parked = self.parked.replace(false);
-        if self.shown.replace(false) || parked {
+        if self.shown.replace(false) {
             let _ = self.web.set_visible(false);
             let _ = self.web.focus_parent();
-        }
-    }
-
-    // Keep WebView2 painting the live bracket while GPUI composites its captures
-    // under the native voice overlay. A hidden controller can return a stale frame.
-    fn park_for_voice(&self) {
-        let Some(b) = self.bounds.get() else {
-            self.hide();
-            return;
-        };
-        let width = f32::from(b.size.width);
-        let away = wry::Rect {
-            position: wry::dpi::LogicalPosition::new(-width - 16., 0.).into(),
-            size: wry::dpi::LogicalSize::new(width, f32::from(b.size.height)).into(),
-        };
-        if self.web.set_bounds(away).is_ok() {
-            self.parked.set(true);
-            self.shown.set(false);
-            let _ = self.web.focus_parent();
-        } else {
-            self.hide();
         }
     }
 
@@ -306,11 +283,11 @@ impl Surface {
         }
     }
 
-    pub(super) fn decide_voice(&self, session: u64, sequence: u64, accept: bool) -> Result<()> {
-        self.web.evaluate_script(&format!(
-            "TourUI.decideVoice({session},{sequence},{accept})"
-        ))?;
-        Ok(())
+    pub(super) fn voice_dock(&self, session: u64, event: &str, data: Value) {
+        let _ = self.web.evaluate_script(&format!(
+            "VoiceDock.receive(...{})",
+            json!([session, event, data])
+        ));
     }
     pub(super) fn form_action(
         &self,
@@ -343,10 +320,11 @@ impl Surface {
         session: u64,
         sequence: u64,
         command: &Value,
+        revision: &Value,
     ) -> Result<()> {
         self.web.evaluate_script(&format!(
-            "TourUI.applyVoice({session},{sequence},{})",
-            serde_json::to_string(command)?
+            "TourUI.applyVoice(...{})",
+            json!([session, sequence, command, revision])
         ))?;
         Ok(())
     }
@@ -426,8 +404,7 @@ impl Surface {
     }
 
     fn place(&self, b: Bounds<Pixels>) {
-        let parked = self.parked.replace(false);
-        if self.bounds.replace(Some(b)) != Some(b) || parked {
+        if self.bounds.replace(Some(b)) != Some(b) {
             let bounds = wry::Rect {
                 position: wry::dpi::LogicalPosition::new(
                     f32::from(b.origin.x),
@@ -596,29 +573,13 @@ impl Desk {
                 let _ = desk.update(cx, |s, cx| {
                     if s.music.covered && s.music.request == request {
                         if let Some(view) = s.editor_surface() {
-                            if s.tournament.panel == Some(tournament::Panel::Voice)
-                                && s.page == Page::Tournament
-                                && !s.tournament.missing_models
-                            {
-                                view.park_for_voice();
-                            } else {
-                                view.hide();
-                            }
+                            view.hide();
                         }
                         s.music.swap_pending = false;
                         cx.notify();
                     }
                 });
             });
-        }
-    }
-
-    pub(super) fn refresh_tournament_backdrop(&mut self, cx: &Context<Self>) {
-        if self.music.covered
-            && let Some(view) = &self.tournament.surface
-        {
-            self.music.request = self.music.request.wrapping_add(1);
-            let _ = view.capture(self.music.request, cx);
         }
     }
 

@@ -27,8 +27,8 @@ function applyTournamentTheme(light, language = window.rikaiLocale || "fr") {
 applyTournamentTheme(window.rikaiLight);
 document.addEventListener("pointerover", (event) => {
   if (
-    event.target.closest('[data-act="tn:new"],[data-act="tn:voice"]') &&
-    !event.relatedTarget?.closest?.('[data-act="tn:new"],[data-act="tn:voice"]')
+    event.target.closest('[data-act="tn:new"]') &&
+    !event.relatedTarget?.closest?.('[data-act="tn:new"]')
   )
     window.ipc?.postMessage("tournament-prepare");
 });
