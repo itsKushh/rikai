@@ -1,5 +1,13 @@
 "use strict";
 const tournamentMessages = {
+  "Supprimer le tournoi": ["Delete tournament", "Eliminar torneo", "Удалить турнир", "大会を削除", "删除赛事"],
+  "Supprimer définitivement « {0} » et ses résultats ?": ["Permanently delete “{0}” and its results?", "¿Eliminar definitivamente «{0}» y sus resultados?", "Удалить турнир «{0}» и его результаты без возможности восстановления?", "「{0}」とその結果を完全に削除しますか？", "要永久删除“{0}”及其赛果吗？"],
+  "Aucun tournoi.": ["No tournaments yet.", "Todavía no hay torneos.", "Турниров пока нет.", "大会はまだありません。", "暂无赛事。"],
+  "Suppression annulée.": ["Deletion canceled.", "Eliminación cancelada.", "Удаление отменено.", "削除をキャンセルしました。", "已取消删除。"],
+  "La suppression n’a pas pu être enregistrée.": ["Could not save the deletion.", "No se pudo guardar la eliminación.", "Не удалось сохранить удаление.", "削除を保存できませんでした。", "未能保存删除操作。"],
+  "Tournoi supprimé · {0}": ["Tournament deleted · {0}", "Torneo eliminado · {0}", "Турнир удалён · {0}", "大会を削除しました · {0}", "赛事已删除 · {0}"],
+  "Tournoi renommé · {0}": ["Tournament renamed · {0}", "Torneo renombrado · {0}", "Турнир переименован · {0}", "大会名を変更しました · {0}", "赛事已重命名 · {0}"],
+  "Indiquez un nom de 1 à 100 caractères.": ["Enter a name between 1 and 100 characters.", "Introduce un nombre de entre 1 y 100 caracteres.", "Введите название длиной от 1 до 100 символов.", "名前は1～100文字で入力してください。", "请输入 1 至 100 个字符的名称。"],
   "Configurer les modèles": ["Configure models", "Configurar modelos", "Настроить модели", "モデルを設定", "配置模型"],
   "Terminer la dictée": ["Finish dictation", "Terminar el dictado", "Завершить диктовку", "音声入力を終了", "结束听写"],
   "Écoute en direct": ["Listening", "Escuchando", "Слушаю", "聞き取り中", "正在聆听"],

@@ -15,13 +15,14 @@ from tournament_commands import (
     TOP,
     fast_command,
     fold,
+    grounded_management,
     item_command,
     numbers,
     utterances,
 )
 
 INSTRUCTIONS = """You edit a local tournament using spoken instructions. Return one minimal JSON object for this utterance. Do not copy unchanged fields, invent teams or invent values. Ignore casual conversation (return {}). Apply corrections and negations. Preserve proper names and accents.
-create: tournament name, only when asked to create a NEW tournament (use "Nouveau tournoi" if unnamed). For a subsequent rename use settings.name.
+create: tournament name, only when asked to create a NEW tournament (use "Nouveau tournoi" if unnamed). To rename an existing tournament, return only renameTournament:{target:exact catalog name or true for the current tournament,name:new name}. To request deletion of an entire tournament, return only deleteTournament:exact catalog name or true for the current tournament. An explicit named target must exist in tournaments. Never substitute the current tournament for an unknown name. Never delete or rename a tournament when the request refers to a team, prize, day or break or is negated. Do not interpret a question about how deletion works as an instruction. “Renomme le tournoi Atlas en Solstice” => {"renameTournament":{"target":"Atlas","name":"Solstice"}}. “Supprime ce tournoi” => {"deleteTournament":true}.
 settings: object with name, game (Rocket League, Valorant, Apex Legends, League of Legends, Counter-Strike 2, Overwatch 2, Fortnite, Personnalisé), discipline (custom game name), format (single, double, groups, league, battle), size (players on each team), count (teams), bo (odd), minutes (per game), reset (boolean grand final reset), groups, qualifiers, battleMode (placement or points), heats, killValue, prize (total money), currency (EUR/USD/GBP/CHF/CAD).
 Ns / N-stack / NvN refer only to players per team, in any game. Change game only when explicitly named. For before-start series edits use series:[{stage:"semi"|"quarter"|"eighth"|"sixteenth"|"final"|"grand"|"reset"|"match",bo:odd,teams?:[both exact team names],lane?:"upper"|"lower"}]. Do not invent match ids. A requested lower bracket or final reset sets needsDouble:true. Do not silently change a format to resolve conflicts. For an entire cash distribution set cashSplit:[{target:"p1",amount:50},{target:"p2",amount:30},{target:"p3",amount:20}], totaling exactly 100. Only allocate the requested places. Non-cash prizes keep their exact name. Scheduled breaks may carry date:YYYY-MM-DD and at:HH:MM instead of a match number. duplicate:exact tournament name (or true for current), combine with settings.name for new name. export:{name:exact tournament name or true,type:json|csv|pdf}.
 teams: array of {number (1-based), name, players:[all names], confirmed:boolean}. To change an individual player use members:[{team:1,number:1,name:"replacement"}] at the root. Never confirm incomplete rosters.
@@ -33,6 +34,10 @@ Examples: "Crée la Coupe Lune en 2S" => {"create":"Coupe Lune","settings":{"siz
 
 def reconcile_edits(patch, text, context):
     """Preserve explicit amounts and resolve references against the actual lists."""
+    if "deleteTournament" in patch or "renameTournament" in patch:
+        if len(patch) != 1:
+            raise ValueError("Consigne non reconnue.")
+        return grounded_management(patch, text, context)
     add = re.search(
         r"\b(ajout(?:e|er|ez)|prévoi[rs]|add|append|agrega|añade)\b", text, re.I
     )
@@ -348,11 +353,20 @@ def configure_tournament(p, report):
     engine = open_whisper(settings, asr_threads, report)
     track = CommandTrack(0, root)
     context = p["context"]
-    terms = [
-        context.get("name", ""),
-        *context.get("teams", [])[:12],
-        settings.get("vocabulary", ""),
-    ]
+
+    def hotwords():
+        terms = [
+            context.get("name"),
+            *context.get("tournaments", [])[:10],
+            *context.get("teams", [])[:12],
+            settings.get("vocabulary"),
+        ]
+        names = ", ".join(dict.fromkeys(t for t in terms if t))[:350]
+        return (
+            "Renomme, supprime, 2s, 3s, 5s, Valorant, BO3, BO5, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, "
+            + names
+        )
+
     config = dict(
         source=settings.get("language") or None,
         voices=None,
@@ -360,8 +374,7 @@ def configure_tournament(p, report):
         commands=deque(),
         utterance_seconds=14,
         complete_phrases_only=cpu_audio,
-        hotwords="Coupe, Open, 2s, 3s, 5s, Valorant, BO3, BO5, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, "
-        + ", ".join(str(t) for t in terms if t)[:350],
+        hotwords=hotwords(),
         duty=settings.get("gpu_duty", 100) if not cpu_audio else 100,
     )
 
@@ -379,6 +392,7 @@ def configure_tournament(p, report):
             manual = json.loads(snapshot.read_text(encoding="utf-8"))
             if manual.get("revision", -1) > context.get("revision", -1):
                 context = manual
+                config["hotwords"] = hotwords()
         for _ in range(2):
             try:
                 patch = direct_command(text, context)
@@ -411,6 +425,7 @@ def configure_tournament(p, report):
                     raise RuntimeError("Le tableau n’a pas confirmé la modification.")
                 time.sleep(0.025)
             context = json.loads(ack.read_text(encoding="utf-8"))
+            config["hotwords"] = hotwords()
             ack.unlink()
             held.unlink(missing_ok=True)
             if not context.pop("retry", False):

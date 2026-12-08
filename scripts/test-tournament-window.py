@@ -18,7 +18,7 @@ from PIL import Image, ImageChops, ImageGrab, ImageStat
 from playwright.sync_api import expect, sync_playwright
 
 
-def capture_window(page, pid, path):
+def window_handles(pid):
     user = ctypes.windll.user32
     handles = []
     callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -39,6 +39,12 @@ def capture_window(page, pid, path):
             break
     else:
         raise AssertionError("Installed tournament editor is hidden")
+    return hwnd, child
+
+
+def capture_window(page, pid, path):
+    user = ctypes.windll.user32
+    hwnd, child = window_handles(pid)
     origin, client, window = wintypes.POINT(), wintypes.RECT(), wintypes.RECT()
     user.ClientToScreen(child, ctypes.byref(origin))
     user.GetClientRect(child, ctypes.byref(client))
@@ -154,9 +160,27 @@ def run(exe, root, out, resume):
             entry.click()
             if resume:
                 expect(page.locator("h1")).to_have_text("open de test")
+                hwnd, child = window_handles(proc.pid)
                 act("ranking")
                 expect(page.locator("#tn-dialog-title")).to_have_text("Classement final")
                 assert "Atlas" in page.locator(".tn-ranking").first.text_content()
+                form_action("close")
+                check_overlay(hwnd,child,False)
+                act("delete")
+                expect(page.locator("#tour-dialog .modalbody")).to_contain_text("open de test")
+                check_overlay(hwnd,child,True)
+                press(0x1B)
+                check_overlay(hwnd,child,False)
+                expect(page.locator("h1")).to_have_text("open de test")
+                act("delete"); submit()
+                expect(page.locator("h1")).to_have_text("Tournois")
+                expect(page.locator(".tn-catalog .tn-listrow")).to_have_count(1)
+                page.locator(".tn-catalog .tn-listrow").click()
+                act("delete"); submit()
+                expect(page.locator(".tn-catalog")).to_contain_text("Aucun tournoi.")
+                page.reload()
+                expect(page.locator(".tn-catalog")).to_contain_text("Aucun tournoi.")
+                assert not errors, errors
                 return
             expect(page.locator("h1")).to_have_text("Coupe Horizon")
             page.evaluate("document.fonts.ready")

@@ -423,6 +423,144 @@ def planning_command(s, ctx):
     return None
 
 
+# Resolve whole names, including articles that may belong to the saved title.
+_CURRENT = {
+    "ce tournoi",
+    "le tournoi",
+    "le tournoi actuel",
+    "ce tournoi-ci",
+    "le",
+    "this tournament",
+    "the tournament",
+    "the current tournament",
+    "it",
+}
+_MANAGE = re.compile(
+    r"^(?:(?:peux[- ]tu|pourrais[- ]tu|je (?:veux|voudrais)|please|can you|could you)\s+)?"
+    r"(renomme[rz]?|rename|sup{1,2}rime[rz]?|efface[rz]?|delete|remove)\b[-\s]*(.+)$",
+    re.I,
+)
+_NEGATED_MANAGEMENT = re.compile(
+    r"\b(?:ne\s+(?:pas\s+)?(?:le\s+)?(?:supprim|effac|renomm)|(?:pas|sans)\s+(?:le\s+)?(?:supprim|effac|renomm)|(?:don't|do not|never)\s+(?:delete|remove|rename))"
+)
+
+
+def spoken_name(words):
+    # Whisper may insert pauses inside a name, e.g. “Coupe, Atlas”.
+    return re.sub(r"[,\s]+", " ", fold(words)).strip(' «»"“”')
+
+
+def tournament_target(words, names):
+    value = spoken_name(words)
+    for query in (
+        value,
+        re.sub(
+            r"^(?:(?:le|la|the) )?(?:(?:tournoi|tournament)(?: (?:nomme|appele|named|called))? |(?:le|la|the) )",
+            "",
+            value,
+        ).strip(' «»"“”'),
+    ):
+        matches = [name for name in names if spoken_name(name) == query]
+        if len(matches) > 1:
+            raise ValueError("Indiquez un nom de tournoi unique.")
+        if matches:
+            return matches[0]
+    if value in _CURRENT:
+        return True
+    return None
+
+
+def management_command(text, context):
+    if _NEGATED_MANAGEMENT.search(fold(text)):
+        return {}
+    match = _MANAGE.match(text.strip().rstrip(" .!?"))
+    if not match:
+        return None
+    verb, words = match.groups()
+    names = context.get("tournaments", [])
+    renaming = fold(verb).startswith(("renomm", "rename"))
+    words = re.sub(r"\b(tournoi|tournament),\s*", r"\1 ", words, flags=re.I)
+    if renaming:
+        # A title may itself contain “en” or “to”. Find the complete stored source.
+        for sep in reversed(
+            list(re.finditer(r"\s+(?:en|to|as|sous le nom de)\s+|,\s+", words, re.I))
+        ):
+            target = tournament_target(words[: sep.start()], names)
+            if target is not None:
+                return {
+                    "renameTournament": {
+                        "target": target,
+                        "name": words[sep.end() :].strip(' «»"“”'),
+                    }
+                }
+        # Speech recognition can omit the linking “en” between two cup names.
+        for boundary in reversed(
+            list(re.finditer(r"\s+(?=(?:Coupe|Open|Cup|Championnat)\s+)", words, re.I))
+        ):
+            target = tournament_target(words[: boundary.start()], names)
+            if isinstance(target, str):
+                return {
+                    "renameTournament": {
+                        "target": target,
+                        "name": words[boundary.end() :].strip(' «»"“”'),
+                    }
+                }
+    else:
+        target = tournament_target(words, names)
+        if target is not None:
+            return {"deleteTournament": target}
+    # Let the model handle requests about a team, award, player, break or other entity.
+    if re.search(
+        r"\b(?:equipe|team|joueur|player|pause|break|recompense|lot|award|prize|journee|day|match|manche|round|reset|bracket|finale|final|points?|score|cash|podium|top|planning)\b",
+        fold(words),
+    ):
+        return None
+    if re.match(r"pas\b", fold(words)):
+        return {}
+    raise ValueError("Indiquez un nom de tournoi unique.")
+
+
+def grounded_management(patch, text, context):
+    """Catalog membership alone is not evidence that the speaker named that event."""
+    rename = patch.get("renameTournament")
+    target = (
+        rename.get("target")
+        if isinstance(rename, dict)
+        else patch.get("deleteTournament")
+    )
+    speech = spoken_name(text).strip(" .!?")
+    if _NEGATED_MANAGEMENT.search(speech) or re.match(
+        r"(?:comment|how (?:do|can|to)|como)\b", speech
+    ):
+        return {}
+    if target is True:
+        # A misheard named target following “le tournoi” must not become “current”.
+        explicit = re.search(
+            r"\b(?:ce tournoi(?:-ci)?|le tournoi actuel|this tournament|the current tournament|este torneo|el torneo actual|этот турнир)\b|この大会|当前赛事|这个赛事",
+            speech,
+        )
+        if not explicit:
+            raise ValueError("Indiquez un nom de tournoi unique.")
+    elif isinstance(target, str):
+        target = tournament_target(target, context.get("tournaments", []))
+        if not isinstance(target, str) or not re.search(
+            r"(?<!\w)" + re.escape(spoken_name(target)) + r"(?!\w)", speech
+        ):
+            raise ValueError("Indiquez un nom de tournoi unique.")
+    else:
+        raise ValueError("Indiquez un nom de tournoi unique.")
+    if rename is None:
+        return {"deleteTournament": target}
+    if (
+        not isinstance(rename, dict)
+        or not isinstance(rename.get("name"), str)
+        or not rename["name"].strip()
+        or fold(rename["name"].strip()) not in speech
+    ):
+        raise ValueError("Indiquez un nom de tournoi unique.")
+    return {"renameTournament": {"target": target, "name": rename["name"].strip()}}
+
+
 def library_command(text, context):
     s = fold(text).strip().rstrip(".!?")
     m = re.match(
@@ -477,6 +615,9 @@ def library_command(text, context):
 
 
 def fast_command(text, context):
+    management = management_command(text, context)
+    if management is not None:
+        return management
     s = numbers(text).strip().rstrip(".!?")
     # Resolve an explicit opt-out before processing positive format requirements.
     s, disable_reset = re.subn(
@@ -617,7 +758,7 @@ def utterances(text):
     return [
         s.strip(" ,.;")
         for s in re.split(
-            r"[;]|(?<=[.!?])\s+(?=[A-ZÀ-Ü])|\s*(?:,\s*|\s+(?:(?:et\s+)?(?:puis|ensuite)|et|and then|then|and)\s+)(?=(?:ensuite\s+)?(?:ajout|mets\b|met\b|passe\b|fais\b|configur|répart|partag|dupliqu|export|set\b|add\b|split\b|change\b|create\b|renomme|rename|prévoi))",
+            r"[;]|(?<=[.!?])\s+(?=[A-ZÀ-Ü])|\s*(?:,\s*|\s+(?:(?:et\s+)?(?:puis|ensuite)|et|and then|then|and)\s+)(?=(?:ensuite\s+)?(?:ajout|mets\b|met\b|passe\b|fais\b|configur|répart|partag|dupliqu|export|set\b|add\b|split\b|change\b|create\b|renomme|rename|supprim|effac|delete\b|remove\b|prévoi))",
             text,
             flags=re.I,
         )

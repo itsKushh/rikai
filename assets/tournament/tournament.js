@@ -19,9 +19,10 @@ const TourUI = (() => {
       const saved = JSON.parse(raw);
       if (
         !Array.isArray(saved.items) ||
-        !saved.items.length ||
         !saved.items.every((t) => T.check(t) && typeof t.id === "string") ||
-        !saved.items.some((t) => t.id === saved.active)
+        (saved.items.length
+          ? !saved.items.some((t) => t.id === saved.active)
+          : saved.active !== null)
       )
         throw Error();
       book = saved;
@@ -131,13 +132,16 @@ const TourUI = (() => {
       ?.focus({ preventScroll: true });
   }
   let revision = 0;
+  function persist(next) {
+    localStorage.setItem(key, JSON.stringify(next));
+    storageError = false;
+  }
   function save(publishContext = true) {
     revision++;
     if (publishContext && VoiceDock.session !== null)
       VoiceDock.send("context", { context: voiceContext() });
     try {
-      localStorage.setItem(key, JSON.stringify(book));
-      storageError = false;
+      persist(book);
     } catch {
       storageError = true;
       notify("Sauvegarde locale indisponible. Exportez votre tournoi en JSON.");
@@ -237,6 +241,7 @@ const TourUI = (() => {
       ic("Dupliquer le tournoi", "duplicate", "duplicate", "btn square") +
       ic("Importer un tournoi JSON", "import", "import", "btn square") +
       ic("Exporter le tournoi", "exports", "download", "btn square") +
+      ic("Supprimer le tournoi", "delete", "trash", "btn square") +
       ic(
         "Configuration vocale",
         "voice",
@@ -297,7 +302,11 @@ const TourUI = (() => {
     return wrap(
       head(tt("Tournois"), "", actions) +
         '<div class="panel tn-catalog">' +
-        rows.join("") +
+        (rows.length
+          ? rows.join("")
+          : '<p class="muted tn-section">' +
+            esc(tt("Aucun tournoi.")) +
+            "</p>") +
         "</div>",
       "tn-page",
     );
@@ -1054,6 +1063,12 @@ const TourUI = (() => {
   }
   function finishDialog() {
     closeChoices(false);
+    if (draft?.voice && draft.voice.session === VoiceDock.session)
+      acknowledge(
+        draft.voice.session,
+        draft.voice.sequence,
+        tt("Suppression annulée."),
+      );
     draft = null;
     delete dialog.dataset.formId;
     closing = false;
@@ -1124,7 +1139,9 @@ const TourUI = (() => {
     if (window.rikaiNativeForms) return;
     dialog.showModal();
     const first = dialog.querySelector(
-      ".modalbody input:not(:disabled), .modalbody .choice:not(:disabled), .tn-selected-day, .modalfoot button:last-child",
+      kind === "delete"
+        ? '.modalfoot [data-act="tn:close"]'
+        : ".modalbody input:not(:disabled), .modalbody .choice:not(:disabled), .tn-selected-day, .modalfoot button:last-child",
     );
     first?.focus({ preventScroll: true });
   }
@@ -1234,9 +1251,9 @@ const TourUI = (() => {
   function dialogBody() {
     const t = tour(),
       d = draft,
-      m = T.evaluate(t),
+      m = t && T.evaluate(t),
       idx = d.idx,
-      lock = !!t.started;
+      lock = !!t?.started;
     let title = "",
       body = "",
       submit = "Enregistrer",
@@ -1256,6 +1273,13 @@ const TourUI = (() => {
           '"',
       );
       submit = "Créer le tournoi";
+    } else if (d.kind === "delete") {
+      title = "Supprimer le tournoi";
+      body =
+        '<p class="muted">' +
+        esc(tt("Supprimer définitivement « {0} » et ses résultats ?", d.name)) +
+        "</p>";
+      submit = "Supprimer";
     } else if (d.kind === "team") {
       title = tt("Équipe") + " " + (idx + 1);
       body =
@@ -1551,9 +1575,14 @@ const TourUI = (() => {
   };
   function submit(e) {
     e.preventDefault();
+    if (!draft || closing) return;
+    if (draft.kind === "delete") {
+      deleteTournament(draft);
+      return;
+    }
     const t = tour(),
       d = draft,
-      m = T.evaluate(t);
+      m = t && T.evaluate(t);
     const put = (list, value) =>
       d.idx === null ? list.push(value) : list.splice(d.idx, 1, value);
     if (d.kind === "new") {
@@ -1997,7 +2026,6 @@ const TourUI = (() => {
     if (!button || button.disabled) return;
     const [, op, arg] = button.dataset.act.split(":"),
       t = tour(),
-      m = T.evaluate(t),
       idx = arg === "new" ? null : Number(arg);
     if (op === "open") {
       switchTour(arg);
@@ -2034,6 +2062,7 @@ const TourUI = (() => {
           ["duplicate", "Dupliquer le tournoi"],
           ["import", "Importer un tournoi JSON"],
           ["filemenu", "Exporter…"],
+          ["delete", "Supprimer le tournoi"],
         ]
           .map(
             ([a, label]) =>
@@ -2045,6 +2074,10 @@ const TourUI = (() => {
           )
           .join(""),
       );
+      return;
+    }
+    if (op === "delete" && t) {
+      open("delete", { id: t.id, name: t.name });
       return;
     }
     if (op === "filemenu") {
@@ -2096,7 +2129,7 @@ const TourUI = (() => {
       return;
     }
     if (op === "match") {
-      const r = m.resolved.get(arg);
+      const r = T.evaluate(t).resolved.get(arg);
       open("match", {
         id: arg,
         bo: r.bo,
@@ -2199,6 +2232,45 @@ const TourUI = (() => {
     go("Format");
   }
 
+  function deleteTournament(d) {
+    const target = book.items.find((item) => item.id === d.id);
+    if (
+      !target ||
+      target.name !== d.name ||
+      (d.voice && d.voice.session !== VoiceDock.session)
+    ) {
+      closeDialog();
+      return;
+    }
+    const items = book.items.filter((item) => item.id !== target.id);
+    const deletingActive = target.id === book.active;
+    const next = {
+      items,
+      active: deletingActive ? (items.at(-1)?.id ?? null) : book.active,
+    };
+    try {
+      persist(next);
+    } catch {
+      return fail("La suppression n’a pas pu être enregistrée.");
+    }
+    book = next;
+    revision++;
+    const feedback = tt("Tournoi supprimé · {0}", target.name);
+    if (d.voice) {
+      acknowledge(d.voice.session, d.voice.sequence, feedback);
+      d.voice = null;
+    }
+    if (deletingActive && VoiceDock.session !== null) VoiceDock.cancel();
+    closeDialog();
+    if (deletingActive) showLibrary();
+    else refresh();
+    notify(feedback);
+    if (library)
+      $(".tn-catalog button, .tn-actions [data-act='tn:new']")?.focus({
+        preventScroll: true,
+      });
+  }
+
   function duplicateTournament(t) {
     const item = JSON.parse(JSON.stringify(t));
     item.id = T.uid();
@@ -2211,7 +2283,9 @@ const TourUI = (() => {
   }
   function voiceContext() {
     return {
-      ...TournamentVoice.context(tour(), T),
+      ...(tour()
+        ? TournamentVoice.context(tour(), T)
+        : { name: null, today: T.localDate(new Date()) }),
       revision,
       tournaments: book.items.map((t) => t.name),
     };
@@ -2244,7 +2318,7 @@ const TourUI = (() => {
     );
   }
   function namedTournament(name) {
-    if (name === true || name === "") return tour();
+    if ((name === true || name === "") && tour()) return tour();
     if (typeof name !== "string") throw Error("Élément introuvable.");
     const norm = (s) => s.normalize("NFKC").trim().toLocaleLowerCase();
     const matches = book.items.filter((t) => norm(t.name) === norm(name));
@@ -2279,6 +2353,61 @@ const TourUI = (() => {
     let feedback;
     try {
       const current = tour();
+      if ("deleteTournament" in command || "renameTournament" in command) {
+        if (Object.keys(command).length !== 1)
+          throw Error("Consigne non reconnue.");
+        const renaming = "renameTournament" in command;
+        const reference = renaming
+          ? command.renameTournament?.target
+          : command.deleteTournament;
+        if (
+          reference !== true &&
+          (typeof reference !== "string" || !reference.trim())
+        )
+          throw Error("Indiquez un nom de tournoi unique.");
+        if (reference === true && library && book.items.length !== 1)
+          throw Error("Indiquez un nom de tournoi unique.");
+        const target = namedTournament(reference);
+        if (renaming) {
+          const name = command.renameTournament.name;
+          if (
+            typeof name !== "string" ||
+            !name.trim() ||
+            name.trim().length > 100
+          )
+            throw Error("Indiquez un nom de 1 à 100 caractères.");
+          const renamed = { ...target, name: name.trim() };
+          const next = {
+            ...book,
+            items: book.items.map((item) => (item === target ? renamed : item)),
+          };
+          try {
+            persist(next);
+          } catch {
+            throw Error(
+              "Sauvegarde locale indisponible. Exportez votre tournoi en JSON.",
+            );
+          }
+          book = next;
+          revision++;
+          if (target === current && !library) showEditor();
+          refresh();
+          acknowledge(
+            session,
+            sequence,
+            tt("Tournoi renommé · {0}", renamed.name),
+          );
+        } else {
+          VoiceDock.send("hold", { sequence });
+          open("delete", {
+            id: target.id,
+            name: target.name,
+            voice: { session, sequence },
+          });
+        }
+        return;
+      }
+      if (!current && !command.create) throw Error("Aucun tournoi.");
       const { duplicate, export: output, needsDouble, ...edit } = command;
       if (output) {
         if (
@@ -2302,7 +2431,7 @@ const TourUI = (() => {
       }
       const base = duplicate
         ? duplicateTournament(namedTournament(duplicate))
-        : current;
+        : (current ?? sample);
       if (duplicate && edit.create) throw Error("Consigne non reconnue.");
       const prior = edit.create ? "single" : base.format;
       const incompatible = needsDouble || edit.settings?.reset === true;
@@ -2327,7 +2456,7 @@ const TourUI = (() => {
         duplicate && !Object.keys(edit).length
           ? { item: base, tab: "Tableau" }
           : TournamentVoice.apply(base, edit, T, tt("Équipe"));
-      if (item.id !== current.id) {
+      if (item.id !== current?.id) {
         book.items.push(item);
         book.active = item.id;
         lane = "";
@@ -2350,7 +2479,7 @@ const TourUI = (() => {
       const bracketLeft = $(".tn-bracket-scroll")?.scrollLeft;
       // The acknowledgement already carries the updated editor context.
       commit(false);
-      if (bracketLeft && item.id === current.id && $(".tn-bracket-scroll"))
+      if (bracketLeft && item.id === current?.id && $(".tn-bracket-scroll"))
         $(".tn-bracket-scroll").scrollLeft = bracketLeft;
       if (focusKey) {
         $(

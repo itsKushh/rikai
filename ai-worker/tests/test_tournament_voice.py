@@ -4,10 +4,68 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tournament_voice import interpret, reconcile_edits, simple_composition
-from tournament_commands import utterances
+from tournament_commands import management_command, utterances
 
 
 class SpokenEdits(unittest.TestCase):
+    def test_tournament_deletion_and_rename(self):
+        context = {
+            "name": "Atlas",
+            "tournaments": ["Atlas", "Coupe Été", "Coupe Été en duo"],
+        }
+        for text, expected in (
+            ("Supprime la Coupe Été.", {"deleteTournament": "Coupe Été"}),
+            ("Supprime le tournoi, Coupe, Été.", {"deleteTournament": "Coupe Été"}),
+            ("Delete this tournament", {"deleteTournament": True}),
+            (
+                "Renomme le tournoi Coupe Été en duo en Coupe d’hiver.",
+                {
+                    "renameTournament": {
+                        "target": "Coupe Été en duo",
+                        "name": "Coupe d’hiver",
+                    }
+                },
+            ),
+            (
+                "Rename it to Coupe Montréal",
+                {"renameTournament": {"target": True, "name": "Coupe Montréal"}},
+            ),
+            ("Ne supprime pas le tournoi Atlas", {}),
+            ("Don't rename the tournament", {}),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(interpret(None, text, context), expected)
+        for wrong in [True, "Atlas"]:
+            with self.assertRaisesRegex(ValueError, "unique"):
+                reconcile_edits(
+                    {"deleteTournament": wrong}, "Suprime le tournoi Coupat-là", context
+                )
+        self.assertEqual(
+            reconcile_edits(
+                {"deleteTournament": "Atlas"}, "Comment supprimer Atlas ?", context
+            ),
+            {},
+        )
+        self.assertEqual(
+            interpret(None, "Renomme le tournoi Coupe Été Coupe Atlas", context),
+            {"renameTournament": {"target": "Coupe Été", "name": "Coupe Atlas"}},
+        )
+        for command in [
+            "Supprime le tournoi inconnu.",
+            "Renomme la Coupe Alpha en Bravo.",
+        ]:
+            with self.assertRaisesRegex(ValueError, "unique"):
+                interpret(None, command, context)
+        with self.assertRaisesRegex(ValueError, "unique"):
+            interpret(None, "Delete Atlas", {"tournaments": ["Atlas", "Atlas"]})
+        self.assertIsNone(
+            management_command("Supprime la pause du tournoi Atlas", context)
+        )
+        self.assertEqual(
+            utterances("renomme Atlas en Été puis supprime le tournoi Hiver"),
+            ["renomme Atlas en Été", "supprime le tournoi Hiver"],
+        )
+
     def test_stack_alias_and_explicit_team_size(self):
         for command in ["2S", "Deux S.", "Passe-le en two stack"]:
             self.assertEqual(
