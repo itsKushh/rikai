@@ -355,10 +355,19 @@ def configure_tournament(p, report):
     context = p["context"]
 
     def hotwords():
+        # Seed proper names only. Repeating generated “Team 1 … Team 8” labels
+        # biases Whisper toward reciting those labels during pauses.
+        teams = [
+            name
+            for name in context.get("teams", [])[:12]
+            if not re.fullmatch(
+                r"(?:equipe|team|equipo|команда|チーム|队伍)\s*\d+", fold(name)
+            )
+        ]
         terms = [
             context.get("name"),
             *context.get("tournaments", [])[:10],
-            *context.get("teams", [])[:12],
+            *teams,
             settings.get("vocabulary"),
         ]
         names = ", ".join(dict.fromkeys(t for t in terms if t))[:350]
