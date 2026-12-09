@@ -8,6 +8,167 @@ from tournament_commands import management_command, utterances
 
 
 class SpokenEdits(unittest.TestCase):
+    def test_follow_rounds_navigation_and_full_series_number(self):
+        context = {
+            "matchCount": 150,
+            "settings": {"format": "single"},
+            "finals": ["U4-1"],
+        }
+        for phrase, stage, bo in [
+            ("Mets tous les matchs de quart de finale en BO5", "quarter", 5),
+            ("Tous les huitièmes en BO un", "eighth", 1),
+            ("Mais tous les quartes finales ont baie au 5.", "quarter", 5),
+            ("mais la finale 1b, O7", "final", 7),
+            ("Mais les demi-finales ambées, O3.", "semi", 3),
+            ("Tous les 8èmes en B.O.1", "eighth", 1),
+            ("set the round of sixteen to best-of-one", "eighth", 1),
+            ("Pour la finale, mets-la en BO7", "final", 7),
+            ("Les demis en B O trois", "semi", 3),
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(
+                    interpret(None, phrase, context),
+                    {"series": [{"stage": stage, "bo": bo}]},
+                )
+        self.assertEqual(
+            len(
+                utterances(
+                    "quarts en BO5, huitièmes en BO1, finale en BO7 et demis en BO3"
+                )
+            ),
+            4,
+        )
+        self.assertEqual(len(utterances("les quarts et les demis en BO5")), 1)
+        for label, tab in [
+            ("va sur format", "Format"),
+            ("va sur la section format", "Format"),
+            ("va sur le tab format", "Format"),
+            ("va dans les équipes", "Équipes"),
+            ("ouvre le planning", "Planning"),
+            ("go to the bracket", "Tableau"),
+            ("affiche les récompenses", "Récompenses"),
+        ]:
+            self.assertEqual(interpret(None, label, context), {"navigate": tab})
+        self.assertEqual(
+            interpret(None, "Le match 120 en BO7", context),
+            {"matches": [{"number": 120, "bo": 7}]},
+        )
+        self.assertEqual(
+            interpret(None, "Score du match 12, 4 à 2", context),
+            {"matches": [{"number": 12, "score": [4, 2]}]},
+        )
+
+    def test_named_mutations_are_grounded(self):
+        context = {
+            "teams": ["Atlas", "Nova"],
+            "settings": {"size": 2},
+            "rosters": [{"team": 1, "players": ["Alice", ""]}],
+            "breaks": [{"label": "Introduction"}, {"label": "Introduction du tournoi"}],
+            "days": [{"date": "2027-01-21"}],
+            "awards": [{"target": "p1", "label": "Trophée"}],
+        }
+        for phrase, result in [
+            (
+                "Dans les pauses, retire Introduction du tournoi",
+                {"breaks": [{"number": 2, "remove": True}]},
+            ),
+            ("Ne retire pas Introduction du tournoi", {}),
+            (
+                "Renomme la pause Introduction du tournoi en Accueil",
+                {"breaks": [{"number": 2, "label": "Accueil"}]},
+            ),
+            (
+                "Déplace la pause 2 après le match 3",
+                {"breaks": [{"number": 2, "after": 3, "date": "", "at": ""}]},
+            ),
+            (
+                "Ajoute une pause nommée Entracte de dix minutes après le match 3",
+                {"breaks": [{"label": "Entracte", "minutes": 10, "after": 3}]},
+            ),
+            (
+                "Décale la journée 1 au 2027-01-22",
+                {"days": [{"number": 1, "date": "2027-01-22"}]},
+            ),
+            ("Retire le lot Trophée", {"awards": [{"number": 1, "remove": True}]}),
+            (
+                "Déplace le lot Trophée au top 2",
+                {"awards": [{"number": 1, "target": "p2"}]},
+            ),
+            (
+                "Retire le joueur Alice de l'équipe Atlas",
+                {"members": [{"team": 1, "number": 1, "name": ""}]},
+            ),
+            (
+                "Ajoute le joueur Éric dans Atlas",
+                {"members": [{"team": 1, "number": 2, "name": "Éric"}]},
+            ),
+            ("Retire l'équipe Nova", {"removeTeam": 2}),
+            ("Ajoute une équipe nommée Solstice", {"addTeam": {"name": "Solstice"}}),
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(interpret(None, phrase, context), result)
+        with self.assertRaisesRegex(ValueError, "Précisez"):
+            interpret(None, "retire la pause absente", context)
+        context["breaks"] *= 2
+        with self.assertRaisesRegex(ValueError, "Précisez"):
+            interpret(None, "retire Introduction du tournoi", context)
+        with self.assertRaisesRegex(ValueError, "Précisez"):
+            reconcile_edits(
+                {"breaks": [{"label": "Introduction", "minutes": 3}]},
+                "Retire la pause Introduction",
+                context,
+            )
+
+    def test_result_and_override_corrections(self):
+        context = {"matchCount": 3, "settings": {"format": "battle", "count": 2}}
+        self.assertEqual(
+            interpret(
+                None,
+                "match 2, équipe 1 place 2 avec 3 kills, équipe 2 place 1 avec 8 éliminations",
+                context,
+            ),
+            {"matches": [{"number": 2, "lobby": [[2, 3], [1, 8]]}]},
+        )
+        self.assertEqual(
+            interpret(None, "efface le score du match 2", context),
+            {"matches": [{"number": 2, "score": None}]},
+        )
+        self.assertEqual(
+            interpret(None, "remets le match 1 en BO par défaut", context),
+            {"matches": [{"number": 1, "bo": None}]},
+        )
+        with self.assertRaisesRegex(ValueError, "Précisez"):
+            interpret(None, "retire la pause absente", {"breaks": [{"label": "Pause"}]})
+
+    def test_slow_decoder_does_not_apply_behind_the_next_command(self):
+        from concurrent.futures import Future, ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import patch
+        from tournament_voice import bounded_inference
+
+        model = Future()
+        model.set_result(None)
+        canceled = Event()
+
+        def slow(model, text, ctx, stop):
+            if stop.wait(2):
+                canceled.set()
+            return {"settings": {"bo": 11}}
+
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            patch("tournament_voice.cancellable_edit", slow),
+        ):
+            with self.assertRaisesRegex(ValueError, "Reformulez"):
+                bounded_inference(
+                    pool, model, "complexe", {}, lambda: True, queued_budget=0.2
+                )
+            self.assertTrue(canceled.wait(1))
+            self.assertEqual(
+                interpret(None, "demis en BO3", {}),
+                {"series": [{"stage": "semi", "bo": 3}]},
+            )
+
     def test_tournament_deletion_and_rename(self):
         context = {
             "name": "Atlas",

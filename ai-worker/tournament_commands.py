@@ -97,10 +97,10 @@ RANKS = {
     "3rd": 3,
 }
 STAGE_WORDS = {
-    "sixteenth": r"seiziemes?(?: de finale)?|round of 32",
-    "eighth": r"huitiemes?(?: de finale)?|round of 16",
-    "quarter": r"quarts?(?: de finales?)?|quarter(?:[ -]?finals?|s)?",
-    "semi": r"demi(?:es|s)?[ -]finales?|semi(?:[ -]?finals?|s)?",
+    "sixteenth": r"(?:seiziemes?|16(?:e(?:me)?s?|ᵉˢ?))(?: de finales?)?|round of 32",
+    "eighth": r"(?:huitiemes?|8(?:e(?:me)?s?|ᵉˢ?)|1/8(?:e?s?)?)(?: de finales?)?|round of 16|last (?:16|sixteen)",
+    "quarter": r"(?:quart(?:e?s?)|1/4)(?: (?:de )?finales?)?|quarter(?:[ -]?finals?|s)?",
+    "semi": r"(?:demi(?:es|s)?|1/2)(?:[ -]finales?)?|semis?(?:[ -]finals?)?",
     "reset": r"reset(?: de (?:la )?grande finale)?",
     "grand": r"grande? final[es]*",
     "final": r"final(?:e|es|s)?",
@@ -110,7 +110,7 @@ STAGES = re.compile(
     + "|".join("(?P<" + k + ">" + v + ")" for k, v in STAGE_WORDS.items())
     + r")\b"
 )
-BO = re.compile(r"\b(?:bo|b[ .-]?o|beau|best[ -]of)[ -]?(\d{1,3})\b")
+BO = re.compile(r"\b(?:b[ .-]*[o0]|beaux?|best[ -]of)[ .:-]*(\d{1,3})\b")
 CASH = re.compile(
     r"\b(?:(?:cash|cache)[ -]?(?:pri[czs]e|prize)|cagnotte|prize pool|cash pool|dotation|prize money|pot commun)\b"
 )
@@ -233,8 +233,17 @@ def cash_command(s, context):
 
 
 def series_command(s, context):
-    bos = list(BO.finditer(s))
     stages = list(STAGES.finditer(s))
+    if stages:
+        # Small French acoustic models sometimes spell B and O as two words.
+        # Only interpret these spellings in an explicitly named round.
+        s = re.sub(
+            r"\b(?:1?b|amb[eé]+[es]*|bai?e?)[ ,.:-]+(?:o|au)\s*(?=\d+\b)", "bo", s
+        )
+        stages = list(STAGES.finditer(s))
+    bos = list(BO.finditer(s))
+    if stages and not bos and re.search(r"\b(?:bo|best[ -]of)\b", s):
+        raise ValueError("Précisez le BO de ce tour.")
     if not bos or (
         not stages and not re.search(r"\b(?:contre|versus|vs|between|entre)\b", s)
     ):
@@ -681,6 +690,26 @@ def fast_command(text, context):
     count = re.search(r"\b(\d{1,2}) (?:equipes?|teams?)\b", s)
     if count:
         opts["count"] = int(count[1])
+    if not patch.get("series") and re.search(
+        r"bo.*(?:par defaut|default)|(?:par defaut|default|tous les matchs|all matches).*bo",
+        s,
+    ):
+        bo = BO.search(s)
+        if bo:
+            opts["bo"] = int(bo[1])
+    for key, pattern in {
+        "groups": r"(\d+)\s+(?:poules|groupes|groups)\b",
+        "qualifiers": r"(\d+)\s+(?:qualifies?|qualifiers?) (?:par|per) (?:poule|groupe|group)",
+        "heats": r"(\d+) (?:manches|heats) (?:de |en )?battle royale",
+        "killValue": r"(\d+) points? (?:par|per) (?:elimination|kill)",
+    }.items():
+        value = re.search(pattern, s)
+        if value:
+            opts[key] = int(value[1])
+    if re.search(r"points cumules|cumulative points", s):
+        opts["battleMode"] = "points"
+    if re.search(r"placement final|final placement", s):
+        opts["battleMode"] = "placement"
     reset = bool(re.search(r"\breset\b", s))
     lower = bool(re.search(r"\blower[ -]bracket\b|\brepechage\b", s))
     if disable_reset:
@@ -689,13 +718,13 @@ def fast_command(text, context):
         opts["reset"] = False
     elif reset and not patch.get("series"):
         opts["reset"] = True
-    if reset or lower:
+    if (reset or lower) and not patch.get("series"):
         patch["needsDouble"] = True
     if opts:
         patch["settings"] = opts
     # Actions outside the supported slots must be interpreted as a complete utterance.
     if re.search(
-        r"\b(?:player|joueur|score|lobby|kill|confirme|confirm|demarre|start|qualifi|trophee|physique|numerique|digital)\w*",
+        r"\b(?:player|joueur|score|lobby|kill|confirme|confirm|demarre|start|trophee|physique|numerique|digital)\w*",
         s,
     ):
         return None
@@ -749,20 +778,47 @@ def item_command(text):
 
 def utterances(text):
     """Split only at new imperatives (or a sentence break), never at a list of ranks or rounds."""
+    # Whisper occasionally recites numbers or repeats prompt words into the
+    # silence following a real command. Never send that tail to the LLM.
+    text = re.sub(
+        r"(\bdans (?:les|le|la) (?:pauses|planning|journees|récompenses|équipes))\s*,\s*",
+        r"\1 ",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(r"(?:\s*\.\s*){3,}.*$", "", text)
+    text = re.sub(r"(?:[,;]\s*|(?<=[.!?])\s+)(?:\d+[, ]+){3,}\d+.*$", "", text)
     if (
         re.match(r"^(?:dupliqu|duplicate|copy)", text.strip(), re.I)
         and re.search(r"(?:renomme|rename|name it)", text, re.I)
         and not re.search(r"[,;]", text)
     ):
         return [text]
+    # Split complete, independent rounds even when the speaker omits the verb.
+    # "Les quarts et les demis en BO5" remains a single shared instruction.
+    chunks = re.split(r"(\s*(?:,|\bet\b|\band\b)\s*)", text, flags=re.I)
+    parts = [chunks[0]]
+    for delimiter, chunk in zip(chunks[1::2], chunks[2::2]):
+        current, previous = numbers(chunk), numbers(parts[-1])
+        if (
+            STAGES.search(current)
+            and BO.search(current)
+            and STAGES.search(previous)
+            and BO.search(previous)
+        ):
+            parts.append(chunk)
+        else:
+            parts[-1] += delimiter + chunk
+    if len(parts) > 1:
+        return [phrase for part in parts for phrase in utterances(part)]
     return [
         s.strip(" ,.;")
         for s in re.split(
-            r"[;]|(?<=[.!?])\s+(?=[A-ZÀ-Ü])|\s*(?:,\s*|\s+(?:(?:et\s+)?(?:puis|ensuite)|et|and then|then|and)\s+)(?=(?:ensuite\s+)?(?:ajout|mets\b|met\b|passe\b|fais\b|configur|répart|partag|dupliqu|export|set\b|add\b|split\b|change\b|create\b|renomme|rename|supprim|effac|delete\b|remove\b|prévoi))",
+            r"[;]|(?<=[.!?])\s+(?=[A-ZÀ-Ü])|\s*(?:,\s*|\s+(?:(?:et\s+)?(?:puis|ensuite)|et|and then|then|and)\s+)(?=(?:ensuite\s+)?(?:ajout|mets\b|met\b|passe\b|fais\b|configur|répart|partag|dupliqu|export|set\b|add\b|split\b|change\b|create\b|renomme|rename|supprim|effac|retire|enlève|déplace|modifie|ouvre|va\b|affiche|go\b|open\b|delete\b|remove\b|prévoi))",
             text,
             flags=re.I,
         )
         # Small recognizers sometimes repeat a bare prompt noun after a sentence.
-        if s.strip(" ,.;")
+        if re.search(r"[^\W\d_]", s)
         and fold(s).strip(" ,.;!?") not in {"coupe", "open", "tournoi", "tournament"}
     ]

@@ -919,6 +919,8 @@ const TourUI = (() => {
       section(
         "Ordre de passage",
         '<p class="muted tn-plan-note">' +
+          tt("Un match correspond à une série entière.") +
+          " " +
           tt("Hypothèse haute") +
           " · " +
           duration(max.total) +
@@ -966,7 +968,13 @@ const TourUI = (() => {
           "</strong><small>" +
           esc(
             b.match
-              ? b.match + (b.conditional ? " · " + tt("Si nécessaire") : "")
+              ? tt("Match nº {0}", b.number) +
+                  " · " +
+                  b.match +
+                  (m.resolved.get(b.match).lobby
+                    ? ""
+                    : " · BO" + m.resolved.get(b.match).bo) +
+                  (b.conditional ? " · " + tt("Si nécessaire") : "")
               : "Pause",
           ) +
           "</small></span><small>" +
@@ -1876,7 +1884,12 @@ const TourUI = (() => {
     await addPage();
     for (const block of plan.blocks) {
       const r = block.match ? m.resolved.get(block.match) : null;
-      const lines = wrapText(eventName(t, m, block), 320, 10),
+      const lines = wrapText(
+          (block.match ? tt("Match nº {0}", block.number) + " · " : "") +
+            eventName(t, m, block),
+          320,
+          10,
+        ),
         detail = r
           ? localStage(r.lane) +
             " · " +
@@ -1982,7 +1995,8 @@ const TourUI = (() => {
           b.match || "",
           r && !r.lobby ? r.bo : "",
           ...pair,
-          eventName(t, m, b),
+          (b.match ? tt("Match nº {0}", b.number) + " · " : "") +
+            eventName(t, m, b),
           b.conditional ? tt("Oui") : "",
         ]);
       }
@@ -2325,6 +2339,69 @@ const TourUI = (() => {
     if (matches.length !== 1) throw Error("Indiquez un nom de tournoi unique.");
     return matches[0];
   }
+  function revealEdit(tab, matchId, edit, item, previous) {
+    let target;
+    if (matchId)
+      target = $('[data-act="tn:match:' + CSS.escape(matchId) + '"]');
+    for (const [key, action] of [
+      ["days", "day"],
+      ["breaks", "break"],
+      ["awards", "award"],
+    ]) {
+      if (!edit[key] && !(key === "awards" && edit.cashSplit)) continue;
+      const before = new Set(previous[key].map((row) => JSON.stringify(row)));
+      const changed = item[key].findIndex(
+        (row) => !before.has(JSON.stringify(row)),
+      );
+      const removed = edit[key]?.find((row) => row.remove)?.number;
+      const index =
+        removed && changed < 0
+          ? Math.min(removed, item[key].length) - 1
+          : changed;
+      target = $(
+        '[data-act="tn:' + action + ":" + (index < 0 ? "new" : index) + '"]',
+      );
+    }
+    if (tab === "Équipes") {
+      const index =
+        edit.members?.at(-1)?.team ??
+        edit.teams?.at(-1)?.number ??
+        (edit.addTeam
+          ? item.count
+          : Math.min(edit.removeTeam || 1, item.count));
+      target = $('[data-act="tn:team:' + (index - 1) + '"]');
+    }
+    if (!target && edit.settings) {
+      for (const key of Object.keys(edit.settings).reverse()) {
+        const k = CSS.escape(key);
+        target = $(
+          '[data-tv="' +
+            k +
+            '"], [data-tt="' +
+            k +
+            '"], [data-choice="tn_' +
+            k +
+            '"]',
+        );
+        if (target) {
+          target = target.closest("label,.field") || target;
+          break;
+        }
+      }
+    }
+    target ||= $(".tn-work");
+    if (target) {
+      target.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+      target.classList.add("tn-voice-changed");
+    }
+  }
+
   async function applyVoice(
     session,
     sequence,
@@ -2390,8 +2467,11 @@ const TourUI = (() => {
           }
           book = next;
           revision++;
-          if (target === current && !library) showEditor();
-          refresh();
+          if (target === current && !library) {
+            showEditor();
+            go("Format");
+            revealEdit("Format", null, { settings: { name } }, renamed, target);
+          } else refresh();
           acknowledge(
             session,
             sequence,
@@ -2408,6 +2488,19 @@ const TourUI = (() => {
         return;
       }
       if (!current && !command.create) throw Error("Aucun tournoi.");
+      if ("navigate" in command) {
+        const tab = command.navigate;
+        if (
+          Object.keys(command).length !== 1 ||
+          !tabs.some(([name]) => name === tab)
+        )
+          throw Error("Consigne non reconnue.");
+        if (library) showEditor();
+        go(tab);
+        $(".strip-scroll")?.scrollIntoView({ block: "nearest" });
+        acknowledge(session, sequence, tt(tab));
+        return;
+      }
       const { duplicate, export: output, needsDouble, ...edit } = command;
       if (output) {
         if (
@@ -2452,7 +2545,7 @@ const TourUI = (() => {
       }
       if (needsDouble && !Object.keys(edit).length)
         edit.settings = { format: "double" };
-      const { item, tab } =
+      const { item, tab, matchId } =
         duplicate && !Object.keys(edit).length
           ? { item: base, tab: "Tableau" }
           : TournamentVoice.apply(base, edit, T, tt("Équipe"));
@@ -2468,28 +2561,16 @@ const TourUI = (() => {
         book.items[book.items.indexOf(current)] = item;
         if (!library && item.name !== current.name) showEditor();
       }
-      const focused = document.activeElement?.closest(
-        "#main [data-act], #main [data-choice], #main [role=tab]",
-      );
-      const focusKey =
-        focused &&
-        ["data-act", "data-choice", "id"].find((key) =>
-          focused.hasAttribute(key),
-        );
-      const bracketLeft = $(".tn-bracket-scroll")?.scrollLeft;
-      // The acknowledgement already carries the updated editor context.
-      commit(false);
-      if (bracketLeft && item.id === current?.id && $(".tn-bracket-scroll"))
-        $(".tn-bracket-scroll").scrollLeft = bracketLeft;
-      if (focusKey) {
-        $(
-          "#main [" +
-            focusKey +
-            '="' +
-            CSS.escape(focused.getAttribute(focusKey)) +
-            '"]',
-        )?.focus({ preventScroll: true });
+      if (library) showEditor();
+      state.tourTab = tab;
+      if (tab === "Équipes") teamFilter = "";
+      if (matchId) {
+        const row = T.evaluate(item).resolved.get(matchId);
+        lane = row.lane;
+        matchPage = row.round - 1;
       }
+      commit(false);
+      revealEdit(tab, matchId, edit, item, base);
       const details = [];
       const settings = edit.settings || {};
       if ("game" in settings || "discipline" in settings)
@@ -2565,16 +2646,40 @@ const TourUI = (() => {
             .join(" · "),
         );
       if (edit.series || edit.matches) {
-        for (const id of Object.keys(item.overrides)
-          .filter((id) => item.overrides[id] !== base.overrides[id])
-          .slice(0, 5))
-          details.push(id + " · BO" + item.overrides[id]);
+        for (const spec of edit.series || []) {
+          const label = {
+            eighth: "Huitièmes",
+            quarter: "Quarts de finale",
+            semi: "Demi-finales",
+            final: "Finale",
+            grand: "Grande finale",
+            reset: "Reset éventuel",
+          }[spec.stage];
+          if (label) details.push(tt(label) + " · BO" + spec.bo);
+        }
+        if (!details.length)
+          for (const id of Object.keys(item.overrides)
+            .filter((id) => item.overrides[id] !== base.overrides[id])
+            .slice(0, 5))
+            details.push(id + " · BO" + item.overrides[id]);
         for (const match of edit.matches || []) {
-          if (match.score)
-            details.push(match.id + " · " + item.scores[match.id].join("–"));
-          if (match.lobby) details.push(match.id + " · " + tt("Classement"));
+          const ref = match.id ?? tt("Match nº {0}", match.number);
+          if ("score" in match)
+            details.push(
+              ref + " · " + (match.score?.join("–") || tt("Score") + " —"),
+            );
+          if (match.bo === null) details.push(ref + " · BO" + item.bo);
+          if (match.lobby)
+            details.push(
+              (match.id ?? tt("Match nº {0}", match.number)) +
+                " · " +
+                tt("Classement"),
+            );
         }
       }
+      if (edit.addTeam) details.push(edit.addTeam.name);
+      if (edit.removeTeam)
+        details.push("− " + base.teams[edit.removeTeam - 1].name);
       for (const tm of edit.teams || [])
         details.push(item.teams[tm.number - 1].name);
       for (const member of edit.members || [])

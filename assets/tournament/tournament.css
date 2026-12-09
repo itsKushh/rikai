@@ -753,7 +753,9 @@
   overflow: hidden;
   animation: tn-feedback-in 0.18s var(--ease);
 }
-#voice-dock:has(.tn-voice-pill:hover, .tn-voice-pill:focus-within) .tn-voice-feed > div {
+#voice-dock:has(.tn-voice-pill:hover, .tn-voice-pill:focus-within)
+  .tn-voice-feed
+  > div {
   -webkit-line-clamp: 6;
 }
 .tn-voice-status {
@@ -837,5 +839,21 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tn-voice-changed:not(.tn-work) {
+    animation: tn-voice-mark 1.1s ease-out;
+  }
+  @keyframes tn-voice-mark {
+    from {
+      outline: 1px solid var(--muted);
+      outline-offset: 2px;
+    }
+    to {
+      outline: 1px solid transparent;
+      outline-offset: 2px;
+    }
   }
 }

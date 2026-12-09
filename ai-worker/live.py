@@ -50,14 +50,15 @@ def read_frames(path, start, limit=RATE * 8):
         return None
 
 
-def decode(engine, inference_audio, config, quality, vad=True):
+def decode(engine, inference_audio, config, quality, vad=True, *, word_alignment=True):
+    aligned = quality and word_alignment
     with gpu_timeslice(config["duty"]):
         segments, info = engine.transcribe(
             inference_audio,
             language=config["source"],
             beam_size=3 if quality else 1,
             temperature=0,
-            word_timestamps=quality,
+            word_timestamps=aligned,
             without_timestamps=not quality,
             vad_filter=vad,
             vad_parameters={"min_silence_duration_ms": 350},
@@ -66,7 +67,7 @@ def decode(engine, inference_audio, config, quality, vad=True):
         )
         parts = list(segments)
     source = config["source"] or info.language
-    if quality and source == "fr":
+    if aligned and source == "fr":
         for i, part in enumerate(parts):
             hints = nearby_terms(part.words or [], config["glossary"])
             unexpected = bool(EAST_ASIAN_SCRIPT.search(part.text))
@@ -75,7 +76,7 @@ def decode(engine, inference_audio, config, quality, vad=True):
                     parts[i] = reread_french_passage(
                         engine, inference_audio, part, hints, unexpected
                     )
-    if quality and source == "fr":
+    if aligned and source == "fr":
         parts = [french_spelling(part) for part in parts]
     return parts, source
 
@@ -309,6 +310,12 @@ class Track:
         # Commit only real samples so a later packet keeps its original timestamp.
         starved = incoming is None and time.monotonic() - self.last_audio >= 0.4
         endpoint = finished or starved or tail >= RATE * 0.32 or len(samples) >= limit
+        # On CPU dictation a large Whisper model may finish after several
+        # complete phrases have arrived. Encode the buffered phrases together.
+        if config.get("dictation") and len(gaps) and tail >= RATE * 0.32:
+            gaps = gaps[:0]
+        elif config.get("dictation") and len(gaps):
+            gaps = gaps[-1:]
         if len(gaps):
             end = (int(active[gaps[0]]) + 8) * BLOCK
             endpoint = True
@@ -354,7 +361,12 @@ class Track:
                 if anticipate
                 else data
             )
-            parts, source = decode(engine, inference_audio, config, quality)
+            if config.get("dictation") and endpoint and not forced:
+                parts, source = decode(
+                    engine, inference_audio, config, quality, word_alignment=False
+                )
+            else:
+                parts, source = decode(engine, inference_audio, config, quality)
         if anticipate:
             self.speculation = voiced_end, parts, source
         text, timed_words, end = decoded_text(parts, end, forced)

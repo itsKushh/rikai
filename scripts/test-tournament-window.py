@@ -213,7 +213,17 @@ def run(exe, root, out, resume):
             check_overlay(hwnd,child,False)
             expect(dock).to_be_visible()
             page.evaluate("TourUI.applyVoice(VoiceDock.session,1,{settings:{minutes:12}})")
-            expect(page.get_by_role("tab", name="Planning", exact=True)).to_have_attribute("aria-selected", "true")
+            expect(page.get_by_role("tab", name="Format", exact=True)).to_have_attribute("aria-selected", "true")
+            expect(page.locator('[data-tv="minutes"]')).to_have_value("12")
+            for seq, tab in enumerate(["Équipes", "Récompenses", "Planning"], 2):
+                page.evaluate("([seq,tab]) => TourUI.applyVoice(VoiceDock.session,seq,{navigate:tab})", [seq,tab])
+                expect(page.get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
+            expect(page.get_by_text("Match nº 1 ·", exact=False).first).to_be_visible()
+            page.evaluate("TourUI.applyVoice(VoiceDock.session,5,{breaks:[{number:1,remove:true}]})")
+            expect(page.locator('[data-act="tn:break:0"]')).to_have_count(0)
+            page.evaluate("TourUI.applyVoice(VoiceDock.session,6,{series:[{stage:'quarter',bo:5}]})")
+            expect(page.get_by_role("tab", name="Tableau", exact=True)).to_have_attribute("aria-selected", "true")
+            expect(page.locator('.tn-voice-changed[data-act^="tn:match:"]')).to_be_visible()
             assert page.evaluate("JSON.parse(localStorage.getItem('rikai.tournaments.v1')).items.find(t=>t.name==='Coupe Horizon').minutes") == 12
             # Supply repeatable level samples on the same display path as the mic;
             # hosted runners have no physical microphone.

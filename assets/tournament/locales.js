@@ -1,5 +1,15 @@
 "use strict";
 const tournamentMessages = {
+  "Match nº {0}": ["Match #{0}", "Partido n.º {0}", "Матч № {0}", "第{0}試合", "第 {0} 场比赛"],
+  "Un match correspond à une série entière.": ["Each match number covers one whole series.", "Cada número de partido corresponde a una serie completa.", "Каждый номер матча обозначает целую серию.", "試合番号はシリーズ全体に付きます。", "每个比赛编号代表一整轮对局。"],
+  "Ce tour n’existe pas dans ce tableau.": ["This bracket has no such round.", "Esta ronda no existe en el cuadro.", "В этой сетке нет такого раунда.", "このトーナメント表に該当するラウンドはありません。", "此对阵表没有该轮次。"],
+  "Ce tableau ne comporte pas de huitièmes de finale.": ["This bracket has no round of 16.", "Este cuadro no tiene octavos de final.", "В этой сетке нет 1/8 финала.", "このトーナメント表にベスト16のラウンドはありません。", "此对阵表没有八分之一决赛。"],
+  "Précisez le nom ou le numéro de l’élément.": ["Specify the item's name or number.", "Indica el nombre o el número del elemento.", "Укажите название или номер элемента.", "項目名か番号を指定してください。", "请指定项目名称或编号。"],
+  "Conservez au moins une journée.": ["Keep at least one day.", "Conserva al menos un día.", "Оставьте хотя бы один день.", "少なくとも1日残してください。", "请至少保留一天赛程。"],
+  "Aucune place libre dans cette équipe.": ["This team has no free player slots.", "No quedan plazas en este equipo.", "В этой команде нет свободных мест.", "このチームに空きがありません。", "该队已满员。"],
+  "Analyse trop longue. Reformulez cette consigne.": ["That instruction took too long. Please rephrase it.", "La instrucción tardó demasiado. Intenta reformularla.", "Обработка заняла слишком много времени. Переформулируйте команду.", "解析に時間がかかりました。指示を言い換えてください。", "解析耗时过长，请换个说法。"],
+  "Précisez la modification souhaitée.": ["Specify what to change.", "Indica qué quieres cambiar.", "Уточните, что нужно изменить.", "変更内容を指定してください。", "请说明要更改的内容。"],
+  "Précisez le BO de ce tour.": ["Specify the best-of for this round.", "Indica el BO de esta ronda.", "Укажите BO для этого раунда.", "このラウンドのBOを指定してください。", "请指定本轮的 BO 赛制。"],
   "Supprimer le tournoi": ["Delete tournament", "Eliminar torneo", "Удалить турнир", "大会を削除", "删除赛事"],
   "Supprimer définitivement « {0} » et ses résultats ?": ["Permanently delete “{0}” and its results?", "¿Eliminar definitivamente «{0}» y sus resultados?", "Удалить турнир «{0}» и его результаты без возможности восстановления?", "「{0}」とその結果を完全に削除しますか？", "要永久删除“{0}”及其赛果吗？"],
   "Aucun tournoi.": ["No tournaments yet.", "Todavía no hay torneos.", "Турниров пока нет.", "大会はまだありません。", "暂无赛事。"],

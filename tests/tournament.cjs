@@ -246,3 +246,95 @@ assert.throws(() =>
     ],
   }),
 );
+
+{
+  let event = edit(T.fresh("Dictée"), {
+    settings: { count: 16, format: "single" },
+  });
+  for (const [stage, bo, id, count] of [
+    ["quarter", 5, "U2-1", 4],
+    ["eighth", 1, "U1-1", 8],
+    ["final", 7, "U4-1", 1],
+    ["semi", 3, "U3-1", 2],
+  ]) {
+    const next = Voice.apply(event, { series: [{ stage, bo }] }, T, "Équipe");
+    assert.equal(next.tab, "Tableau");
+    assert.equal(next.matchId, id);
+    event = next.item;
+    assert.equal(
+      Object.keys(event.overrides).filter(
+        (k) =>
+          k.split("-")[0] === id.split("-")[0] && event.overrides[k] === bo,
+      ).length,
+      count,
+    );
+  }
+  const short = edit(T.fresh("Huit équipes"), {
+    settings: { count: 8, format: "single" },
+  });
+  assert.throws(
+    () => edit(short, { series: [{ stage: "eighth", bo: 1 }] }),
+    /huitièmes/,
+  );
+  assert.equal(
+    Voice.apply(short, { series: [{ stage: "semi", bo: 3 }] }, T, "Équipe")
+      .matchId,
+    "U2-1",
+  );
+  const long = edit(T.fresh("Championnat"), {
+    settings: { count: 24, format: "league" },
+  });
+  assert.equal(Voice.context(long, T).matches.length, 100);
+  const match = Voice.apply(
+    long,
+    { matches: [{ number: 115, bo: 7 }] },
+    T,
+    "Équipe",
+  );
+  const plan = T.schedule(match.item, T.evaluate(match.item)).blocks.filter(
+    (b) => b.match,
+  );
+  assert.equal(plan[114].match, match.matchId);
+  assert.equal(plan[114].number, 115);
+  let two = make(2, "single");
+  two.bo = 7;
+  two.scores = { "U1-1": [4, 2] };
+  two.breaks = [{ label: "Bilan", minutes: 5, after: 1 }];
+  const blocks = T.schedule(two, T.evaluate(two)).blocks;
+  assert.deepEqual(
+    blocks.map((b) => b.number),
+    [1, undefined],
+  );
+  assert.equal(blocks[0].minutes, 6 * two.minutes);
+  event = edit(event, {
+    days: [{ number: 1, date: "2027-01-21", from: "12:00", to: "17:00" }],
+    breaks: [
+      {
+        label: "Pause technique",
+        minutes: 10,
+        date: "2027-01-21",
+        at: "13:00",
+        after: 0,
+      },
+    ],
+  });
+  event = edit(event, { days: [{ number: 1, date: "2027-01-22" }] });
+  assert.equal(event.breaks[0].date, event.days[0].date);
+  event = edit(event, { breaks: [{ number: 1, after: 5, date: "", at: "" }] });
+  assert.equal(event.breaks[0].after, 5);
+  assert.deepEqual(
+    edit(event, { breaks: [{ number: 1, remove: true }] }).breaks,
+    [],
+  );
+  assert.throws(
+    () => edit(event, { days: [{ number: 1, remove: true }] }),
+    /journée/,
+  );
+  event = edit(event, { addTeam: { name: "Étoiles" } });
+  assert.equal(event.teams.at(-1).name, "Étoiles");
+  event = edit(event, {
+    awards: [{ target: "t16", kind: "Physique", label: "Gants" }],
+  });
+  event = edit(event, { removeTeam: 1 });
+  assert.equal(event.awards[0].target, "t15");
+}

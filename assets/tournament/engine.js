@@ -496,6 +496,7 @@ const Tournament = (() => {
               : Math.floor(m.bo / 2) + 1 + Math.min(...m.score)) * t.minutes;
       events.push({
         match: m.id,
+        number: i + 1,
         label: m.id,
         minutes: duration,
         conditional: !!m.conditional,

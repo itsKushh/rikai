@@ -97,13 +97,27 @@ const VoiceDock = (() => {
     send("close");
     clear();
   }
+  // Only an uncommitted manual change should hold the next spoken command.
+  let dirty = null;
+  document.addEventListener("input", (event) => {
+    if (
+      event.target.matches(
+        "#main input:not([type=checkbox]), #main textarea, #main [contenteditable=true]",
+      )
+    )
+      dirty = event.target;
+  });
+  document.addEventListener("focusout", (event) => {
+    if (event.target === dirty) {
+      dirty = null;
+      setTimeout(resume, 0);
+    }
+  });
   function ready() {
     return (
       !nativeNew &&
       !document.querySelector("#tour-dialog[data-form-id], .popover") &&
-      !document.activeElement?.matches(
-        "#main input:not([type=checkbox]), #main textarea, #main [contenteditable=true]",
-      )
+      !(dirty && dirty === document.activeElement)
     );
   }
   function resume() {
