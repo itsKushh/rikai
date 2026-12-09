@@ -1,4 +1,8 @@
 {
+  "Précisez la rubrique à afficher.": ["Specify which section to show.", "Indica qué sección quieres ver.", "Уточните, какой раздел открыть.", "表示する項目を指定してください。", "请指定要显示的栏目。"],
+  "Destination vocale introuvable.": ["Could not find that destination.", "No se encontró ese destino.", "Не удалось найти этот раздел.", "該当する移動先が見つかりません。", "找不到该目标位置。"],
+  "Aucun tournoi ne correspond à ce nom.": ["No tournament matches that name.", "Ningún torneo coincide con ese nombre.", "Турнир с таким названием не найден.", "その名前に一致する大会がありません。", "没有与该名称匹配的赛事。"],
+  "Ce réglage est indisponible pour ce format.": ["This setting is unavailable for this format.", "Este ajuste no está disponible para este formato.", "Эта настройка недоступна для данного формата.", "この形式ではこの設定を利用できません。", "此赛制不支持这项设置。"],
   "Match nº {0}": ["Match #{0}", "Partido n.º {0}", "Матч № {0}", "第{0}試合", "第 {0} 场比赛"],
   "Un match correspond à une série entière.": ["Each match number covers one whole series.", "Cada número de partido corresponde a una serie completa.", "Каждый номер матча обозначает целую серию.", "試合番号はシリーズ全体に付きます。", "每个比赛编号代表一整轮对局。"],
   "Ce tour n’existe pas dans ce tableau.": ["This bracket has no such round.", "Esta ronda no existe en el cuadro.", "В этой сетке нет такого раунда.", "このトーナメント表に該当するラウンドはありません。", "此对阵表没有该轮次。"],

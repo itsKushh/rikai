@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tournament_actions import editor_command, removal_requested
+from tournament_navigation import words as navigation_words
 from live import Track, open_whisper
 from processing import french_glossary, open_summary_model
 from resources import apply_limits
@@ -54,7 +55,7 @@ DOMAINS = (
     ),
     (
         r"onglet|section|tab|navig|ouvre|affiche|go to|switch",
-        'navigate:"Tableau"|"Format"|"Équipes"|"Planning"|"Récompenses" for navigation only.',
+        'navigate:"Tableau"|"Format"|"Équipes"|"Planning"|"Récompenses" or "Tournois" for the tournament list. To open a named event return openTournament:its exact catalog name, optionally with navigate. Navigation never changes data.',
     ),
 )
 
@@ -67,6 +68,17 @@ def instructions(text):
 
 def reconcile_edits(patch, text, context):
     """Preserve explicit amounts and resolve references against the actual lists."""
+    if "openTournament" in patch:
+        name = patch["openTournament"]
+        if (
+            not isinstance(name, str)
+            or name not in context.get("tournaments", [])
+            or not set(patch) <= {"openTournament", "navigate"}
+        ):
+            raise ValueError("Indiquez un nom de tournoi unique.")
+        if " " + navigation_words(name) + " " not in " " + navigation_words(text) + " ":
+            raise ValueError("Indiquez un nom de tournoi unique.")
+        return patch
     if removal_requested(text):
         for key in ("breaks", "days", "awards"):
             if key in patch and (
@@ -495,7 +507,7 @@ def configure_tournament(p, report):
         ]
         names = ", ".join(dict.fromkeys(t for t in terms if t))[:350]
         return (
-            "Renomme, supprime, 2s, 3s, 5s, Valorant, BO1, BO3, BO5, BO7, huitièmes, quarts, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, "
+            "Renomme, supprime, 2s, 3s, 5s, Valorant, BO1, BO3, BO5, BO7, huitièmes, quarts, demi-finales, lower bracket, cash prize, podium, top 1, top 2, top 3, équipes, planning, format, récompenses, tableau, "
             + names
         )
 

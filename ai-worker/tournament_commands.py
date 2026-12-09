@@ -781,6 +781,13 @@ def utterances(text):
     """Split only at new imperatives (or a sentence break), never at a list of ranks or rounds."""
     # Whisper occasionally recites numbers or repeats prompt words into the
     # silence following a real command. Never send that tail to the LLM.
+    # Do not queue an isolated politeness filler ahead of the actual request.
+    text = re.sub(
+        r"^(?:(?:ok(?:ay)?|bon|alors|ensuite|maintenant|please|merci|s[’']il (?:te|vous) pla[iî]t)\s*,\s*)+",
+        "",
+        text.strip(),
+        flags=re.I,
+    )
     text = re.sub(
         r"(\bdans (?:les|le|la) (?:pauses|planning|journees|récompenses|équipes))\s*,\s*",
         r"\1 ",
@@ -815,7 +822,7 @@ def utterances(text):
     return [
         s.strip(" ,.;")
         for s in re.split(
-            r"[;]|(?<=[.!?])\s+(?=[A-ZÀ-Ü])|\s*(?:,\s*|\s+(?:(?:et\s+)?(?:puis|ensuite)|et|and then|then|and)\s+)(?=(?:ensuite\s+)?(?:ajout|mets\b|met\b|passe\b|fais\b|configur|répart|partag|dupliqu|export|set\b|add\b|split\b|change\b|create\b|renomme|rename|supprim|effac|retire|enlève|déplace|modifie|ouvre|va\b|affiche|go\b|open\b|delete\b|remove\b|prévoi))",
+            r"[;]|(?<=[.!?])\s+(?=[A-ZÀ-Ü])|\s*(?:,\s*|\s+(?:(?:et\s+)?(?:puis|ensuite)|et|and then|then|and)\s+)(?=(?:ensuite\s+)?(?:ajout|mets\b|met\b|passe\b|fais\b|configur|répart|partag|dupliqu|export|set\b|add\b|split\b|change\b|create\b|renomme|rename|supprim|effac|retire|enlève|déplace|modifie|ouvre|va\b|affiche|montre|(?:re)?tourne|regarde|check|emmène|show\b|go\b|open\b|delete\b|remove\b|prévoi))",
             text,
             flags=re.I,
         )

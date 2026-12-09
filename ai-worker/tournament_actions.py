@@ -3,13 +3,8 @@
 import re
 from tournament_commands import BO, planning_command, clocks, fold, numbers, spoken_date
 
-TABS = {
-    "Tableau": r"tableau|bracket|table",
-    "Format": r"format|configuration",
-    "Équipes": r"equipes?|teams?|effectifs?|rosters?",
-    "Planning": r"planning|planigne|calendrier|schedule",
-    "Récompenses": r"recompenses?|lots?|prizes?|awards?|rewards?",
-}
+from tournament_navigation import navigation_command
+
 LISTS = {
     "breaks": r"pauses?|poses?|breaks?|intermissions?|introductions?|intros?",
     "days": r"journees?|jours?|days?",
@@ -27,22 +22,6 @@ def normalized(text):
 
 def mentioned(label, text):
     return bool(label and f" {normalized(label)} " in f" {normalized(text)} ")
-
-
-def tab_command(s):
-    match = re.fullmatch(
-        r"(?:va(?:s)?|aller|rends[- ]toi|passe|ouvre|affiche|montre(?:[- ]moi)?|go|open|show|switch)"
-        r"\s+(?:(?:sur|dans|a|to|the|le|la|les|aux|du|de|des|section|onglet|tab|page)\s+|l['’])*"
-        r"(" + "|".join(TABS.values()) + r")",
-        s,
-    )
-    if match:
-        return {
-            "navigate": next(
-                key for key, pattern in TABS.items() if re.fullmatch(pattern, match[1])
-            )
-        }
-    return None
 
 
 def removal_requested(text):
@@ -300,8 +279,8 @@ def roster_command(text, s, context):
 
 def editor_command(text, context):
     s = numbers(text).strip(" .!?")
-    nav = tab_command(s)
-    if nav:
+    nav = navigation_command(text, context)
+    if nav is not None:
         return nav
     if removal_requested(text) and re.match(r"(?:comment|pourquoi|how|why)\b", s):
         return {}

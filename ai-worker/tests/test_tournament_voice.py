@@ -8,6 +8,98 @@ from tournament_commands import management_command, utterances
 
 
 class SpokenEdits(unittest.TestCase):
+    def test_familiar_navigation_without_model(self):
+        for phrase, target in [
+            ("Va voir dans les équipes", "Équipes"),
+            ("Regarde un peu où on en est avec les équipes inscrites", "Équipes"),
+            ("Montre-moi comment on a organisé le planning", "Planning"),
+            ("On peut consulter les inscriptions ?", "Équipes"),
+            ("Est-ce que tu peux m’ouvrir les paramètres du tournoi ?", "Format"),
+            ("J’aimerais bien voir les règles", "Format"),
+            ("Go check the teams tab", "Équipes"),
+            ("Va sur le planning", "Planning"),
+            ("Va check le planning", "Planning"),
+            ("Va checker le planning", "Planning"),
+            ("Vachik et le planning", "Planning"),
+            ("Vachez le planing", "Planning"),
+            ("Montre-moi la rubrique des récompenses", "Récompenses"),
+            ("Jette un petit coup d’œil au tableau", "Tableau"),
+            ("Montre-moi le bracket", "Tableau"),
+            ("Va faire un tour du côté des équipes", "Équipes"),
+            ("Retourne au hub des tournois", "Tournois"),
+            ("Reviens à la liste des tournois", "Tournois"),
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(interpret(None, phrase, {}), {"navigate": target})
+        for phrase, tab, focus in [
+            ("Affiche les pauses", "Planning", "breaks"),
+            ("Emmène-moi à la cagnotte", "Récompenses", "prize"),
+            ("Ouvre la taille des équipes", "Format", "size"),
+            ("Va voir les minutes par manche", "Format", "minutes"),
+        ]:
+            self.assertEqual(
+                interpret(None, phrase, {}), {"navigate": tab, "focus": focus}
+            )
+        for phrase in [
+            "Ne va pas sur le planning",
+            "N’ouvre pas la Coupe Atlas",
+            "Don't open the roster",
+        ]:
+            self.assertEqual(interpret(None, phrase, {}), {})
+        self.assertEqual(
+            interpret(None, "Passe au format double élimination", {}),
+            {"settings": {"format": "double"}},
+        )
+        self.assertEqual(
+            utterances("Bon, va voir les équipes puis montre-moi le planning"),
+            ["va voir les équipes", "montre-moi le planning"],
+        )
+
+        with self.assertRaisesRegex(ValueError, "rubrique"):
+            interpret(None, "montre-moi le planning ou le tableau", {})
+
+    def test_navigation_to_catalog_titles(self):
+        context = {
+            "inHub": True,
+            "tournaments": [
+                "Coupe Été",
+                "Coupe Été Junior",
+                "Open du Nord",
+                "Coupe Horizon",
+                "Format",
+                "Coupe 2026",
+            ],
+        }
+        for phrase, name in [
+            ("Ouvre la Coupe Été", "Coupe Été"),
+            ("Va dans le tournoi Open du Nord", "Open du Nord"),
+            ("Montre-moi Horizon", "Coupe Horizon"),
+            ("Va voir la Coupe Orizon", "Coupe Horizon"),
+            ("Ouvre le tournoi Format", "Format"),
+        ]:
+            self.assertEqual(interpret(None, phrase, context), {"openTournament": name})
+        for phrase in [
+            "Montre-moi le planning de la Coupe Été",
+            "Ouvre le tournoi Coupe Été sur l’onglet planning",
+        ]:
+            self.assertEqual(
+                interpret(None, phrase, context),
+                {"openTournament": "Coupe Été", "navigate": "Planning"},
+            )
+        for missing in ["Ouvre le tournoi Inconnu", "Ouvre Coupe 2025"]:
+            with self.assertRaisesRegex(ValueError, "correspond"):
+                interpret(None, missing, context)
+        with self.assertRaisesRegex(ValueError, "unique"):
+            interpret(None, "Ouvre Été", context)
+        with self.assertRaisesRegex(ValueError, "unique"):
+            interpret(
+                None, "Ouvre Coupe Été", {"tournaments": ["Coupe Été", "Coupe Été"]}
+            )
+        with self.assertRaisesRegex(ValueError, "unique"):
+            reconcile_edits(
+                {"openTournament": "Coupe Été"}, "Emmène-moi ailleurs", context
+            )
+
     def test_follow_rounds_navigation_and_full_series_number(self):
         context = {
             "matchCount": 150,

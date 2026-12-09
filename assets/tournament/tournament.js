@@ -158,7 +158,12 @@ const TourUI = (() => {
     refresh();
   };
   function showLibrary() {
-    library = true;
+    if (!library) {
+      library = true;
+      revision++;
+      if (VoiceDock.session !== null)
+        VoiceDock.send("context", { context: voiceContext() });
+    }
     window.ipc?.postMessage("tournament-path:");
     refresh();
   }
@@ -166,15 +171,16 @@ const TourUI = (() => {
     library = false;
     window.ipc?.postMessage("tournament-path:" + tour().name);
   }
-  function switchTour(id) {
-    if (id !== book.active && VoiceDock.session !== null) VoiceDock.cancel();
+  function switchTour(id, tab = "Tableau", fromVoice = false) {
+    if (!fromVoice && id !== book.active && VoiceDock.session !== null)
+      VoiceDock.cancel();
     book.active = id;
     showEditor();
     lane = "";
     teamFilter = "";
     matchPage = 0;
-    state.tourTab = "Tableau";
-    commit();
+    state.tourTab = tab;
+    commit(!fromVoice);
   }
   function go(tab) {
     state.tourTab = tab;
@@ -2301,6 +2307,7 @@ const TourUI = (() => {
         ? TournamentVoice.context(tour(), T)
         : { name: null, today: T.localDate(new Date()) }),
       revision,
+      inHub: library,
       tournaments: book.items.map((t) => t.name),
     };
   }
@@ -2487,20 +2494,91 @@ const TourUI = (() => {
         }
         return;
       }
-      if (!current && !command.create) throw Error("Aucun tournoi.");
-      if ("navigate" in command) {
-        const tab = command.navigate;
+      if ("navigate" in command || "openTournament" in command) {
+        const tab = command.navigate ?? "Tableau";
         if (
-          Object.keys(command).length !== 1 ||
-          !tabs.some(([name]) => name === tab)
+          !Object.keys(command).every((key) =>
+            ["navigate", "openTournament", "focus"].includes(key),
+          )
         )
           throw Error("Consigne non reconnue.");
-        if (library) showEditor();
-        go(tab);
-        $(".strip-scroll")?.scrollIntoView({ block: "nearest" });
-        acknowledge(session, sequence, tt(tab));
+        if (tab === "Tournois" && Object.keys(command).length === 1) {
+          showLibrary();
+          acknowledge(session, sequence, tt("Tournois"));
+          return;
+        }
+        if (!tabs.some(([name]) => name === tab))
+          throw Error("Consigne non reconnue.");
+        const focusSelectors = {
+          Planning: {
+            breaks: '[data-act="tn:break:new"]',
+            days: '[data-act="tn:day:new"]',
+            order: ".tn-plan-note",
+          },
+          Récompenses: {
+            prize: '[data-tv="prize"]',
+            awards: '[data-act="tn:award:new"]',
+            currency: '[data-choice="tn_currency"]',
+          },
+          Format: {
+            minutes: '[data-tv="minutes"]',
+            count: '[data-tv="count"]',
+            size: '[data-choice="tn_size"]',
+            game: '[data-choice="tn_game"]',
+            bo: '[data-choice="tn_bo"]',
+            reset: '[data-tt="reset"]',
+            groups: '[data-choice="tn_groups"]',
+            qualifiers: '[data-choice="tn_qualifiers"]',
+            heats: '[data-tv="heats"]',
+            killValue: '[data-tv="killValue"]',
+          },
+        };
+        let selector;
+        if ("focus" in command) {
+          if (!Object.hasOwn(focusSelectors[tab] || {}, command.focus))
+            throw Error("Consigne non reconnue.");
+          selector = focusSelectors[tab][command.focus];
+        }
+        if ("openTournament" in command) {
+          if (
+            typeof command.openTournament !== "string" ||
+            !command.openTournament.trim()
+          )
+            throw Error("Indiquez un nom de tournoi unique.");
+          switchTour(namedTournament(command.openTournament).id, tab, true);
+        } else {
+          if (!current) throw Error("Aucun tournoi.");
+          if (library && book.items.length > 1)
+            throw Error("Indiquez un nom de tournoi unique.");
+          if (library) showEditor();
+          go(tab);
+        }
+        const field = selector && $(selector);
+        const point =
+          field?.closest(".field, .tn-section") || $(".strip-scroll");
+        if (field) point.classList.add("tn-voice-changed");
+        point?.scrollIntoView({
+          block: "nearest",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth",
+        });
+        acknowledge(
+          session,
+          sequence,
+          [
+            command.openTournament,
+            tt(tab),
+            selector && !field
+              ? tt("Ce réglage est indisponible pour ce format.")
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
         return;
       }
+      if (!current && !command.create) throw Error("Aucun tournoi.");
       const { duplicate, export: output, needsDouble, ...edit } = command;
       if (output) {
         if (

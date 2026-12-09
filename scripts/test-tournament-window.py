@@ -180,6 +180,24 @@ def run(exe, root, out, resume):
                 expect(page.locator(".tn-catalog")).to_contain_text("Aucun tournoi.")
                 page.reload()
                 expect(page.locator(".tn-catalog")).to_contain_text("Aucun tournoi.")
+                # Keep the microphone session across a spoken catalog selection,
+                # then verify the next edit affects only the opened tournament.
+                page.evaluate("TourUI.createTournament('Coupe Atlas'); TourUI.createTournament('Coupe Nord'); TourUI.showLibrary()")
+                act("voice")
+                expect(page.locator("#voice-dock")).to_be_visible()
+                session_id = page.evaluate("VoiceDock.session")
+                page.evaluate("TourUI.applyVoice(VoiceDock.session,1,{openTournament:'Coupe Atlas',navigate:'Planning',focus:'breaks'})")
+                expect(page.locator("h1")).to_have_text("Coupe Atlas")
+                expect(page.get_by_role("tab",name="Planning",exact=True)).to_have_attribute("aria-selected","true")
+                expect(page.locator('.tn-voice-changed [data-act="tn:break:new"]')).to_be_visible()
+                page.evaluate("TourUI.applyVoice(VoiceDock.session,2,{settings:{minutes:19}})")
+                expect(page.locator('[data-tv="minutes"]')).to_have_value("19")
+                assert page.evaluate("JSON.parse(localStorage['rikai.tournaments.v1']).items.find(t=>t.name==='Coupe Nord').minutes") != 19
+                page.evaluate("TourUI.applyVoice(VoiceDock.session,3,{navigate:'Tournois'})")
+                expect(page.locator(".tn-catalog .tn-listrow")).to_have_count(2)
+                page.evaluate("TourUI.applyVoice(VoiceDock.session,4,{openTournament:'Coupe Nord'})")
+                expect(page.locator("h1")).to_have_text("Coupe Nord")
+                assert page.evaluate("VoiceDock.session") == session_id
                 assert not errors, errors
                 return
             expect(page.locator("h1")).to_have_text("Coupe Horizon")
