@@ -41,7 +41,11 @@ DESTINATIONS = (
     ("Planning", "breaks", r"pauses?|breaks?|intermissions?"),
     ("Planning", "days", r"journees?|jours?|dates?|days?"),
     ("Planning", "order", r"ordre (?:de passage|des matchs)|match order|running order"),
-    ("Récompenses", "prize", r"ca(?:sh|che) pri[sz]e|cagnotte|budget|prize pool"),
+    (
+        "Récompenses",
+        "prize",
+        r"ca(?:sh|che) pri[sz]e|ca(?:gn|gni|ny)ot+e|budget|prize pool",
+    ),
     (
         "Récompenses",
         "awards",
@@ -106,7 +110,7 @@ POLITE = re.compile(
     r"j ai besoin de|j ai envie de|j aimerais bien que|je souhaiterais|on (?:va|peut|pourrait)|que (?:tu|vous)|can you|could you|i (?:want|would like) to) )+"
 )
 MOVE = re.compile(
-    r"^(?:(?:m |me )?(?:va|vas|aller|allez|allons|passe[rz]?|emm[eè]ne[rz]?|amene[rz]?|conduis|"
+    r"^(?:(?:m |me )?(?:va|vas|aller|allez|allons|passe[rz]?|e[mn]mene[rz]?|amene[rz]?|conduis|"
     r"rends?|reviens|retourn(?:e[rz]?|ons|a)|revenir|retour|bascule[rz]?|accede[rz]?|"
     r"go(?: back)?|take|switch|head|return|back)(?: moi| nous| toi| me)? )"
 )
@@ -212,7 +216,9 @@ def navigation_command(text, context):
     request = POLITE.sub("", s)
     # Restrict acoustic repairs to the navigation verb, never a tournament name.
     request = re.sub(
-        r"^va(?:ch|sh)(?:[ei][ck]+(?: ?et|er|e)?|ez) ", "va checker ", request
+        r"^va\s*(?:t?ch|sh)(?:[ei](?:ck?|k|que?)|ez)(?:\s*(?:et|er|e))? ",
+        "va checker ",
+        request,
     )
     negative = re.match(
         r"^(?:(?:(?:surtout )?(?:ne |n |do not |don t |never ))?(?:m |me )?(?:va|vas|ouvre|affiche|montre|check|go|open|show) (?:surtout )?pas |(?:ne pas |do not |don t |never )(?:aller|ouvrir|go|open|show) )",

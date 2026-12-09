@@ -22,6 +22,8 @@ class SpokenEdits(unittest.TestCase):
             ("Va checker le planning", "Planning"),
             ("Vachik et le planning", "Planning"),
             ("Vachez le planing", "Planning"),
+            ("Vachèque le planigne", "Planning"),
+            ("Va tchèque le planning", "Planning"),
             ("Montre-moi la rubrique des récompenses", "Récompenses"),
             ("Jette un petit coup d’œil au tableau", "Tableau"),
             ("Montre-moi le bracket", "Tableau"),
@@ -34,6 +36,7 @@ class SpokenEdits(unittest.TestCase):
         for phrase, tab, focus in [
             ("Affiche les pauses", "Planning", "breaks"),
             ("Emmène-moi à la cagnotte", "Récompenses", "prize"),
+            ("Enmène-moi à la canyote.", "Récompenses", "prize"),
             ("Ouvre la taille des équipes", "Format", "size"),
             ("Va voir les minutes par manche", "Format", "minutes"),
         ]:
