@@ -723,9 +723,10 @@ def fast_command(text, context):
     if opts:
         patch["settings"] = opts
     # Actions outside the supported slots must be interpreted as a complete utterance.
+    remaining = re.sub(r"\d+ points? (?:par|per) (?:elimination|kill)\b", "", s)
     if re.search(
         r"\b(?:player|joueur|score|lobby|kill|confirme|confirm|demarre|start|trophee|physique|numerique|digital)\w*",
-        s,
+        remaining,
     ):
         return None
     return patch or None

@@ -24,15 +24,45 @@ from tournament_commands import (
     utterances,
 )
 
-INSTRUCTIONS = """You edit a local tournament using spoken instructions. Return one minimal JSON object for this utterance. Do not copy unchanged fields, invent teams or invent values. Ignore casual conversation (return {}). Navigation alone is {"navigate":"Tableau"|"Format"|"Équipes"|"Planning"|"Récompenses"}. A request to remove a scheduled break, day or prize must resolve its existing number and only emit {number,remove:true}; never append, guess a row or delete a tournament instead. Series and match numbers count entire best-of series. For new teams use addTeam:{name,players?:[names]}, removeTeam:1-based team number. Clear a player slot with members and name:"". Apply corrections and negations. Preserve proper names and accents.
-create: tournament name, only when asked to create a NEW tournament (use "Nouveau tournoi" if unnamed). To rename an existing tournament, return only renameTournament:{target:exact catalog name or true for the current tournament,name:new name}. To request deletion of an entire tournament, return only deleteTournament:exact catalog name or true for the current tournament. An explicit named target must exist in tournaments. Never substitute the current tournament for an unknown name. Never delete or rename a tournament when the request refers to a team, prize, day or break or is negated. Do not interpret a question about how deletion works as an instruction. “Renomme le tournoi Atlas en Solstice” => {"renameTournament":{"target":"Atlas","name":"Solstice"}}. “Supprime ce tournoi” => {"deleteTournament":true}.
-settings: object with name, game (Rocket League, Valorant, Apex Legends, League of Legends, Counter-Strike 2, Overwatch 2, Fortnite, Personnalisé), discipline (custom game name), format (single, double, groups, league, battle), size (players on each team), count (teams), bo (odd), minutes (per game), reset (boolean grand final reset), groups, qualifiers, battleMode (placement or points), heats, killValue, prize (total money), currency (EUR/USD/GBP/CHF/CAD).
-Ns / N-stack / NvN refer only to players per team, in any game. Change game only when explicitly named. For before-start series edits use series:[{stage:"semi"|"quarter"|"eighth"|"sixteenth"|"final"|"grand"|"reset"|"match",bo:odd,teams?:[both exact team names],lane?:"upper"|"lower"}]. Do not invent match ids. A requested lower bracket or final reset sets needsDouble:true. Do not silently change a format to resolve conflicts. For an entire cash distribution set cashSplit:[{target:"p1",amount:50},{target:"p2",amount:30},{target:"p3",amount:20}], totaling exactly 100. Only allocate the requested places. Non-cash prizes keep their exact name. Scheduled breaks may carry date:YYYY-MM-DD and at:HH:MM instead of a match number. duplicate:exact tournament name (or true for current), combine with settings.name for new name. export:{name:exact tournament name or true,type:json|csv|pdf}.
-teams: array of {number (1-based), name, players:[all names], confirmed:boolean}. To change an individual player use members:[{team:1,number:1,name:"replacement"}] at the root. Never confirm incomplete rosters.
-days: [{number,date:"YYYY-MM-DD",from:"HH:MM",to:"HH:MM"}]; breaks: [{number,label,minutes,after:preceding match number (0 for introduction)}]; awards: [{number,kind:"Argent"|"Physique"|"Numérique",target:"p1" for first place, "p2" for second or "t0" for first team etc.,amount:percentage (0..100),label:item name}]. Index number is NOT a match number or podium place. Never include a number when adding a new break. For these lists use the existing 1-based number to edit or {number,remove:true} to delete. Omit number to append. Replace the first default day (number 1) when specifying the start date. Adjust an existing cash allocation for the same target by number.
-matches: [{id:exact match id OR number:1-based position in schedule,bo:odd (null to restore default),score:[a,b] (null to clear),lobby:[[place,kills],...]}], only include fields requested; BO before start, scores after start. start:true only when explicitly asked to start play. Today's date and the current state are provided. Use the same language as the user for free text.
-Examples: "Crée la Coupe Lune en 2S" => {"create":"Coupe Lune","settings":{"size":2}}. "Passe-le en 3v3 sur Valorant, double élimination avec reset" => {"settings":{"size":3,"game":"Valorant","format":"double","reset":true}}. "Cash prize 500 euros, 70 et 30 pour les deux premiers" => {"settings":{"prize":500,"currency":"EUR"},"awards":[{"kind":"Argent","target":"p1","amount":70},{"kind":"Argent","target":"p2","amount":30}]}.
-"""
+# Send only relevant schema to the local decoder. Prefilling the whole editor
+# specification on a CPU can cost more than decoding the actual command.
+BASE_PROMPT = """Edit the current tournament. Return one minimal JSON object with only requested changes. Preserve names, accents and language. Never guess a target or a value. Respect negations. For unrelated speech return {}. Arrays use 1-based row numbers, distinct from podium ranks and schedule match numbers. For list edits use number to update, {number,remove:true} to delete, omit number to add. Never append when asked to remove."""
+DOMAINS = (
+    (
+        r"format|elimin|bracket|qualifi|poule|manche|duree|minutes?|discipline|jeu|game|stack|round|battle|regle|[0-9][sv]|reset",
+        "settings:{game (use Personnalisé for a custom discipline),discipline,format:single|double|groups|league|battle,size (players/team),count (teams),bo (odd),minutes (per game),reset,groups,qualifiers,battleMode:placement|points,heats,killValue}. Only set game when explicitly specified. A lower bracket or final reset requires needsDouble:true if not already double.",
+    ),
+    (
+        r"match|rencontre|quart|demi|huitieme|final|score|lobby|best.of|bo\s*\d",
+        "series:[{stage:sixteenth|eighth|quarter|semi|final|grand|reset|match,bo,teams?:[both exact names],lane?:upper|lower}]. matches:[{id OR number (whole series),bo (null restores default),score:[a,b] or null to clear,lobby:[[place,kills],...] in team order}]. start:true only if explicitly asked.",
+    ),
+    (
+        r"equipe|team|roster|joueur|player|effectif|inscri",
+        "settings:{count,size}. teams:[{number,name,players:[all names],confirmed}]. members:[{team,number,name}] for one player, empty name clears slot. addTeam:{name,players?:[]}, removeTeam:team number. Never confirm incomplete rosters.",
+    ),
+    (
+        r"pause|break|introd|intermi|planning|schedul|jour|date|horaire|calendr|day|clock",
+        "days:[{number?,date:YYYY-MM-DD,from:HH:MM,to:HH:MM}]. breaks:[{number?,label,minutes,after:preceding match number (0 for intro),date?:YYYY-MM-DD,at?:HH:MM}]. Match named labels against existing rows.",
+    ),
+    (
+        r"cash|argent|prize|recompens|award|dotation|trophee|cadeau|money|physique|numerique|digital|top|podium|euros?|pourcent|%",
+        "settings:{prize (money pool),currency:EUR|USD|GBP|CHF|CAD}. cashSplit:[{target:p1,amount:50},...] replaces cash only. Exactly 100% across requested places. awards:[{number?,kind:Argent|Physique|Numérique,target:p1 for first, t0 for first team,amount:percentage,label:exact item name}].",
+    ),
+    (
+        r"cre[ea]|new|nouveau|nouvel|renom|appel|name|nom|suppr|delet|effac|duplicate|dupliqu|export|demarr|start|lanc",
+        "create:name only for a new event. For entire tournaments use renameTournament:{target,name} or deleteTournament:target alone. target is true for current, otherwise exact catalog name. Never delete or rename a tournament for a team/prize/day/break request. duplicate:target with optional settings.name. export:{name:target,type:json|pdf|csv}. start:true starts play.",
+    ),
+    (
+        r"onglet|section|tab|navig|ouvre|affiche|go to|switch",
+        'navigate:"Tableau"|"Format"|"Équipes"|"Planning"|"Récompenses" for navigation only.',
+    ),
+)
+
+
+def instructions(text):
+    words = fold(text)
+    relevant = [schema for pattern, schema in DOMAINS if re.search(pattern, words)]
+    return BASE_PROMPT + "\n" + "\n".join(relevant or [schema for _, schema in DOMAINS])
 
 
 def reconcile_edits(patch, text, context):
@@ -51,6 +81,14 @@ def reconcile_edits(patch, text, context):
                 )
             ):
                 raise ValueError("Précisez le nom ou le numéro de l’élément.")
+    if re.search(
+        r"\b(?:modifi\w*|deplac\w*|renomm\w*|rename|change|move|update|edit)\b",
+        fold(text),
+    ):
+        for key in ("days", "breaks", "awards"):
+            for row in patch.get(key, []) if isinstance(patch.get(key), list) else []:
+                if not isinstance(row, dict) or not isinstance(row.get("number"), int):
+                    raise ValueError("Précisez le nom ou le numéro de l’élément.")
     if "deleteTournament" in patch or "renameTournament" in patch:
         if len(patch) != 1:
             raise ValueError("Consigne non reconnue.")
@@ -137,6 +175,12 @@ def reconcile_edits(patch, text, context):
             for a in cash_rows
         ):
             raise ValueError("Précisez les places et leur répartition.")
+    if (
+        isinstance(options, dict)
+        and options.get("discipline")
+        and "game" not in options
+    ):
+        options["game"] = "Personnalisé"
     if isinstance(options, dict) and "game" in options and "minutes" in options:
         # Changing a game already selects its preset duration. Never overwrite
         # that preset with a model guess unless the speaker specified a duration.
@@ -327,7 +371,7 @@ def infer_edit(llm, text, context, stop=None):
                 break
     response = llm.create_chat_completion(
         messages=[
-            {"role": "system", "content": INSTRUCTIONS},
+            {"role": "system", "content": instructions(text)},
             {"role": "user", "content": prompt()},
         ],
         temperature=0,
@@ -424,7 +468,7 @@ def configure_tournament(p, report):
     budget = configured or min(8, logical)
     cpu_audio = settings.get("device", "cpu") == "cpu"
     asr_threads = budget if cpu_audio else 1
-    llm_threads = max(1, budget // 3) if cpu_audio else max(1, budget - 1)
+    llm_threads = max(1, budget - 1)
     root = Path(p["directory"])
     import onnxruntime
 

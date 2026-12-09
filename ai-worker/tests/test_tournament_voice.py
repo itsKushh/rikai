@@ -140,6 +140,20 @@ class SpokenEdits(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Précisez"):
             interpret(None, "retire la pause absente", {"breaks": [{"label": "Pause"}]})
 
+    def test_group_settings_and_lobby_rules(self):
+        for phrase, settings in [
+            ("4 poules et 2 qualifiés par poule", {"groups": 4, "qualifiers": 2}),
+            ("set 3 points per kill", {"killValue": 3}),
+            ("6 manches en battle royale", {"format": "battle", "heats": 6}),
+        ]:
+            self.assertEqual(interpret(None, phrase, {}), {"settings": settings})
+        with self.assertRaisesRegex(ValueError, "Précisez"):
+            reconcile_edits(
+                {"breaks": [{"label": "Nouvelle", "minutes": 3}]},
+                "Déplace la pause technique",
+                {"breaks": [{"label": "Pause technique"}]},
+            )
+
     def test_slow_decoder_does_not_apply_behind_the_next_command(self):
         from concurrent.futures import Future, ThreadPoolExecutor
         from threading import Event
