@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tournament_dialogue import (
@@ -10,7 +10,7 @@ from tournament_dialogue import (
     CHOOSE_TOUR,
     TournamentDialogue,
 )
-from tournament_voice import direct_command, reconcile_edits
+from tournament_voice import direct_command, infer_edit, reconcile_edits
 
 
 class Conversation(unittest.TestCase):
@@ -176,6 +176,44 @@ class Conversation(unittest.TestCase):
             self.ctx,
         )
         self.assertEqual(result, {})  # already fifteen, correction is idempotent
+
+    def test_same_semantic_operation_uses_the_current_confirmed_field(self):
+        self.infer = lambda text, context: infer_edit(None, text, context)
+        phrase = "Tout compte fait, on va prendre le double de ce qu’on vient de dire."
+        with patch(
+            "tournament_voice.decode_object", return_value={"op": "multiply", "by": 2}
+        ) as decode:
+            self.say("Mets la cagnotte à 350 euros.")
+            self.say(phrase)
+            self.assertEqual(self.commits[-1], {"settings": {"prize": 700}})
+            self.say("Mets sept minutes par manche.")
+            self.say(phrase)
+            self.assertEqual(self.commits[-1], {"settings": {"minutes": 14}})
+            self.assertEqual(decode.call_count, 2)
+            for unsafe in (
+                {"settings": {"format": "double"}},
+                {"op": "divide", "by": 0},
+                {"op": "add", "by": False},
+            ):
+                decode.return_value = unsafe
+                with self.assertRaises(ValueError):
+                    self.say(phrase)
+            decode.return_value = {}
+            self.say(phrase)
+            self.assertEqual(self.ctx["settings"]["minutes"], 14)
+
+    def test_new_subject_can_leave_previous_quantity(self):
+        self.say("Mets sept minutes par manche.")
+        model = Mock()
+        model.tokenize.return_value = []
+        self.infer = lambda text, ctx: infer_edit(model, text, ctx)
+        with patch(
+            "tournament_voice.decode_object",
+            side_effect=[{"other": True}, {"navigate": "Équipes"}],
+        ) as decode:
+            self.say("Où puis-je retrouver ceux qui participent ?")
+            self.assertEqual(self.commits[-1], {"navigate": "Équipes"})
+            self.assertEqual(decode.call_count, 2)
 
     def test_read_only_model_output_cannot_mutate_an_event(self):
         with self.assertRaises(ValueError):

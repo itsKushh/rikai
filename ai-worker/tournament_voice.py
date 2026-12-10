@@ -1,6 +1,7 @@
 """Turn completed microphone utterances into validated edits in the tournament editor."""
 
 import json
+import math
 import os
 import re
 import time
@@ -404,8 +405,112 @@ def interpret(llm, text, context):
     return infer_edit(llm, text, context)
 
 
+def decode_object(llm, system, prompt, stop, max_tokens):
+    response = llm.create_chat_completion(
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0,
+        max_tokens=max_tokens,
+        stream=stop is not None,
+        response_format={"type": "json_object"},
+    )
+    if stop is None:
+        choice = response["choices"][0]
+        content, finish = choice["message"]["content"], choice["finish_reason"]
+    else:
+        pieces, finish = [], None
+        with closing(response) as stream:
+            for chunk in stream:
+                if stop.is_set():
+                    raise ValueError("Analyse trop longue. Reformulez cette consigne.")
+                choice = chunk["choices"][0]
+                pieces.append(choice["delta"].get("content") or "")
+                finish = choice["finish_reason"]
+        content = "".join(pieces)
+    if finish != "stop":
+        raise ValueError("Consigne trop longue. Dictez-la en deux phrases.")
+    patch = json.loads(content)
+    if not isinstance(patch, dict):
+        raise ValueError("Consigne non reconnue.")
+    return patch
+
+
+QUANTITY_PROMPT = """Decide whether the speaker is revising the one quantity described below. Use the meaning of the whole sentence in its language. A reference to the previous amount or duration refers to that quantity. For a numerical change return {"op":"set|add|subtract|multiply|divide","by":number}, choosing one operation. 'by' is the operand, in the given unit, not the computed result. If the speaker refers to a different subject, asks a question about information, or requests additional edits, return {"other":true}. If a quantity change is intended but unclear, return {"ask":"short question in the speaker's language"}. Return {} for negated requests and unrelated conversation."""
+
+
+def quantity_reference(text, context):
+    turns = context.get("recentTurns")
+    if (
+        not turns
+        or context.get("readOnly")
+        or context.get("clarification")
+        or context.get("inHub")
+    ):
+        return None
+    spoken = fold(text)
+    if any(re.search(pattern, spoken) for pattern, _ in DOMAINS):
+        return None  # An explicitly named topic uses the full editor schema.
+    action = turns[-1]["applied"]
+    if set(action) != {"settings"}:
+        return None
+    keys = set(action["settings"]) - {"currency"}
+    if len(keys) != 1:
+        return None
+    field = keys.pop()
+    settings = context.get("settings", {})
+    value = settings.get(field)
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return None
+    return {
+        "field": field,
+        "value": value,
+        "unit": settings.get("currency", "EUR") if field == "prize" else field,
+        "previous": turns[-1]["said"],
+        "tab": context.get("tab"),
+    }
+
+
+def apply_quantity(reply, ref):
+    if not reply or reply == {"other": True} or "ask" in reply:
+        return reply
+    operand = reply.get("by")
+    if (
+        set(reply) != {"op", "by"}
+        or type(operand) not in (int, float)
+        or not -(2**53) <= operand <= 2**53
+    ):
+        raise ValueError("Précisez la modification souhaitée.")
+    value = ref["value"]
+    match reply["op"]:
+        case "set":
+            value = operand
+        case "add":
+            value += operand
+        case "subtract":
+            value -= operand
+        case "multiply":
+            value *= operand
+        case "divide" if operand != 0:
+            value /= operand
+        case _:
+            raise ValueError("Précisez la modification souhaitée.")
+    if not math.isfinite(value):
+        raise ValueError("Précisez la modification souhaitée.")
+    return {"settings": {ref["field"]: value}}
+
+
 def infer_edit(llm, text, context, stop=None):
     # Budget context by tokens, trimming arrays at item boundaries before decoding.
+    reference = quantity_reference(text, context)
+    if reference:
+        request = json.dumps(reference, ensure_ascii=False) + "\nInstruction: " + text
+        reply = apply_quantity(
+            decode_object(llm, QUANTITY_PROMPT, request, stop, 90), reference
+        )
+        if reply != {"other": True}:
+            return reconcile_edits(reply, text, context)
     original = context
     context = dict(context)
     if context.get("readOnly"):
@@ -466,34 +571,13 @@ def infer_edit(llm, text, context, stop=None):
             if value is biggest:
                 context[key] = value[: len(value) // 2]
                 break
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": instructions(text, context)},
-            {"role": "user", "content": prompt()},
-        ],
-        temperature=0,
-        max_tokens=80 if context.get("readOnly") else 512,
-        stream=stop is not None,
-        response_format={"type": "json_object"},
+    patch = decode_object(
+        llm,
+        instructions(text, context),
+        prompt(),
+        stop,
+        80 if context.get("readOnly") else 512,
     )
-    if stop is None:
-        choice = response["choices"][0]
-        content, finish = choice["message"]["content"], choice["finish_reason"]
-    else:
-        pieces, finish = [], None
-        with closing(response) as stream:
-            for chunk in stream:
-                if stop.is_set():
-                    raise ValueError("Analyse trop longue. Reformulez cette consigne.")
-                choice = chunk["choices"][0]
-                pieces.append(choice["delta"].get("content") or "")
-                finish = choice["finish_reason"]
-        content = "".join(pieces)
-    if finish != "stop":
-        raise ValueError("Consigne trop longue. Dictez-la en deux phrases.")
-    patch = json.loads(content)
-    if not isinstance(patch, dict):
-        raise ValueError("Consigne non reconnue.")
     return reconcile_edits(patch, text, original)
 
 
