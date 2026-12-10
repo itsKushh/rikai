@@ -288,8 +288,7 @@ class TournamentDialogue:
             last = self.turns[-1]["applied"] if self.turns else {}
             patch = None
             pending = self.pending
-            self.pending = None
-            previous_rest, self.rest = self.rest, []
+            previous_rest = list(self.rest)
             if pending:
                 if pending["kind"] == "tour":
                     try:
@@ -300,7 +299,6 @@ class TournamentDialogue:
                     except ValueError:
                         name = None
                     if not name:
-                        self.pending, self.rest = pending, previous_rest
                         feedback(CHOOSE_TOUR)
                         return
                     patch = {"openTournament": name}
@@ -322,6 +320,18 @@ class TournamentDialogue:
                     patch = infer(text, rich)
                 # Resume the earlier utterance before any further clauses in the reply.
                 clauses.extendleft(reversed(previous_rest))
+            # Comparative or alternative amounts require interpreting the full
+            # sentence. The absolute-amount shortcut would drop its qualifier.
+            if patch is None and (cash_focus(ctx, last) or CASH.search(numbers(text))):
+                spoken = numbers(text)
+                if MONEY.search(spoken) and (
+                    len(MONEY.findall(spoken)) > 1
+                    or re.search(
+                        r"\b(?:de plus|de moins|au lieu|en plus|en moins|more|less|instead of|ajoute|retire|augmente|baisse)\b",
+                        spoken,
+                    )
+                ):
+                    patch = infer(text, rich)
             if patch is None:
                 try:
                     patch = cash_edit(text, ctx, last)
@@ -340,6 +350,9 @@ class TournamentDialogue:
                 if patch is None:
                     patch = infer(text, rich)
             if not patch:
+                if pending:
+                    feedback(pending.get("question", CHOOSE_TOUR))
+                    return
                 feedback("Aucune modification.")
                 continue
             if "ask" in patch:
@@ -373,4 +386,6 @@ class TournamentDialogue:
             updated = send(text, patch, ctx)
             if updated is None:
                 return
+            self.pending = None
+            self.rest = []
             self.remember(text, patch, updated)

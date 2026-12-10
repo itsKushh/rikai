@@ -81,6 +81,10 @@ class Conversation(unittest.TestCase):
         self.say("Mets 100 euros à répartir entre le top 1 et le top 2")
         self.assertEqual(self.feedback[-1], CHOOSE_SPLIT)
         self.assertNotIn("prize", self.ctx["settings"])
+        with self.assertRaises(ValueError):
+            self.say("80/30")
+        self.assertNotIn("prize", self.ctx["settings"])
+        self.assertEqual(self.chat.pending["question"], CHOOSE_SPLIT)
         self.say("70/30")
         self.assertEqual(self.ctx["settings"]["prize"], 100)
         self.assertEqual([a["amount"] for a in self.ctx["awards"]], [70, 30])
