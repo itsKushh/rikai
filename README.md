@@ -80,6 +80,8 @@ Le bouton micro ouvre la bulle de dictée en bas à droite. Son indicateur suit 
 
 La dictée affiche l’onglet concerné et fait défiler le tableau jusqu’à la rencontre modifiée. Depuis la liste des tournois, dites « Ouvre la Coupe Atlas » ou « Montre-moi le planning de la Coupe Atlas ». Le micro reste actif. Dans le tournoi, essayez « Va voir dans les équipes », « Va check le planning », « Tous les huitièmes en BO1 » ou « Dans les pauses, retire Introduction du tournoi ». « Retourne à la liste des tournois » rouvre le hub. Si plusieurs pauses portent le même nom, précisez leur numéro.
 
+La bulle garde en mémoire les quatre dernières consignes appliquées au tournoi pendant la dictée. Après « Mets 1 000 euros sur le podium en parts décroissantes », dites « Finalement, mets plutôt 100 euros entre le top 1 et le top 2 seulement ». Les places restantes conservent leurs proportions, soit 62,50 € et 37,50 €. « 70/30 » change ensuite la répartition. Depuis le hub, demandez à voir les équipes puis répondez au choix du tournoi par son nom. Changer de tournoi ou terminer la dictée efface le contexte précédent.
+
 **Planning** numérote les séries dans l’ordre de passage. Un BO7 qui se termine 4–2 occupe un seul numéro et dure six manches. Le planning répartit les rencontres et les pauses dans vos journées en supposant un seul terrain. **Récompenses** attribue un lot ou une part du cash prize par place ou par équipe. Le tournoi est enregistré sur ce PC. Le menu d’export permet d’en conserver une copie complète en JSON, ou de partager le planning en CSV et PDF.
 
 ## Modèles et accélération

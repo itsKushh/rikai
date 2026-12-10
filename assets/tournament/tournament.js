@@ -157,6 +157,11 @@ const TourUI = (() => {
     save(publishContext);
     refresh();
   };
+  function tabChanged() {
+    revision++;
+    if (VoiceDock.session !== null)
+      VoiceDock.send("context", { context: voiceContext() });
+  }
   function showLibrary() {
     if (!library) {
       library = true;
@@ -172,8 +177,6 @@ const TourUI = (() => {
     window.ipc?.postMessage("tournament-path:" + tour().name);
   }
   function switchTour(id, tab = "Tableau", fromVoice = false) {
-    if (!fromVoice && id !== book.active && VoiceDock.session !== null)
-      VoiceDock.cancel();
     book.active = id;
     showEditor();
     lane = "";
@@ -1082,6 +1085,8 @@ const TourUI = (() => {
         draft.voice.session,
         draft.voice.sequence,
         tt("Suppression annulée."),
+        false,
+        false,
       );
     draft = null;
     delete dialog.dataset.formId;
@@ -2132,6 +2137,7 @@ const TourUI = (() => {
     }
     if (op === "teams" || op === "prizes") {
       go(op === "teams" ? "Équipes" : "Récompenses");
+      tabChanged();
       return;
     }
     if (op === "prev" || op === "next") {
@@ -2248,8 +2254,7 @@ const TourUI = (() => {
       return;
     const item = T.fresh(name.trim(), false, tt("Équipe"));
     book.items.push(item);
-    switchTour(item.id);
-    go("Format");
+    switchTour(item.id, "Format");
   }
 
   function deleteTournament(d) {
@@ -2303,11 +2308,13 @@ const TourUI = (() => {
   }
   function voiceContext() {
     return {
-      ...(tour()
+      ...(!library && tour()
         ? TournamentVoice.context(tour(), T)
         : { name: null, today: T.localDate(new Date()) }),
       revision,
       inHub: library,
+      tournamentId: library ? null : tour()?.id,
+      tab: library ? null : state.tourTab,
       tournaments: book.items.map((t) => t.name),
     };
   }
@@ -2324,9 +2331,15 @@ const TourUI = (() => {
     pendingChange = null;
     if (approved)
       applyVoice(session, sequence, pending.command, pending.revision, true);
-    else acknowledge(session, sequence, tt("Format conservé."));
+    else acknowledge(session, sequence, tt("Format conservé."), false, false);
   }
-  function acknowledge(session, sequence, feedback, retry = false) {
+  function acknowledge(
+    session,
+    sequence,
+    feedback,
+    retry = false,
+    applied = true,
+  ) {
     window.ipc?.postMessage(
       "tournament-applied:" +
         JSON.stringify({
@@ -2334,7 +2347,7 @@ const TourUI = (() => {
           sequence,
           feedback,
           retry,
-          context: voiceContext(),
+          context: { ...voiceContext(), applied },
         }),
     );
   }
@@ -2431,6 +2444,7 @@ const TourUI = (() => {
         sequence,
         approved ? tt("Le tournoi a changé. Répétez la consigne.") : "",
         !approved,
+        false,
       );
       return;
     }
@@ -2764,7 +2778,14 @@ const TourUI = (() => {
         details.push(item.teams[member.team - 1].name + " · " + member.name);
       feedback = [item.name, ...details].join(" · ");
     } catch (error) {
-      feedback = tournamentIssue(error.message);
+      acknowledge(
+        session,
+        sequence,
+        tournamentIssue(error.message),
+        false,
+        false,
+      );
+      return;
     }
     acknowledge(session, sequence, feedback);
   }
@@ -2784,6 +2805,7 @@ const TourUI = (() => {
   }
   return {
     page,
+    tabChanged,
     showLibrary,
     nativeFormAction,
     pane,

@@ -195,7 +195,9 @@ function strip(key, items) {
   );
 }
 function setTab(button) {
+  const changed = state.tourTab !== button.dataset.name;
   state.tourTab = button.dataset.name;
+  if (changed) TourUI.tabChanged();
   const bar = button.closest("[role=tablist]");
   for (const tab of $$("[role=tab]", bar)) {
     tab.setAttribute("aria-selected", tab === button);

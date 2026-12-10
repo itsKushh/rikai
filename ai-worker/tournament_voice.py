@@ -4,17 +4,16 @@ import json
 import os
 import re
 import time
-from threading import Event
 from collections import deque
-from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Event
 
-from tournament_actions import editor_command, removal_requested
-from tournament_navigation import words as navigation_words
 from live import Track, open_whisper
 from processing import french_glossary, open_summary_model
 from resources import apply_limits
+from tournament_actions import editor_command, removal_requested
 from tournament_commands import (
     TOP,
     fast_command,
@@ -22,8 +21,9 @@ from tournament_commands import (
     grounded_management,
     item_command,
     numbers,
-    utterances,
 )
+from tournament_dialogue import TournamentDialogue
+from tournament_navigation import words as navigation_words
 
 # Send only relevant schema to the local decoder. Prefilling the whole editor
 # specification on a CPU can cost more than decoding the actual command.
@@ -60,14 +60,78 @@ DOMAINS = (
 )
 
 
-def instructions(text):
-    words = fold(text)
+def instructions(text, context=None):
+    context = context or {}
+    dialogue = """ Interpret the latest speaker's meaning in context. The screen and current values are authoritative. Recent turns are completed actions: resolve references from them, never repeat old actions. A clarification contains the unresolved request; use the new reply to complete it. If the intended setting, object, or value is unclear, return {"ask":"one short question in the speaker's language"} alone. Never invent a value. Natural requests to see who is involved, when people play, or what they win are read-only navigation to Équipes, Planning, or Récompenses."""
+    if context.get("readOnly"):
+        return 'Choose the tournament tab the user wants to see. Tableau = matches, Format = rules, Équipes = who participates, Planning = times, Récompenses = winnings, Tournois = event list. Return {"navigate":"exact tab name"} or {"ask":"short question in the user language"} if unclear.'
+    recent = context.get("recentTurns", [])
+    words = fold(
+        " ".join(
+            (
+                text,
+                context.get("tab") or "",
+                recent[-1]["said"] if recent else "",
+                context.get("clarification", {}).get("request", ""),
+            )
+        )
+    )
     relevant = [schema for pattern, schema in DOMAINS if re.search(pattern, words)]
-    return BASE_PROMPT + "\n" + "\n".join(relevant or [schema for _, schema in DOMAINS])
+    return (
+        BASE_PROMPT
+        + dialogue
+        + "\n"
+        + "\n".join(
+            dict.fromkeys(
+                [DOMAINS[-1][1], *(relevant or [schema for _, schema in DOMAINS])]
+            )
+        )
+    )
 
 
 def reconcile_edits(patch, text, context):
     """Preserve explicit amounts and resolve references against the actual lists."""
+    if patch.get("navigate") == "Equipes":
+        patch["navigate"] = "Équipes"
+    if (
+        not context.get("readOnly")
+        and isinstance(patch.get("settings"), dict)
+        and "minutes" in patch["settings"]
+    ):
+        # Small local models sometimes add the old duration to a replacement.
+        # Ground a simple, explicit duration in the words the speaker used.
+        spoken = numbers(text)
+        duration = re.search(
+            r"\b(?:(1|3) quarts? d[' ]heure|(?:1 )?demi[- ]heure|(\d+) minutes?)\b",
+            spoken,
+        )
+        if (
+            duration
+            and not re.search(
+                r"\b(?:plus|moins|ajout|retir|de plus|de moins|another|extra|pas|sans)\b",
+                spoken,
+            )
+            and len(re.findall(r"heure|minute", spoken)) == 1
+        ):
+            patch["settings"]["minutes"] = (
+                int(duration[1]) * 15
+                if duration[1]
+                else int(duration[2])
+                if duration[2]
+                else 30
+            )
+    if "ask" in patch:
+        question = patch["ask"]
+        if (
+            set(patch) != {"ask"}
+            or not isinstance(question, str)
+            or not 1 <= len(question.strip()) <= 220
+            or not question.isprintable()
+        ):
+            raise ValueError("Consigne non reconnue.")
+        return {"ask": question.strip()}
+    if context.get("readOnly") and not set(patch) <= {"navigate", "focus"}:
+        raise ValueError("Précisez la rubrique à afficher.")
     if "openTournament" in patch:
         name = patch["openTournament"]
         if (
@@ -344,22 +408,43 @@ def infer_edit(llm, text, context, stop=None):
     # Budget context by tokens, trimming arrays at item boundaries before decoding.
     original = context
     context = dict(context)
+    if context.get("readOnly"):
+        context = {
+            key: context[key]
+            for key in (
+                "tab",
+                "name",
+                "inHub",
+                "readOnly",
+                "recentTurns",
+                "clarification",
+            )
+            if key in context
+        }
     # Rich participant/match context is only needed for a reference to one of them.
+    reference_text = " ".join(
+        (
+            text,
+            context.get("tab") or "",
+            context.get("clarification", {}).get("request", ""),
+            *(turn["said"] for turn in context.get("recentTurns", [])[-1:]),
+        )
+    )
     named = any(
-        str(name).casefold() in text.casefold()
+        str(name).casefold() in reference_text.casefold()
         for name in context.get("teams", [])
         if name
     )
     reference = re.search(
         r"joueur|player|roster|jugador|игрок|選手|选手|équipe|team|equipo|команд|チーム|队",
-        text,
+        reference_text,
         re.I,
     )
     if not named and not reference:
         context.pop("rosters", None)
     if not named and not re.search(
         r"match|rencontre|final|bracket|série|score|lobby|manche|partido|матч|финал|試合|決勝|比赛|决赛|[UL]\d+-",
-        text,
+        reference_text,
         re.I,
     ):
         context.pop("matches", None)
@@ -383,11 +468,11 @@ def infer_edit(llm, text, context, stop=None):
                 break
     response = llm.create_chat_completion(
         messages=[
-            {"role": "system", "content": instructions(text)},
+            {"role": "system", "content": instructions(text, context)},
             {"role": "user", "content": prompt()},
         ],
         temperature=0,
-        max_tokens=512,
+        max_tokens=80 if context.get("readOnly") else 512,
         stream=stop is not None,
         response_format={"type": "json_object"},
     )
@@ -466,7 +551,7 @@ class CommandTrack(Track):
         text = payload["text"]
         if text:
             report("Écoute en direct", live={"text": text})
-            config["commands"].extend(utterances(text))
+            config["commands"].append(text)
 
 
 def configure_tournament(p, report):
@@ -529,64 +614,69 @@ def configure_tournament(p, report):
         )
         return llm
 
-    def apply_command(sequence, text):
-        nonlocal context, model
-        # The user can also edit the tournament while the microphone is open.
+    dialogue = TournamentDialogue()
+    command_id = 0
+
+    def current():
+        nonlocal context
         snapshot = root.parent / "editor-context.json"
         if snapshot.is_file():
             manual = json.loads(snapshot.read_text(encoding="utf-8"))
             if manual.get("revision", -1) > context.get("revision", -1):
                 context = manual
+                dialogue.observe(context, manual=True)
                 config["hotwords"] = hotwords()
-        for _ in range(2):
-            try:
-                patch = direct_command(text, context)
-                if patch is None:
-                    report("Configuration vocale", live={"thinking": text})
-                    if model is None:
-                        model = loading.submit(load_model)
-                    patch = bounded_inference(
-                        loading, model, text, context, lambda: seq > sequence
-                    )
-            except ValueError as error:
-                report("Configuration vocale", live={"feedback": str(error)})
-                return
-            if not patch:
-                report(
-                    "Configuration vocale", live={"feedback": "Aucune modification."}
-                )
-                return
-            report(
-                "Configuration vocale",
-                live={
-                    "sequence": sequence,
-                    "command": patch,
-                    "revision": context.get("revision"),
-                },
-            )
-            ack = root.parent / ("applied-" + str(sequence) + ".json")
-            held = root.parent / f"pending-{sequence}"
-            deadline = time.monotonic() + 20
-            while not ack.is_file():
-                if held.is_file():
-                    deadline = time.monotonic() + 20
-                elif time.monotonic() >= deadline:
-                    raise RuntimeError("Le tableau n’a pas confirmé la modification.")
-                time.sleep(0.025)
-            context = json.loads(ack.read_text(encoding="utf-8"))
-            config["hotwords"] = hotwords()
-            ack.unlink()
-            held.unlink(missing_ok=True)
-            if not context.pop("retry", False):
-                return
+        return context
+
+    def feedback(message):
+        report("Configuration vocale", live={"feedback": message})
+
+    def send(text, patch, before):
+        nonlocal context, command_id
+        command_id += 1
         report(
             "Configuration vocale",
-            live={"feedback": "Le tournoi a changé. Répétez la consigne."},
+            live={
+                "sequence": command_id,
+                "command": patch,
+                "revision": before.get("revision"),
+            },
         )
+        ack = root.parent / f"applied-{command_id}.json"
+        held = root.parent / f"pending-{command_id}"
+        deadline = time.monotonic() + 20
+        while not ack.is_file():
+            if held.is_file():
+                deadline = time.monotonic() + 20
+            elif time.monotonic() >= deadline:
+                raise RuntimeError("Le tableau n’a pas confirmé la modification.")
+            time.sleep(0.025)
+        context = json.loads(ack.read_text(encoding="utf-8"))
+        config["hotwords"] = hotwords()
+        ack.unlink()
+        held.unlink(missing_ok=True)
+        if context.pop("retry", False):
+            dialogue.observe(context, manual=True)
+            raise ValueError("Le tournoi a changé. Répétez la consigne.")
+        return context if context.pop("applied", False) else None
+
+    def apply_command(transcript):
+        def infer(text, rich):
+            nonlocal model
+            report("Configuration vocale", live={"thinking": text})
+            if model is None:
+                model = loading.submit(load_model)
+            # The next phrase may depend on this answer. Give an in-flight
+            # semantic turn its full budget even if the speaker keeps talking.
+            return bounded_inference(loading, model, text, rich, lambda: False)
+
+        try:
+            dialogue.run(transcript, current, direct_command, infer, send, feedback)
+        except ValueError as error:
+            feedback(str(error))
 
     # Each utterance is interpreted against the editor's last accepted state.
     # ASR never delays dispatch of an already-decoded command or its acknowledgement.
-    seq = 0
     pending = deque()
     heartbeat = time.monotonic()
     with (
@@ -599,10 +689,7 @@ def configure_tournament(p, report):
             finished = (root / "finalise").exists()
             worked = track.step(engine, config, finished, report)
             while config["commands"]:
-                seq += 1
-                pending.append(
-                    pool.submit(apply_command, seq, config["commands"].popleft())
-                )
+                pending.append(pool.submit(apply_command, config["commands"].popleft()))
             while pending and pending[0].done():
                 pending.popleft().result()
             if finished and not worked and not pending:

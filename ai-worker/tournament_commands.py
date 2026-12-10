@@ -73,8 +73,20 @@ NUM_PATTERN = re.compile(
 
 
 def numbers(text):
-    return NUM_PATTERN.sub(
+    result = NUM_PATTERN.sub(
         lambda m: str(NUM[m[0]]), fold(text).replace("pour cent", "%")
+    )
+
+    result = re.sub(
+        r"\b(?:(\d+)[ -])?(?:mille|thousand)\b",
+        lambda m: str(int(m[1] or 1) * 1000),
+        result,
+    )
+    # Combine spoken components (« mille deux cents », « deux cent cinquante »).
+    return re.sub(
+        r"\b(\d+000|\d00)(?:[ -](\d00))?[ -](\d{1,2}|\d00)\b",
+        lambda m: str(sum(int(n or 0) for n in m.groups())),
+        result,
     )
 
 
@@ -172,7 +184,7 @@ def cash_command(s, context):
         tops = list(range(1, tops[0] + 1))
     unequal = bool(
         re.search(
-            r"non[ -]?(?:equitable|egal)|inegal|degress|decroiss|plus que|unequal|descending|weighted|more than",
+            r"non[ -]?(?:equitable|egal)|in[ei]quitable|inegal|degress|decroiss|plus que|unequal|descending|weighted|more than",
             s,
         )
     )
@@ -783,7 +795,7 @@ def utterances(text):
     # silence following a real command. Never send that tail to the LLM.
     # Do not queue an isolated politeness filler ahead of the actual request.
     text = re.sub(
-        r"^(?:(?:ok(?:ay)?|bon|alors|ensuite|maintenant|please|merci|s[’']il (?:te|vous) pla[iî]t)\s*,\s*)+",
+        r"^(?:(?:ok(?:ay)?|bon|alors|en fait|eh bien|finalement|actually|ensuite|maintenant|please|merci|s[’']il (?:te|vous) pla[iî]t)\s*,\s*)+",
         "",
         text.strip(),
         flags=re.I,
