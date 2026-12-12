@@ -170,8 +170,46 @@ struct Voice {
     cancel: Arc<AtomicBool>,
     directory: PathBuf,
     control: Option<Control>,
+    attenuation: Option<mpsc::Sender<()>>,
     draining: bool,
     awaiting: Option<u64>,
+}
+
+// Keep the helper tied to the live microphone, independently of any remaining
+// model inference. A rapid restart waits for the previous mix to be restored.
+fn attenuate_until_closed() -> mpsc::Sender<()> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+        sync::Mutex,
+    };
+
+    static MIXER: Mutex<()> = Mutex::new(());
+    let (active, closed) = mpsc::channel();
+    thread::spawn(move || {
+        let _exclusive = MIXER.lock().unwrap_or_else(|e| e.into_inner());
+        if !matches!(closed.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        let result = (|| -> std::io::Result<()> {
+            let mut helper =
+                Command::new(std::env::current_exe()?.with_file_name("rikai-audio.exe"))
+                    .args(["attenuer", &std::process::id().to_string()])
+                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                    .stdin(Stdio::piped())
+                    .spawn()?;
+            let _ = closed.recv();
+            // Child::wait closes stdin, triggering the fade back to the original levels.
+            if !helper.wait()?.success() {
+                return Err(std::io::Error::other("Mélangeur audio indisponible"));
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            tracing::warn!(%error, "Atténuation de la dictée indisponible");
+        }
+    });
+    active
 }
 
 impl Desk {
@@ -226,10 +264,15 @@ impl Desk {
             self.close_tournament_voice();
             return;
         }
-        let Some(v) = &self.tournament.voice else {
+        let Some(v) = &mut self.tournament.voice else {
             return;
         };
         let Some(control) = &v.control else { return };
+        if v.draining || v.cancel.load(Ordering::Acquire) {
+            v.attenuation = None;
+        } else if control.ready() > 0 && v.attenuation.is_none() {
+            v.attenuation = Some(attenuate_until_closed());
+        }
         let peak = if v.draining {
             0.
         } else {
@@ -368,6 +411,7 @@ impl Desk {
                         {
                             control.stop();
                             v.draining = true;
+                            v.attenuation = None;
                             self.send_dock("finishing", json!(tr("Finalisation")));
                         } else {
                             self.close_tournament_voice();
@@ -455,6 +499,7 @@ impl Desk {
             cancel: cancel.clone(),
             directory: root,
             control: None,
+            attenuation: None,
             draining: false,
             awaiting: None,
         });

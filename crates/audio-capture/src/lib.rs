@@ -1,5 +1,7 @@
 //! Pistes mono sur une grille commune de 16 kHz.
 #[cfg(any(windows, test))]
+mod ducking;
+#[cfg(any(windows, test))]
 mod microphone;
 mod recovery;
 use anyhow::{Context, Result, ensure};

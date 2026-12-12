@@ -1,3 +1,6 @@
+mod mixer;
+pub use mixer::attenuate_playback;
+
 use super::*;
 use anyhow::{anyhow, bail};
 use std::{

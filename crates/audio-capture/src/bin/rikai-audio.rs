@@ -11,6 +11,15 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [cmd] if cmd == "sources" => println!("{}", serde_json::to_string_pretty(&discover()?)?),
+        [cmd, owner] if cmd == "attenuer" => {
+            // EOF also arrives if the desktop process exits unexpectedly.
+            let (lifetime, closed) = mpsc::channel::<()>();
+            thread::spawn(move || {
+                let _ = io::stdin().read_line(&mut String::new());
+                drop(lifetime);
+            });
+            attenuate_playback(owner.parse()?, closed)?;
+        }
         [cmd, output, selection] if cmd == "enregistrer" => {
             let inputs: Vec<Input> = serde_json::from_reader(std::fs::File::open(selection)?)?;
             let control = Control::default();
