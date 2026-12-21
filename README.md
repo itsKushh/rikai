@@ -72,11 +72,11 @@ Dans **Animations**, essayez **Dépliage** à l’entrée, **Retour en pochette*
 
 Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget après déconnexion ou après 15 secondes sans confirmation de Spotify. Lorsque Spotify confirme qu’aucun morceau n’est joué, le widget suit vos réglages de visibilité.
 
-## Contrôler le PC depuis un téléphone · branche de développement
+## Contrôler le PC depuis un téléphone
 
 Dans **Modules → Contrôle à distance**, choisissez le réseau privé et activez le service. Vérifiez les écrans partagés, scannez le QR avec le compagnon Rikai puis confirmez le téléphone sur le PC. **Ctrl + Alt + F11** coupe le service par défaut. Le module reste inactif au démarrage.
 
-Le [guide du contrôle à distance](docs/REMOTE_CONTROL.md) décrit les droits, la compilation Android et iOS, le protocole et les essais à réaliser sur matériel. Cette fonctionnalité nécessite la branche de développement côté Windows.
+Le [guide du contrôle à distance](docs/REMOTE_CONTROL.md) décrit les droits, la compilation Android et iOS, le protocole et les essais à réaliser sur matériel. Il faut Rikai 0.16.0 ou une version ultérieure sur Windows. Le compagnon mobile s’installe séparément.
 
 ## Organiser un tournoi
 

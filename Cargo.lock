@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "audio-capture"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "hound",
@@ -3632,7 +3632,7 @@ dependencies = [
 
 [[package]]
 name = "meeting-storage"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -5373,7 +5373,7 @@ dependencies = [
 
 [[package]]
 name = "rikai"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5402,7 +5402,7 @@ dependencies = [
 
 [[package]]
 name = "rikai-remote"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

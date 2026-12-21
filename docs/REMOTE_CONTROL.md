@@ -1,6 +1,6 @@
-# Contrôle à distance · version de développement
+# Contrôle à distance · Rikai 0.16.0
 
-Cette branche ajoute un contrôleur sur le réseau local. Le module reste désactivé à chaque démarrage de Rikai. L'APK de test exige une compilation de Rikai qui contient ce module. Le binaire de la version publique ne le contient pas.
+Sur le PC, ouvrez **Paramètres → Mises à jour → Vérifier maintenant**. Si votre version est antérieure à 0.16.0, choisissez **Mettre à jour**, puis **Redémarrer Rikai**. Installez séparément l’APK de test sur un téléphone Android 10 ou plus récent. Le contrôle à distance reste désactivé à chaque démarrage de Rikai.
 
 ## Premier essai
 
