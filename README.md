@@ -72,6 +72,12 @@ Dans **Animations**, essayez **Dépliage** à l’entrée, **Retour en pochette*
 
 Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget après déconnexion ou après 15 secondes sans confirmation de Spotify. Lorsque Spotify confirme qu’aucun morceau n’est joué, le widget suit vos réglages de visibilité.
 
+## Contrôler le PC depuis un téléphone · branche de développement
+
+Dans **Modules → Contrôle à distance**, choisissez le réseau privé et activez le service. Vérifiez les écrans partagés, scannez le QR avec le compagnon Rikai puis confirmez le téléphone sur le PC. **Ctrl + Alt + F11** coupe le service par défaut. Le module reste inactif au démarrage.
+
+Le [guide du contrôle à distance](docs/REMOTE_CONTROL.md) décrit les droits, la compilation Android et iOS, le protocole et les essais à réaliser sur matériel. Cette fonctionnalité nécessite la branche de développement côté Windows.
+
 ## Organiser un tournoi
 
 Ouvrez **Modules → Tournois**. Vous pouvez démarrer la Coupe Horizon avec ses huit équipes d’exemple, ou choisir **Nouveau tournoi** pour préparer votre événement. Confirmez les inscriptions dans **Équipes**. Dans **Tableau**, cliquez sur une rencontre pour régler son BO avant le départ, puis pour saisir son score pendant le tournoi.

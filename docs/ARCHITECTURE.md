@@ -29,3 +29,7 @@ Processus enfant lancé directement, arguments séparés, stdin/stdout UTF-8, un
 Les pictogrammes utilisés par les contrôles sont sélectionnés dans Nucleo UI 1.9.0 fourni par le propriétaire du projet. Les deux images Rikai fournissent le logo de la barre de titre et les tailles de l’icône Windows. GPUI charge le groupe d’icônes 1 dans l’exécutable. Inno Setup et le raccourci utilisent le même fichier ICO.
 
 Le binaire Windows de CTranslate2 4.9.1 est construit avec CUDA 12.8, le chargement dynamique de cuBLAS et les convolutions CUDA internes. L’installation NVIDIA facultative vérifie les roues Windows de cuBLAS 12.8.5.5 et de sa dépendance NVRTC 12.8.93, puis extrait leurs DLL et licences dans le profil utilisateur. Le worker charge les DLL par chemin absolu avant le calcul. Le pilote reste fourni par NVIDIA. [Configuration de compilation CTranslate2](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/python/tools/prepare_build_environment_windows.sh) · [Distribution NVIDIA](https://pypi.org/project/nvidia-cublas-cu12/12.8.5.5/)
+
+## Contrôle à distance
+
+La bibliothèque Rust `rikai-remote` appartient au processus graphique Windows. Le panneau GPUI pilote le service, dont la durée de vie est limitée à l'activation explicite. Le compagnon mobile embarque les contrôles visuels de Tournois et le catalogue de Rikai. La [documentation du module](REMOTE_CONTROL.md) détaille les responsabilités, le protocole TLS, les permissions et la qualification des plateformes.

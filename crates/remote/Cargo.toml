@@ -1,0 +1,29 @@
+[package]
+name = "rikai-remote"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring","std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+if-addrs = "0.14"
+mdns-sd = "0.17"
+qrcode = { version = "0.14", default-features = false }
+png = "0.18"
+jpeg-encoder = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography",
+  "Win32_System_StationsAndDesktops", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging"
+] }
+windows = { version = "=0.62.2", features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+
+[dev-dependencies]
+tempfile = "3"

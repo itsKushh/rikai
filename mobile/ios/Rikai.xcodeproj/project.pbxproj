@@ -1,0 +1,83 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+/* Begin PBXBuildFile section */
+  A00000000000000000000001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* App.swift */; };
+  A00000000000000000000002 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* Session.swift */; };
+  A00000000000000000000003 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* Resources */; };
+/* End PBXBuildFile section */
+/* Begin PBXFileReference section */
+  B00000000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+  B00000000000000000000002 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+  B00000000000000000000003 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Resources; path = ../Resources; sourceTree = "<group>"; };
+  B00000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+  B00000000000000000000005 /* Rikai.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Rikai.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+/* Begin PBXGroup section */
+  C00000000000000000000001 = {
+   isa = PBXGroup;
+   children = (
+    B00000000000000000000001 /* App.swift */,
+    B00000000000000000000002 /* Session.swift */,
+    B00000000000000000000003 /* Resources */,
+    B00000000000000000000004 /* Info.plist */,
+    C00000000000000000000002 /* Products */,
+   );
+   sourceTree = "<group>";
+  };
+  C00000000000000000000002 /* Products */ = {isa = PBXGroup; children = (B00000000000000000000005 /* Rikai.app */,); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+  D00000000000000000000001 /* Rikai */ = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = E00000000000000000000002;
+   buildPhases = (
+    D00000000000000000000002 /* Sources */,
+    D00000000000000000000003 /* Resources */,
+   );
+   buildRules = ();
+   dependencies = ();
+   name = Rikai;
+   productName = Rikai;
+   productReference = B00000000000000000000005 /* Rikai.app */;
+   productType = "com.apple.product-type.application";
+  };
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+  D00000000000000000000004 /* Project object */ = {
+   isa = PBXProject;
+   attributes = { LastUpgradeCheck = 1600; };
+   buildConfigurationList = E00000000000000000000001;
+   compatibilityVersion = "Xcode 14.0";
+   developmentRegion = fr;
+   hasScannedForEncodings = 0;
+   knownRegions = (fr, en, es, ru, ja, zh, Base,);
+   mainGroup = C00000000000000000000001;
+   productRefGroup = C00000000000000000000002 /* Products */;
+   projectDirPath = "";
+   projectRoot = "";
+   targets = (D00000000000000000000001 /* Rikai */,);
+  };
+/* End PBXProject section */
+/* Begin PBXResourcesBuildPhase section */
+  D00000000000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000003 /* Resources in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXSourcesBuildPhase section */
+  D00000000000000000000002 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000001 /* App.swift in Sources */, A00000000000000000000002 /* Session.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+/* Begin XCBuildConfiguration section */
+  F00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+  F00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+  F00000000000000000000003 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = app.rikai.remote; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+  F00000000000000000000004 /* Release */ = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = app.rikai.remote; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+  E00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000001 /* Debug */, F00000000000000000000002 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  E00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000003 /* Debug */, F00000000000000000000004 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+ };
+ rootObject = D00000000000000000000004 /* Project object */;
+}

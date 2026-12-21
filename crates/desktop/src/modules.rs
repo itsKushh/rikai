@@ -78,6 +78,12 @@ impl Desk {
                 include_str!("../../../assets/nucleo/trophy.svg"),
             ),
             (
+                Page::Remote,
+                "Contrôle à distance",
+                "Contrôlez votre ordinateur depuis votre téléphone.",
+                include_str!("../../../assets/nucleo/layout-sidebar.svg"),
+            ),
+            (
                 Page::Follow,
                 "Suivi entre échanges",
                 "Comparer les passages de deux enregistrements.",

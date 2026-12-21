@@ -181,6 +181,8 @@ const RECORD_TABS: [&str; 6] = [
 const REVIEW_TAB: u8 = 3;
 
 struct Desk {
+    remote: view::remote::Panel,
+    remote_name: Field,
     music: music::Music,
     tournament: tournament::TournamentEditor,
     taskbar: Option<taskbar::DownloadButton>,
@@ -397,6 +399,8 @@ impl Desk {
             ));
         });
         let mut s = Self {
+            remote: Default::default(),
+            remote_name: field(cx),
             music: music::Music::default(),
             tournament: tournament::TournamentEditor::default(),
             taskbar,
@@ -783,11 +787,16 @@ impl Desk {
         self.summary = text;
     }
     fn save_settings(&self) -> Result<()> {
-        self.db.set_pref("settings", &self.settings.to_string())
+        self.db.set_pref("settings", &self.settings.to_string())?;
+        if let Some(service) = &self.remote.service {
+            service.configure(self.remote_settings());
+        }
+        Ok(())
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
         self.check_music(cx);
         self.tick_tournament_voice();
+        self.tick_remote(cx);
         if self.page == Page::Settings
             && self
                 .last_measure
@@ -1534,6 +1543,9 @@ impl Desk {
             if let Some(view) = &self.tournament.surface {
                 view.tournament_library();
             }
+        }
+        if page == Page::Remote && self.remote.service.is_none() {
+            self.remote.networks = rikai_remote::addresses();
         }
         if page == Page::Music {
             self.start_music();

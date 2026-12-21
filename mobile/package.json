@@ -1,0 +1,11 @@
+{
+  "name": "rikai-companion",
+  "private": true,
+  "dependencies": {
+    "jsqr": "1.4.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "assets": "node prepare.cjs"
+  }
+}

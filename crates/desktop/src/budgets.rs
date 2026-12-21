@@ -2,6 +2,9 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::ui) enum Budget {
+    RemoteWidth,
+    RemoteFps,
+    RemoteRate,
     ClipSeconds,
     Threads,
     Ram,
@@ -11,6 +14,9 @@ pub(in crate::ui) enum Budget {
 impl Budget {
     fn key(self) -> &'static str {
         match self {
+            Self::RemoteWidth => "remote_width",
+            Self::RemoteFps => "remote_fps",
+            Self::RemoteRate => "remote_mbps",
             Self::ClipSeconds => "clip_seconds",
             Self::Threads => "cpu_threads",
             Self::Ram => "ram_gib",
@@ -19,6 +25,9 @@ impl Budget {
     }
     fn name(self) -> &'static str {
         match self {
+            Self::RemoteWidth => "Largeur maximale",
+            Self::RemoteFps => "Images par seconde",
+            Self::RemoteRate => "Débit maximal",
             Self::ClipSeconds => "Secondes à conserver",
             Self::Threads => "Threads CPU",
             Self::Ram => "Plafond de RAM",
@@ -27,6 +36,9 @@ impl Budget {
     }
     fn range(self, s: &Desk) -> (u64, u64) {
         match self {
+            Self::RemoteWidth => (320, 2560),
+            Self::RemoteFps => (1, 60),
+            Self::RemoteRate => (1, 60),
             Self::ClipSeconds => (1, 90),
             Self::Threads => (0, s.load.threads.max(1)),
             Self::Ram => (0, s.load.total_gib.max(2)),
@@ -36,12 +48,16 @@ impl Budget {
     fn saved(self, s: &Desk) -> u64 {
         s.settings[self.key()].as_u64().unwrap_or(match self {
             Self::Gpu => 100,
+            Self::RemoteWidth => 1280,
+            Self::RemoteFps => 24,
+            Self::RemoteRate => 10,
             Self::ClipSeconds => 30,
             _ => 0,
         })
     }
     fn snap(self, n: u64) -> u64 {
         match self {
+            Self::RemoteWidth => n.div_ceil(16) * 16,
             Self::Gpu => n.div_ceil(5) * 5,
             _ => n,
         }
@@ -49,6 +65,8 @@ impl Budget {
     fn value(self, s: &Desk) -> String {
         let n = self.saved(s);
         match self {
+            Self::RemoteWidth => format!("{n} px"),
+            Self::RemoteRate => format!("{n} Mb/s"),
             Self::ClipSeconds => format!("{n} s"),
             Self::Gpu => format!("{n} %"),
             Self::Ram if n == 0 => "Géré par Windows".into(),

@@ -5,3 +5,7 @@ dist/
 build/
 *.pyc
 spotify-client-id.txt
+
+mobile/node_modules/
+mobile/Resources/
+mobile/ios/**/xcuserdata/

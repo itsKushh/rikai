@@ -1,0 +1,48 @@
+name: Rikai mobile · tests
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "crates/remote/**"
+      - "assets/locales.json"
+      - "assets/tournament/controls.css"
+      - ".github/workflows/companion.yml"
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Tester les gestes et les dispositions
+        run: npm --prefix mobile test
+      - name: Compiler et vérifier la signature de test
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          bash mobile/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rikai-Android-test
+          path: mobile/build/Rikai-test.apk
+          if-no-files-found: error
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Préparer les ressources et compiler pour le simulateur
+        working-directory: mobile
+        run: |
+          npm ci --ignore-scripts
+          npm run assets
+          xcodebuild -project ios/Rikai.xcodeproj -target Rikai -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build

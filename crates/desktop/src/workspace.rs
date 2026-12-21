@@ -490,6 +490,7 @@ impl Desk {
             "navigation-pill",
             match page {
                 Page::Modules
+                | Page::Remote
                 | Page::Tournament
                 | Page::Music
                 | Page::Live
@@ -513,7 +514,12 @@ impl Desk {
                 || (target == Page::Modules
                     && matches!(
                         page,
-                        Page::Live | Page::Media | Page::Follow | Page::Music | Page::Tournament
+                        Page::Live
+                            | Page::Media
+                            | Page::Follow
+                            | Page::Remote
+                            | Page::Music
+                            | Page::Tournament
                     ));
             if locked {
                 nav = nav.child(
@@ -539,6 +545,21 @@ impl Desk {
             }
         }
         let mut bar = window_frame::header(p, nav, self.chrome_active());
+        if self.remote.status.active.is_some() {
+            bar = bar.child(button(
+                "Interrompre la session",
+                Button::Primary,
+                Some(CLOSE),
+                compact,
+                cx,
+                |s, _| {
+                    if let Some(service) = &s.remote.service {
+                        service.interrupt();
+                    }
+                    Ok(())
+                },
+            ));
+        }
         if !locked {
             bar = bar
                 .child(button(
@@ -565,7 +586,7 @@ impl Desk {
                             "Enregistrer",
                             Button::Primary,
                             Some(WAVE),
-                            false,
+                            compact && self.remote.status.active.is_some(),
                             cx,
                             |s, _| s.go(Page::New),
                         ))
@@ -590,6 +611,7 @@ impl Desk {
         match page {
             Page::New => path.push((page, tr("Enregistrer").into())),
             Page::Modules
+            | Page::Remote
             | Page::Tournament
             | Page::Music
             | Page::Media
@@ -604,6 +626,7 @@ impl Desk {
                             Page::Follow => "Suivi entre échanges",
                             Page::Tournament => "Tournois",
                             Page::Music => "Musique en direct",
+                            Page::Remote => "Contrôle à distance",
                             _ => "Traduction en direct",
                         })
                         .into(),
@@ -1011,7 +1034,7 @@ impl Desk {
     }
 }
 
-fn notice(message: &str, p: Palette) -> Div {
+pub(super) fn notice(message: &str, p: Palette) -> Div {
     div()
         .px_3()
         .py_2()
@@ -1125,6 +1148,7 @@ impl Render for Desk {
         let standalone = matches!(
             page,
             Page::Modules
+                | Page::Remote
                 | Page::Music
                 | Page::Tournament
                 | Page::Media
@@ -1257,10 +1281,18 @@ impl Render for Desk {
         {
             col().relative().size_full().child(l).into_any_element()
         } else if page == Page::Modules && !self.busy() {
-            col()
-                .size_full()
-                .items_center()
-                .child(
+            // Keep the last card aligned with the columns above, including in compact windows.
+            let width = window.viewport_size().width;
+            let columns = if width >= px(1010.) {
+                5
+            } else if width >= px(825.) {
+                4
+            } else {
+                3
+            };
+            ScrollArea::new(
+                "module-gallery",
+                col().w_full().items_center().child(
                     col()
                         .w_full()
                         .max_w(px(1010.))
@@ -1268,9 +1300,10 @@ impl Render for Desk {
                         .pt(px(46.))
                         .gap_4()
                         .child(div().text_2xl().child(tr("Modules")))
-                        .child(self.module_cards(cx)),
-                )
-                .into_any_element()
+                        .child(self.module_cards(cx).grid().grid_cols(columns)),
+                ),
+            )
+            .into_any_element()
         } else if home && self.library.is_empty() {
             self.first_home(cx).into_any_element()
         } else if standalone {

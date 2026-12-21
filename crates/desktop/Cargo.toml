@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 [target.'cfg(windows)'.dependencies]
 audio-capture = { path = "../audio-capture" }
+rikai-remote = { path = "../remote" }
 meeting-storage = { path = "../meeting-storage" }
 anyhow.workspace = true
 serde.workspace = true

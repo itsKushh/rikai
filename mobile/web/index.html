@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src blob: 'self'"
+    />
+    <link rel="stylesheet" href="../tournament/controls.css" />
+    <link rel="stylesheet" href="remote.css" />
+    <title>Rikai</title>
+  </head>
+  <body>
+    <header>
+      <img src="../rikai-mini-icon.png" width="26" alt="" /><strong
+        >Rikai</strong
+      ><span id="status"></span
+      ><button class="btn" id="stop" hidden data-t="Déconnecter"></button>
+    </header>
+    <main id="pair">
+      <div class="stack">
+        <h1 data-t="Ajouter un ordinateur"></h1>
+        <p
+          class="muted"
+          data-t="Dans Rikai, activez le contrôle à distance sur le même réseau Wi-Fi."
+        ></p>
+        <div id="known" class="panel stack" hidden>
+          <button class="btn primary" id="resume" data-t="Reconnecter"></button
+          ><button
+            class="btn"
+            id="forget"
+            data-t="Oublier cet ordinateur"
+          ></button>
+        </div>
+        <section class="panel stack">
+          <video muted playsinline hidden id="camera"></video>
+          <button
+            class="btn primary"
+            id="scan"
+            data-t="Scanner le QR code"
+          ></button>
+          <label class="field"
+            ><span data-t="Nom du téléphone"></span
+            ><input id="name" maxlength="32"
+          /></label>
+        </section>
+        <details class="panel">
+          <summary data-t="Connexion manuelle"></summary>
+          <form class="stack" autocomplete="off">
+            <div id="near" class="actions"></div>
+            <label class="field"
+              >IPv4<input
+                id="host"
+                inputmode="decimal"
+                placeholder="192.168.1.10"
+                required
+            /></label>
+            <label class="field"
+              ><span data-t="Empreinte du PC"></span
+              ><input id="pin" autocapitalize="off" maxlength="24" required
+            /></label>
+            <label class="field"
+              ><span data-t="Code temporaire"></span
+              ><input id="code" autocapitalize="off" maxlength="12" required
+            /></label>
+            <button class="btn primary" data-t="Associer"></button>
+          </form>
+        </details>
+      </div>
+    </main>
+    <div id="online" hidden>
+      <section id="screens">
+        <div id="choose" class="rail"></div>
+        <div class="display" id="stage"></div>
+        <div class="display panel" id="pad" hidden>
+          <div class="padmark">
+            <i></i><i></i><span data-t="Pavé tactile"></span>
+          </div>
+        </div>
+        <div id="mouse" class="rail"></div>
+      </section>
+      <section id="keys" hidden>
+        <div class="rail" id="favorites"></div>
+        <div class="rail" id="special"></div>
+        <form autocomplete="off" class="actions">
+          <input
+            id="typing"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            data-hint="Saisir du texte"
+          /><button type="submit" class="btn primary" data-t="Envoyer"></button>
+        </form>
+      </section>
+      <main id="options" hidden>
+        <div class="stack">
+          <h1 data-t="Paramètres"></h1>
+          <div id="prefs" class="panel stack"></div>
+        </div>
+      </main>
+      <div id="media" class="rail"></div>
+      <nav class="tabs"></nav>
+    </div>
+    <div id="error" role="status" hidden></div>
+    <script src="jsQR.js"></script>
+    <script src="locales.js"></script>
+    <script src="engine.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
