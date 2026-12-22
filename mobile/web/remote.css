@@ -305,3 +305,158 @@ header img {
     min-height: 46px;
   }
 }
+
+/* The screen remains the same size while the controls slide over it. */
+body.immersive {
+  padding: 0;
+  background: #080809;
+  --safe-top: max(10px, env(safe-area-inset-top));
+  --safe-right: max(10px, env(safe-area-inset-right));
+  --safe-bottom: max(10px, env(safe-area-inset-bottom));
+}
+body.immersive #online {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 0;
+}
+body.turned #online {
+  inset: 0 auto auto 100%;
+  width: var(--view-height);
+  height: 100vw;
+  transform-origin: top left;
+  transform: rotate(90deg);
+  --safe-top: max(10px, env(safe-area-inset-right));
+  --safe-right: max(10px, env(safe-area-inset-bottom));
+  --safe-bottom: max(10px, env(safe-area-inset-left));
+}
+.immersive #stage.single img {
+  border-radius: 0;
+  transition: opacity 0.16s var(--ease);
+  object-fit: fill;
+}
+#tools {
+  touch-action: none;
+  position: absolute;
+  top: var(--safe-top);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  padding: 2px;
+  border: 1px solid #ffffff24;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px #0003;
+  background: #17171bd9;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+#tools.bottom {
+  top: auto;
+  bottom: var(--safe-bottom);
+}
+#tools::before {
+  content: "";
+  align-self: center;
+  width: 8px;
+  height: 20px;
+  margin: 0 2px 0 8px;
+  background: radial-gradient(circle, #ffffff75 1px, transparent 1.4px) center /
+    4px 5px;
+}
+#tools button,
+#dismiss {
+  width: 44px;
+  height: 44px;
+}
+#tools button {
+  color: #fafafa;
+}
+#tools button:active {
+  background: #ffffff20;
+}
+#rotate[aria-pressed="true"] svg {
+  transform: rotate(-90deg);
+}
+#shade {
+  position: absolute;
+  inset: 0;
+  background: #05050859;
+  touch-action: none;
+}
+#drawer {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(324px, 91%);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 14px;
+  background: var(--surface);
+  color: var(--text);
+  border-left: 1px solid var(--edge);
+  box-shadow: -6px 0 28px #0004;
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  animation: slide-in 0.2s var(--ease);
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+#drawer > * {
+  flex: none;
+}
+#drawer-head,
+#viewOptions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#drawer-head {
+  justify-content: space-between;
+  font-size: 17px;
+}
+#viewOptions button {
+  flex: 1;
+}
+#drawer #panHint {
+  font-size: 12px;
+}
+#drawer .rail {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+#drawer .rail .btn {
+  touch-action: manipulation;
+}
+#drawer #mouse .btn {
+  touch-action: none;
+}
+#drawer #media input {
+  flex-basis: 100%;
+  min-height: 36px;
+}
+#drawer nav.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+#online #drawer nav.tabs .tab {
+  flex-direction: row;
+  font-size: 13px;
+}
+#drawer header {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+#drawer header :is(img, strong) {
+  display: none;
+}
+#drawer #status {
+  text-align: left;
+}
+#drawer #stop {
+  min-height: 44px;
+}

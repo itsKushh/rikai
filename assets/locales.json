@@ -1,4 +1,10 @@
 {
+  "Commandes": ["Controls", "Controles", "Управление", "操作", "控制"],
+  "Mode paysage": ["Landscape mode", "Modo horizontal", "Альбомный режим", "横向きモード", "横屏模式"],
+  "Rotation automatique": ["Auto-rotate", "Giro automático", "Автоповорот", "自動回転", "自动旋转"],
+  "Écran entier": ["Fit screen", "Ver todo", "Весь экран", "画面全体", "完整显示"],
+  "Remplir": ["Fill", "Rellenar", "Заполнить", "画面を埋める", "填满"],
+  "Glissez pour explorer, pincez pour zoomer. Maintenez pour déplacer un élément.": ["Swipe to pan and pinch to zoom. Touch and hold to drag an item.", "Desliza para explorar y pellizca para hacer zoom. Mantén pulsado para arrastrar un elemento.", "Сдвигайте экран пальцем и меняйте масштаб двумя пальцами. Удерживайте объект для перетаскивания.", "スワイプで移動、ピンチで拡大・縮小できます。項目を長押ししてドラッグします。", "滑动平移，双指捏合缩放。长按可拖动项目。"],
   "Latence élevée": ["High latency", "Latencia alta", "Высокая задержка", "遅延が大きくなっています", "延迟较高"],
   "Accélération": ["Acceleration", "Aceleración", "Ускорение", "加速", "加速度"],
   "Activer": ["Enable", "Activar", "Включить", "有効にする", "启用"],

@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 type Wire = StreamOwned<ServerConnection, TcpStream>;
-const SHORT: Duration = Duration::from_millis(6);
+const SESSION_TIMEOUT: Duration = Duration::from_secs(7);
 
 pub(crate) fn tls(vault: &Vault) -> Result<Arc<ServerConfig>> {
     Ok(Arc::new(
@@ -149,6 +149,44 @@ fn send(wire: &mut Wire, value: Value) -> Result<()> {
     wire.flush()?;
     Ok(())
 }
+// Once paired, keep reading control packets even when a large frame fills the
+// socket. rustls retains the unsent part of each record across WouldBlock.
+fn enqueue(wire: &mut Wire, value: Value) -> Result<()> {
+    let mut line = serde_json::to_vec(&value)?;
+    line.push(b'\n');
+    wire.conn.writer().write_all(&line)?;
+    Ok(())
+}
+
+fn receive(wire: &mut Wire, lines: &mut Lines) -> Result<Option<Vec<u8>>> {
+    if wire.conn.wants_read() {
+        match wire.conn.read_tls(&mut wire.sock) {
+            Ok(0) => bail!("EOF"),
+            Ok(_) => {
+                wire.conn.process_new_packets()?;
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    lines.read(&mut wire.conn.reader())
+}
+
+fn drain(wire: &mut Wire, blocked: &mut Option<Instant>) -> Result<()> {
+    while wire.conn.wants_write() {
+        match wire.conn.write_tls(&mut wire.sock) {
+            Ok(0) => bail!("EOF"),
+            Ok(_) => *blocked = None,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                let since = blocked.get_or_insert_with(Instant::now);
+                ensure!(since.elapsed() < SESSION_TIMEOUT, "send stalled");
+                break;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
 pub(crate) fn authenticate(shared: &Shared, h: Hello) -> Result<(Device, Option<String>, u64)> {
     h.validate()?;
     let request = random();
@@ -233,7 +271,7 @@ pub(crate) fn run(socket: TcpStream, config: Arc<ServerConfig>, shared: &Shared)
     let Ok((device, token, epoch)) = authenticate(shared, hello) else {
         return send(&mut wire, json!({"event":"refused"}));
     };
-    wire.sock.set_read_timeout(Some(SHORT))?;
+
     let rights = device.rights;
     let screens: Vec<_> = {
         let mut s = shared.lock().unwrap();
@@ -252,6 +290,11 @@ pub(crate) fn run(socket: TcpStream, config: Arc<ServerConfig>, shared: &Shared)
         &mut wire,
         json!({"event":"connected","version":1,"sid":input.sid,"token":token,"screens":screens,"rights":rights,"codec":"jpeg"}),
     )?;
+    // A JPEG is capped at 2.8 MB, or 3.74 MB as Base64. Queue at most one
+    // image plus bounded control traffic, never a backlog of video frames.
+    wire.conn.set_buffer_limit(Some(4 * 1024 * 1024));
+    wire.sock.set_nonblocking(true)?;
+    let mut blocked = None;
     let mut watching = 0;
     let mut last = Instant::now();
     let mut budget = Instant::now();
@@ -265,8 +308,10 @@ pub(crate) fn run(socket: TcpStream, config: Arc<ServerConfig>, shared: &Shared)
             ensure!(s.epoch == epoch && s.status.running);
             s.settings
         };
-        ensure!(last.elapsed() < Duration::from_secs(7) && platform::unlocked());
-        if let Some(line) = lines.read(&mut wire)? {
+        ensure!(last.elapsed() < SESSION_TIMEOUT && platform::unlocked());
+        let packet = receive(&mut wire, &mut lines)?;
+        let idle = packet.is_none();
+        if let Some(line) = packet {
             last = Instant::now();
             if budget.elapsed() >= Duration::from_secs(1) {
                 count = 0;
@@ -307,7 +352,7 @@ pub(crate) fn run(socket: TcpStream, config: Arc<ServerConfig>, shared: &Shared)
                         .retain(|id, _| ids.contains(id));
                 }
                 Some(Command::Ready {}) => video.ready(),
-                Some(Command::Ping {}) => send(&mut wire, json!({"event":"pong"}))?,
+                Some(Command::Ping {}) => enqueue(&mut wire, json!({"event":"pong"}))?,
                 Some(Command::Pong { nonce: n }) if n == nonce && waiting => {
                     waiting = false;
                     let rtt = ping.elapsed().as_millis();
@@ -322,12 +367,14 @@ pub(crate) fn run(socket: TcpStream, config: Arc<ServerConfig>, shared: &Shared)
             ping = Instant::now();
             waiting = true;
             let latency = shared.lock().unwrap().status.latency;
-            send(
+            enqueue(
                 &mut wire,
                 json!({"event":"ping","nonce":nonce,"latency":latency}),
             )?
         }
-        if let Some((id, result)) = video.poll(settings) {
+        if !wire.conn.wants_write()
+            && let Some((id, result)) = video.poll(settings)
+        {
             let mut s = shared.lock().unwrap();
             ensure!(s.epoch == epoch && platform::unlocked());
             if let Ok(jpeg) = result {
@@ -335,14 +382,23 @@ pub(crate) fn run(socket: TcpStream, config: Arc<ServerConfig>, shared: &Shared)
                 s.status.previews.insert(id.clone(), jpeg.clone());
                 drop(s);
                 let encoded = BASE64_STANDARD.encode(jpeg.as_slice());
-                send(&mut wire, json!({"event":"frame","id":id,"data":encoded}))?
+                enqueue(&mut wire, json!({"event":"frame","id":id,"data":encoded}))?
             } else {
                 s.status.error = Some("Capture indisponible");
                 s.status.previews.clear();
                 drop(s);
                 video.watch(vec![], 0);
-                send(&mut wire, json!({"event":"capture_error"}))?
+                enqueue(&mut wire, json!({"event":"capture_error"}))?
             }
+        }
+        drain(&mut wire, &mut blocked)?;
+        if let Some(since) = blocked
+            && since.elapsed() > Duration::from_millis(100)
+        {
+            video.latency(since.elapsed().as_millis());
+        }
+        if idle {
+            thread::sleep(Duration::from_millis(4));
         }
     }
 }

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const engine = require("../web/engine");
 global.cancelAnimationFrame = () => {};
-function setup(video = false) {
+function setup(video = false, pan = false) {
   const commands = [],
     zooms = [];
   const pad = engine.gesture(
@@ -14,6 +14,7 @@ function setup(video = false) {
     (...args) => zooms.push(args),
     () => {},
     () => {},
+    () => pan,
   );
   return { commands, pad, zooms };
 }
@@ -148,4 +149,69 @@ test("one to five displays, corners, center, blank margins and transformed bound
       }
     }
   }
+});
+test("fit and fill respect aspect ratios and pan stops at every edge", () => {
+  for (const [width, height] of [
+    [3840, 2160],
+    [5120, 1440],
+    [1080, 1920],
+  ]) {
+    for (const [w, h] of [
+      [390, 844],
+      [844, 390],
+      [320, 568],
+    ]) {
+      const view = (...args) =>
+        engine.viewport({ width, height }, w, h, ...args);
+      const full = view(true);
+      assert.ok(full.rect.width >= w - 1e-6 && full.rect.height >= h - 1e-6);
+      assert.ok(
+        Math.abs(full.rect.width / full.rect.height - width / height) < 1e-6,
+      );
+      const fit = view(false);
+      assert.ok(fit.rect.width <= w + 1e-6 && fit.rect.height <= h + 1e-6);
+      assert.deepEqual(view(true, full.zoom, 0.001).rect, fit.rect);
+      const start = view(true, full.zoom, 1, 10000, 10000).rect;
+      const end = view(true, full.zoom, 1, -10000, -10000).rect;
+      assert.ok(Math.abs(start.left) < 1e-6 && Math.abs(start.top) < 1e-6);
+      assert.ok(Math.abs(end.left + end.width - w) < 1e-6);
+      assert.ok(Math.abs(end.top + end.height - h) < 1e-6);
+    }
+  }
+});
+test("pinch anchor and rotated coordinates match the desktop point", () => {
+  const p = engine.local({ right: 410, top: 10 }, true, 250, 210);
+  assert.deepEqual(p, { x: 200, y: 160 });
+  const screen = { width: 3840, height: 2160 };
+  const full = engine.viewport(screen, 800, 450, true);
+  const enlarged = engine.viewport(
+    screen,
+    800,
+    450,
+    true,
+    full.zoom,
+    2,
+    0,
+    0,
+    p,
+  );
+  const point = (v) => engine.point(v.rect, p.x, p.y);
+  assert.deepEqual(point(full), point(enlarged));
+});
+test("panning is local, holding still starts a Windows drag while zoomed", async () => {
+  const { pad, commands, zooms } = setup(true, true);
+  pad.down(1, 10, 10);
+  pad.move(1, 40, 15);
+  pad.up(1);
+  assert.deepEqual(zooms[0].slice(0, 4), ["a", 1, 30, 5]);
+  assert.deepEqual(commands, []);
+  pad.down(1, 10, 10);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  pad.move(1, 40, 15);
+  pad.up(1);
+  assert.deepEqual(
+    commands.map((c) => c.op),
+    ["point", "button", "point", "button"],
+  );
+  assert.equal(commands.at(-1).down, false);
 });

@@ -10,7 +10,10 @@ pub fn unlocked() -> bool {
 pub fn monitors() -> Vec<Monitor> {
     vec![]
 }
-pub fn capture(_: &Monitor, _: u16, _: u8) -> Result<Vec<u8>> {
+pub fn capture(m: &Monitor, _: u16, _: u8) -> Result<Vec<u8>> {
+    if m.id == "large" {
+        return Ok(vec![42; 2_700_000]);
+    }
     Ok(vec![1, 2, 3])
 }
 pub struct Hotkey;

@@ -19,6 +19,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 final class Companion: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, NetServiceBrowserDelegate, NetServiceDelegate {
+    private var immersive = false {
+        didSet {
+            setNeedsStatusBarAppearanceUpdate()
+            setNeedsUpdateOfHomeIndicatorAutoHidden()
+        }
+    }
+    override var prefersStatusBarHidden: Bool { immersive }
+    override var prefersHomeIndicatorAutoHidden: Bool { immersive }
     private var web: WKWebView!
     private let link = Session()
     private var browser: NetServiceBrowser?
@@ -50,6 +58,7 @@ final class Companion: UIViewController, WKScriptMessageHandler, WKNavigationDel
         emit(["event":"resume"])
     }
     func pause() {
+        immersive = false
         web?.isHidden = true
         link.close()
         browser?.stop()
@@ -78,6 +87,8 @@ final class Companion: UIViewController, WKScriptMessageHandler, WKNavigationDel
                 browser?.delegate = self
                 browser?.searchForServices(ofType:"_rikai._tcp.", inDomain:"local.")
             }
+        case "immersive":
+            immersive = data["on"] as? Bool == true && UIApplication.shared.applicationState == .active
         case "awake": UIApplication.shared.isIdleTimerDisabled = data["on"] as? Bool ?? false
         case "haptic": UIImpactFeedbackGenerator(style:.light).impactOccurred()
         case "scan":

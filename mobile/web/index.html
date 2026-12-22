@@ -104,6 +104,72 @@
       </main>
       <div id="media" class="rail"></div>
       <nav class="tabs"></nav>
+      <div id="tools" hidden>
+        <button id="fit" class="quiet" type="button">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4" />
+            <rect x="6" y="7" width="8" height="6" rx="1" />
+          </svg>
+        </button>
+        <button id="rotate" class="quiet" type="button">
+          <svg
+            width="21"
+            height="21"
+            viewBox="0 0 22 22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="9" width="18" height="11" rx="2.5" />
+            <path d="M16.5 13v3M5 6a7 7 0 0 1 11-2l1.5 1.5M14 6h4V2" />
+          </svg>
+        </button>
+        <button
+          id="menu"
+          class="quiet"
+          type="button"
+          aria-controls="drawer"
+          aria-expanded="false"
+        >
+          <i
+            class="ic"
+            style="--art: url(../nucleo/layout-sidebar.svg)"
+            aria-hidden="true"
+          ></i>
+        </button>
+      </div>
+      <div id="shade" hidden></div>
+      <aside id="drawer" hidden>
+        <div id="drawer-head">
+          <strong data-t="Commandes"></strong>
+          <button type="button" class="quiet" id="dismiss">
+            <i
+              class="ic"
+              style="--art: url(../nucleo/xmark.svg)"
+              aria-hidden="true"
+            ></i>
+          </button>
+        </div>
+        <div id="viewOptions"></div>
+        <p
+          id="panHint"
+          class="muted"
+          data-t="Glissez pour explorer, pincez pour zoomer. Maintenez pour déplacer un élément."
+        ></p>
+      </aside>
     </div>
     <div id="error" role="status" hidden></div>
     <script src="jsQR.js"></script>

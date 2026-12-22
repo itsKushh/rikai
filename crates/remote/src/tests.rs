@@ -278,7 +278,22 @@ fn physical_coordinates_independent_of_dpi() {
 }
 #[test]
 fn real_tls_handshake_heartbeat_and_eof() {
+    exercise_link(Duration::ZERO);
+}
+
+#[test]
+#[ignore = "extended loopback session with a slow receiver"]
+fn sustained_remote_session() {
+    exercise_link(Duration::from_secs(195));
+}
+
+fn exercise_link(duration: Duration) {
     let (_dir, s) = test_service();
+    {
+        let mut state = s.state.lock().unwrap();
+        state.status.monitors = vec![display("large")];
+        state.status.allowed = vec!["large".into()];
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let state = s.state.clone();
@@ -289,6 +304,9 @@ fn real_tls_handshake_heartbeat_and_eof() {
     let config = tls(&state.lock().unwrap().vault).unwrap();
     let server = thread::spawn(move || {
         let (sock, _) = listener.accept().unwrap();
+        socket2::SockRef::from(&sock)
+            .set_send_buffer_size(65536)
+            .unwrap();
         run(sock, config, &state)
     });
     let cfg = rustls::ClientConfig::builder()
@@ -321,6 +339,52 @@ fn real_tls_handshake_heartbeat_and_eof() {
     line.clear();
     client.read_line(&mut line).unwrap();
     assert!(line.contains("pong"));
+    let start = Instant::now();
+    let mut seq = 1;
+    let mut frames = 0;
+    loop {
+        for command in [
+            json!({"op":"watch","ids":["large"],"width":1920}),
+            json!({"op":"ping"}),
+        ] {
+            seq += 1;
+            writeln!(
+                client.get_mut(),
+                "{}",
+                json!({"sid":welcome["sid"],"seq":seq,"command":command})
+            )
+            .unwrap();
+        }
+        // A phone can stop reading briefly while the PC is sending a large frame.
+        thread::sleep(Duration::from_millis(2600));
+        let mut frame = false;
+        let mut pong = false;
+        while !frame || !pong {
+            line.clear();
+            client.read_line(&mut line).unwrap();
+            let event: serde_json::Value = serde_json::from_str(&line).unwrap();
+            match event["event"].as_str().unwrap() {
+                "frame" => {
+                    assert_eq!(event["data"].as_str().unwrap().len(), 3_600_000);
+                    frames += 1;
+                    frame = true;
+                }
+                "pong" => pong = true,
+                "ping" => {
+                    seq += 1;
+                    writeln!(client.get_mut(), "{}", json!({"sid":welcome["sid"],"seq":seq,"command":{"op":"pong","nonce":event["nonce"]}})).unwrap();
+                }
+                _ => panic!("unexpected event"),
+            }
+        }
+        if start.elapsed() >= duration {
+            break;
+        }
+    }
+    eprintln!(
+        "{frames} complete frames over {:?} in one session",
+        start.elapsed()
+    );
     drop(client);
     assert!(server.join().unwrap().is_err());
 }

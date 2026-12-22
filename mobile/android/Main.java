@@ -173,6 +173,7 @@ public final class Main extends Activity {
     runOnUiThread(() -> {
       if (link == source) {
         link = null;
+        immersive(false);
         emit(message("closed"));
       }
     });
@@ -182,7 +183,26 @@ public final class Main extends Activity {
     if (source == link) vault.save(data);
   }
 
+  private void immersive(boolean enabled) {
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController controller = getWindow().getInsetsController();
+      if (controller == null) return;
+      if (enabled) {
+        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(WindowInsets.Type.systemBars());
+      } else {
+        controller.show(WindowInsets.Type.systemBars());
+      }
+    } else {
+      getWindow().getDecorView().setSystemUiVisibility(enabled
+          ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+              | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+          : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+  }
+
   private synchronized void close() {
+    immersive(false);
     if (link != null) {
       Link old = link;
       link = null;
@@ -307,6 +327,9 @@ public final class Main extends Activity {
               break;
             case "stop":
               close();
+              break;
+            case "immersive":
+              immersive(m.getBoolean("on") && link != null);
               break;
             case "awake":
               web.setKeepScreenOn(m.getBoolean("on"));

@@ -26,6 +26,7 @@ const prefs = Object.assign(
     three: 2,
     swipe: 0,
     layout: "auto",
+    fill: true,
     priority: "",
     mode: 0,
     awake: true,
@@ -76,8 +77,7 @@ let session = null,
   stream,
   attempts = 0,
   found = new Map();
-const images = new Map(),
-  zooms = new Map();
+const images = new Map();
 let selected = "",
   tab = 0,
   mods = new Set(),
@@ -163,7 +163,10 @@ function reset() {
     image.remove();
   }
   images.clear();
-  zooms.clear();
+  clearTimeout(resizeTimer);
+  lastWatch = "";
+  zoomState = null;
+  screenMode(false);
   selected = "";
   $("#typing").value = "";
   $("#stop").hidden = true;
@@ -213,6 +216,7 @@ window.receive = (e) => {
       statusText("Session active");
       post("awake", { on: prefs.awake });
       beat = setInterval(() => send({ op: "ping" }), 2000);
+      selected = displays()[0]?.id || "";
       build();
       navigate(prefs.mode);
       break;
@@ -235,10 +239,12 @@ window.receive = (e) => {
       img
         .decode()
         .then(() => {
+          if (session?.sid !== sid) return;
           img.dataset.loaded = "1";
           if (!selected || e.id === selected) img.style.opacity = 1;
         })
         .catch(() => {
+          if (session?.sid !== sid) return;
           delete img.dataset.loaded;
           img.style.opacity = 0;
           notify("Capture indisponible");
@@ -249,6 +255,7 @@ window.receive = (e) => {
       break;
     }
     case "capture_error":
+      lastWatch = "";
       for (const image of images.values()) {
         image.removeAttribute("src");
         delete image.dataset.loaded;
@@ -354,30 +361,153 @@ $("#stop").onclick = () => {
   post("discover");
 };
 const stage = $("#stage");
+const tools = $("#tools"),
+  drawer = $("#drawer");
+let immersive = false,
+  landscape = false,
+  turned = false,
+  zoomState = null;
+const homes = ["#choose", "#mouse", "#media", "nav", "header"].map(
+  (selector) => {
+    const node = $(selector);
+    const marker = document.createComment(selector);
+    node.before(marker);
+    return { node, marker };
+  },
+);
+function label(el, text) {
+  el.title = t(text);
+  el.setAttribute("aria-label", t(text));
+}
+label($("#menu"), "Commandes");
+label($("#dismiss"), "Fermer");
+function menu(open) {
+  if (open) cancel();
+  $("#shade").hidden = drawer.hidden = !open;
+  $("#menu").setAttribute("aria-expanded", String(open));
+  tools.hidden = !immersive || open;
+  if (open) {
+    drawer.scrollTop = 0;
+    $("#dismiss").focus({ preventScroll: true });
+  }
+}
+// Slide the toolbar out of the way without sending a pointer event to Windows.
+let sliding = null;
+const toolbarY = (e) => (turned ? -e.clientX : e.clientY);
+tools.onpointerdown = (e) => {
+  if (!e.isPrimary) return;
+  const target = e.target.closest("button") || tools;
+  target.setPointerCapture(e.pointerId);
+  sliding = { id: e.pointerId, start: toolbarY(e), top: tools.offsetTop };
+};
+tools.onpointermove = (e) => {
+  if (sliding?.id !== e.pointerId) return;
+  const delta = toolbarY(e) - sliding.start;
+  if (!sliding.moved && Math.abs(delta) < 8) return;
+  sliding.moved = true;
+  tools.style.bottom = "auto";
+  tools.style.top =
+    Engine.clamp(
+      sliding.top + delta,
+      0,
+      stage.clientHeight - tools.offsetHeight,
+    ) + "px";
+};
+tools.onlostpointercapture = (e) => {
+  if (sliding?.id !== e.pointerId || !sliding.moved) return;
+  tools.classList.toggle(
+    "bottom",
+    tools.offsetTop + tools.offsetHeight / 2 > stage.clientHeight / 2,
+  );
+  tools.style.top = "";
+  tools.style.bottom = "";
+};
+tools.addEventListener(
+  "click",
+  (e) => {
+    if (sliding?.moved && e.detail) e.stopPropagation();
+    sliding = null;
+  },
+  true,
+);
+$("#menu").onclick = () => menu(true);
+$("#shade").onclick = $("#dismiss").onclick = () => menu(false);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && immersive) menu(false);
+});
+function screenMode(on) {
+  if (immersive !== on) {
+    immersive = on;
+    document.body.classList.toggle("immersive", on);
+    for (const { node, marker } of homes) {
+      if (on) drawer.append(node);
+      else marker.after(node);
+    }
+    post("immersive", { on });
+  }
+  if (!on) landscape = false;
+  menu(false);
+  fitKeyboard();
+}
 function fitKeyboard() {
   const v = window.visualViewport;
-  if (!v) return;
-  document.body.style.height = v.height + "px";
-  document.body.style.transform = "translateY(" + v.offsetTop + "px)";
+  const h = v?.height || innerHeight;
+  const next = immersive && landscape && h > innerWidth;
+  if (turned !== next) {
+    turned = next;
+    zoomState = null;
+    document.body.classList.toggle("turned", turned);
+  }
+  document.body.style.height = h + "px";
+  document.body.style.setProperty("--view-height", h + "px");
+  document.body.style.transform = "translateY(" + (v?.offsetTop || 0) + "px)";
+  $("#rotate").hidden = h <= innerWidth && !landscape;
+  $("#rotate").setAttribute("aria-pressed", String(landscape));
+  label($("#rotate"), landscape ? "Rotation automatique" : "Mode paysage");
 }
 window.visualViewport?.addEventListener("resize", fitKeyboard);
 window.visualViewport?.addEventListener("scroll", fitKeyboard);
+window.addEventListener("resize", fitKeyboard);
 fitKeyboard();
+$("#rotate").onclick = () => {
+  cancel();
+  landscape = !landscape;
+  fitKeyboard();
+  watch();
+};
+function setFill(fill) {
+  cancel();
+  prefs.fill = fill;
+  save();
+  zoomState = null;
+  menu(false);
+  watch();
+}
+const whole = button($("#viewOptions"), "Écran entier", () => setFill(false));
+const fill = button($("#viewOptions"), "Remplir", () => setFill(true));
+$("#fit").onclick = () => setFill(zoomState?.k <= 1.001);
+
 function locate(x, y) {
+  const area = stage.getBoundingClientRect();
   for (const [id, img] of [...images].reverse()) {
     if ((selected && selected !== id) || !img.dataset.loaded) continue;
     const rect = img.getBoundingClientRect();
-    // object-fit:contain can introduce bars during an animated resize.
-    const k = Math.min(
-      rect.width / img.naturalWidth,
-      rect.height / img.naturalHeight,
+    const pos = Engine.local(
+      area,
+      turned,
+      turned ? rect.right : rect.left,
+      rect.top,
     );
+    const w = turned ? rect.height : rect.width,
+      h = turned ? rect.width : rect.height;
+    if (!img.naturalWidth || !img.naturalHeight) continue;
+    const k = Math.min(w / img.naturalWidth, h / img.naturalHeight);
     const width = img.naturalWidth * k,
       height = img.naturalHeight * k;
     const hit = Engine.point(
       {
-        left: rect.left + (rect.width - width) / 2,
-        top: rect.top + (rect.height - height) / 2,
+        left: pos.x + (w - width) / 2,
+        top: pos.y + (h - height) / 2,
         width,
         height,
       },
@@ -388,27 +518,41 @@ function locate(x, y) {
   }
   return null;
 }
+function position(img, rect) {
+  for (const [key, value] of Object.entries(rect))
+    img.style[key] = value + "px";
+}
 function zoom(id, ratio, dx, dy, p) {
-  const img = images.get(id),
-    r = img.getBoundingClientRect();
-  const z = zooms.get(id) || { k: 1, x: 0, y: 0 };
-  const k = Engine.clamp(z.k * ratio, 1, 6);
-  const limitX = (img.offsetWidth * (k - 1)) / 2,
-    limitY = (img.offsetHeight * (k - 1)) / 2;
-  z.x = Engine.clamp(
-    z.x + dx + (1 - k / z.k) * (p.x - r.left - r.width / 2),
-    -limitX,
-    limitX,
+  if (!session) return;
+  if (!immersive || !selected) {
+    if (ratio > 1) {
+      selected = id;
+      zoomState = null;
+      navigate(0);
+    }
+    return;
+  }
+  const screen = session.screens.find((s) => s.id === id);
+  const view = Engine.viewport(
+    screen,
+    stage.clientWidth,
+    stage.clientHeight,
+    prefs.fill,
+    zoomState,
+    ratio,
+    dx,
+    dy,
+    p,
   );
-  z.y = Engine.clamp(
-    z.y + dy + (1 - k / z.k) * (p.y - r.top - r.height / 2),
-    -limitY,
-    limitY,
-  );
-  z.k = k;
-  zooms.set(id, z);
-  img.style.transform =
-    "translate(" + z.x + "px," + z.y + "px) scale(" + k + ")";
+  zoomState = view.zoom;
+  position(images.get(id), view.rect);
+  showFit(zoomState.k > 1.001);
+  if (ratio !== 1) scheduleWatch();
+}
+function showFit(magnified) {
+  label($("#fit"), magnified ? "Écran entier" : "Remplir");
+  whole.classList.toggle("primary", !magnified);
+  fill.classList.toggle("primary", magnified);
 }
 function attach(el, lookup) {
   const g = Engine.gesture(
@@ -426,12 +570,24 @@ function attach(el, lookup) {
       } else navigate((tab + (right ? 1 : 3)) % 4);
     },
     haptic,
+    () => !!lookup && immersive && zoomState?.k > 1,
   );
+  const point = (e) =>
+    Engine.local(
+      el.getBoundingClientRect(),
+      !!lookup && turned,
+      e.clientX,
+      e.clientY,
+    );
   el.onpointerdown = (e) => {
     el.setPointerCapture(e.pointerId);
-    g.down(e.pointerId, e.clientX, e.clientY);
+    const p = point(e);
+    g.down(e.pointerId, p.x, p.y);
   };
-  el.onpointermove = (e) => g.move(e.pointerId, e.clientX, e.clientY);
+  el.onpointermove = (e) => {
+    const p = point(e);
+    g.move(e.pointerId, p.x, p.y);
+  };
   el.onpointerup = (e) => g.up(e.pointerId);
   el.onpointercancel = g.cancel;
   return g;
@@ -457,58 +613,82 @@ function displays() {
     .slice()
     .sort(
       (a, b) =>
-        Number(b.id === prefs.priority) - Number(a.id === prefs.priority),
+        Number(b.id === prefs.priority) - Number(a.id === prefs.priority) ||
+        Number(!!b.primary) - Number(!!a.primary),
     );
 }
+let resizeTimer,
+  lastWatch = "",
+  lastSize = "";
 function place() {
-  if (!session || stage.hidden || !stage.clientHeight) return;
+  if (!session || stage.hidden || !stage.clientHeight || !stage.clientWidth)
+    return;
   const all = displays();
+  const w = stage.clientWidth,
+    h = stage.clientHeight;
+  const size = w + "x" + h;
+  if (size !== lastSize) {
+    zoomState = null;
+    lastSize = size;
+    direct.cancel();
+  }
+  const single = immersive && !!selected;
+  stage.classList.toggle("single", single);
+  $("#fit").hidden = $("#viewOptions").hidden = $("#panHint").hidden = !single;
   const positions = Engine.layout(
     selected ? all.filter((s) => s.id === selected) : all,
-    stage.clientWidth,
-    stage.clientHeight,
+    w,
+    h,
     prefs.layout,
   );
   all.forEach((s, i) => {
     const img = images.get(s.id);
     const visible = !selected || selected === s.id;
     img.style.opacity = visible && img.dataset.loaded ? 1 : 0;
-    if (visible)
-      for (const [key, value] of Object.entries(positions[selected ? 0 : i]))
-        img.style[key] = value + "px";
+    if (!visible) return;
+    if (single) zoom(s.id, 1, 0, 0);
+    else position(img, positions[selected ? 0 : i]);
   });
+  for (const b of $("#choose").children)
+    b.classList.toggle("primary", b.dataset.id === selected);
 }
-let resizeTimer;
-window.addEventListener("resize", () => {
+function scheduleWatch() {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    if (session && !stage.hidden) watch();
-  }, 350);
-});
-function watch() {
-  if (!session) return;
-  const ids =
-    stage.hidden || tab === 3
-      ? []
-      : selected
-        ? [selected]
-        : displays().map((m) => m.id);
-  send({
-    op: "watch",
-    ids,
-    width: Engine.clamp(
-      Math.round(stage.clientWidth * devicePixelRatio),
-      320,
-      2560,
-    ),
-  });
-  place();
+  resizeTimer = setTimeout(watch, 240);
 }
-new ResizeObserver(place).observe(stage);
-function navigate(i) {
+function watch() {
+  clearTimeout(resizeTimer);
   if (!session) return;
+  place();
+  const ids = stage.hidden
+    ? []
+    : selected
+      ? [selected]
+      : displays().map((m) => m.id);
+  const width = Engine.clamp(
+    Math.round(
+      (immersive && selected
+        ? images.get(selected).offsetWidth
+        : stage.clientWidth) * devicePixelRatio,
+    ),
+    320,
+    2560,
+  );
+  const signature = JSON.stringify([ids, ids.length ? width : 0]);
+  if (lastWatch === signature) return;
+  lastWatch = signature;
+  send({ op: "watch", ids, width });
+}
+new ResizeObserver(() => {
+  place();
+  if (session && !stage.hidden) scheduleWatch();
+}).observe(stage);
+function navigate(i) {
+  if (!session || $("nav").children[i]?.disabled) return;
   cancel();
   tab = i;
+  zoomState = null;
+  screenMode(tab === 0 && session.rights.view);
   prefs.mode = i;
   save();
   const r = session.rights;
@@ -534,10 +714,8 @@ function navigate(i) {
 function choose(id) {
   cancel();
   selected = id;
-  zooms.clear();
-  for (const img of images.values()) img.style.transform = "";
-  for (const b of $("#choose").children)
-    b.classList.toggle("active", b.dataset.id === id);
+  zoomState = null;
+  menu(false);
   watch();
 }
 const codes = {
@@ -715,6 +893,7 @@ function preferences() {
             ? +input.value
             : input.value;
       if (limits) span.textContent = t(label) + " · " + input.value;
+      if (key === "priority") selected = displays()[0]?.id || "";
       if (key === "shortcuts") favorites();
       if (key === "awake") post("awake", { on: input.checked });
       save();

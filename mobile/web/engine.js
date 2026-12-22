@@ -21,6 +21,51 @@ const Engine = (() => {
       height,
     };
   }
+  // Coordinates stay in the stage's own axes even when the OS locks portrait.
+  function local(rect, rotated, x, y) {
+    return rotated
+      ? { x: y - rect.top, y: rect.right - x }
+      : { x: x - rect.left, y: y - rect.top };
+  }
+  function viewport(
+    screen,
+    w,
+    h,
+    fill,
+    previous,
+    ratio = 1,
+    dx = 0,
+    dy = 0,
+    focus,
+  ) {
+    const fitScale = Math.min(w / screen.width, h / screen.height);
+    const fillZoom = Math.max(w / screen.width, h / screen.height) / fitScale;
+    const old = previous || { k: fill ? fillZoom : 1, x: 0, y: 0 };
+    const k = clamp(old.k * ratio, 1, Math.max(8, fillZoom));
+    const width = screen.width * fitScale * k;
+    const height = screen.height * fitScale * k;
+    // Keep the content under the midpoint of the pinch. Never pan beyond an edge.
+    const pan = (offset, movement, cursor, size, extent) => {
+      const limit = Math.max(0, (extent - size) / 2);
+      const center = (cursor ?? size / 2) - size / 2;
+      return clamp(
+        center + ((offset + movement - center) * k) / old.k,
+        -limit,
+        limit,
+      );
+    };
+    const x = pan(old.x, dx, focus?.x, w, width);
+    const y = pan(old.y, dy, focus?.y, h, height);
+    return {
+      zoom: { k, x, y },
+      rect: {
+        width,
+        height,
+        left: (w - width) / 2 + x,
+        top: (h - height) / 2 + y,
+      },
+    };
+  }
   // Score actual on-screen areas, with a bias for the priority display.
   function layout(screens, w, h, mode = "auto") {
     const n = screens.length;
@@ -65,7 +110,15 @@ const Engine = (() => {
       );
     return candidates.sort((a, b) => score(b) - score(a))[0];
   }
-  function gesture(send, prefs, locate, zoom, swipe, haptic) {
+  function gesture(
+    send,
+    prefs,
+    locate,
+    zoom,
+    swipe,
+    haptic,
+    canPan = () => false,
+  ) {
     let fingers = new Map(),
       mode = "idle",
       count = 0,
@@ -156,12 +209,20 @@ const Engine = (() => {
         if (locate && count === 2 && Math.abs(p.d - origin.d) > 7)
           mode = "zoom";
         else if (moved > 6)
-          mode = count === 1 ? "move" : count === 2 ? "wheel" : "swipe";
+          mode =
+            count === 1
+              ? canPan()
+                ? "pan"
+                : "move"
+              : count === 2
+                ? "wheel"
+                : "swipe";
         else return;
         clearTimeout(timer);
       }
       const dx = p.x - last.x,
         dy = p.y - last.y;
+      if (mode === "pan") zoom(first.id, 1, dx, dy, p);
       if (mode === "zoom") zoom(first.id, p.d / Math.max(1, last.d), dx, dy, p);
       if (mode === "wheel") {
         vx = dx;
@@ -225,6 +286,6 @@ const Engine = (() => {
     }
     return { down, move, up, cancel };
   }
-  return { point, layout, gesture, clamp };
+  return { point, layout, gesture, clamp, viewport, local };
 })();
 if (typeof module !== "undefined") module.exports = Engine;
