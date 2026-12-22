@@ -1,3 +1,4 @@
+.music-review-note code{overflow-wrap:anywhere;user-select:text}
 .music-review-note{font-size:12px;line-height:1.55;color:var(--muted)}
 .skin-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .skin-picker.covers{grid-template-columns:repeat(4,minmax(0,1fr))}

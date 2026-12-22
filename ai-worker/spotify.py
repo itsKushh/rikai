@@ -209,7 +209,10 @@ class Spotify:
                     else {}
                 )
                 identity = item.get("uri") or item.get("id") or item.get("name", "")
-                artist = ", ".join(a["name"] for a in item.get("artists", []))
+                artists = [a["name"] for a in item.get("artists", [])]
+                artist = ", ".join(artists)
+                if not item.get("uri") and item.get("type") == "track" and item.get("id"):
+                    identity = "spotify:track:" + item["id"]
                 art_url = art.get("url") or ""
                 play = "playing" if result.get("is_playing") else "paused"
                 progress = max(0, (result.get("progress_ms") or 0) / 1000)
@@ -220,6 +223,13 @@ class Spotify:
                     "url": (item.get("external_urls") or {}).get("spotify", ""),
                     "tint": self.art_colors.get(art_url, "#67706c"),
                     "spotify": True,
+                    # Internal matching data, stripped before sending either view.
+                    "_canvas": (
+                        artists[0] if artists else "",
+                        (item.get("album") or {}).get("name", ""),
+                        item.get("duration_ms"),
+                        (item.get("linked_from") or {}).get("id"),
+                    ),
                 }
                 self.current = (generation, play, identity, track, progress)
                 self.playback(play, identity, track, progress)

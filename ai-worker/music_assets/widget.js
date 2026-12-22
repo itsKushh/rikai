@@ -74,14 +74,36 @@ function createWidget(root) {
   function showFilm(ready) {
     root.dataset.film = String(ready);
   }
+  let retryTimer, failures = 0;
   function failedFilm() {
     showFilm(false);
-    if (state.clip) root.dispatchEvent(new Event("canvas-unavailable"));
+    if (!state.clip || retryTimer) return;
+    root.dispatchEvent(new Event("canvas-unavailable"));
+    if (failures >= 2 || video.error?.code === 3) {
+      failures = 3;
+      return;
+    }
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (motion.matches || root.dataset.playing !== "true") return;
+      video.load();
+      state.updateFilm(state.clip);
+    }, [2000, 8000][failures++]);
   }
-  video.onplaying = () => showFilm(!!state.clip && !motion.matches && !video.paused);
+  video.onplaying = () => {
+    if (!state.clip || motion.matches || video.paused) return;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    failures = 0;
+    showFilm(true);
+    root.dispatchEvent(new Event("canvas-playing"));
+  };
   video.onerror = failedFilm;
   state.updateFilm = (clip) => {
     if (state.clip !== clip) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      failures = 0;
       state.clip = clip;
       showFilm(false);
       video.pause();
@@ -97,7 +119,7 @@ function createWidget(root) {
     if (motion.matches || root.dataset.playing !== "true") {
       video.pause();
       if (motion.matches) showFilm(false);
-    } else if (video.paused) {
+    } else if (video.paused && !retryTimer && failures <= 2) {
       video.play().catch(() => {
         if (state.clip === clip && root.dataset.playing === "true" && !motion.matches) failedFilm();
       });
@@ -277,7 +299,7 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
     root.style.setProperty("--mw-art", art ? "url(" + JSON.stringify(art) + ")" : "none");
   }
   const demoArt = !track.spotify && /^\/asset\/cover([0-2])\.jpg$/.exec(art);
-  const liveClip = track.spotify && /^https:\/\/canvaz\.scdn\.co\/upload\/[a-zA-Z0-9_/-]+\.cnvs\.mp4$/.test(track.canvas)
+  const liveClip = track.spotify && /^https:\/\/canvaz\.scdn\.co\/upload\/[a-zA-Z0-9_/-]+(?:\.cnvs)?\.mp4$/.test(track.canvas)
     ? track.canvas : null;
   const clip = demoArt ? "/asset/canvas" + demoArt[1] + ".mp4" : liveClip;
   view.updateFilm(cover === "Canvas" ? clip : null);

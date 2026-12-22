@@ -51,6 +51,8 @@ DEFAULTS = dict(
     layout="Classique",
     covers={},
     canvasLookup=False,
+    canvasDetails=False,
+    canvasLocal=False,
     greeting="Bonne écoute !",
     minimalText="#f4f4f5",
     spin=True,
@@ -184,12 +186,40 @@ def validated(values):
     return result
 
 
-def lookup_canvas(track_id, title, artist):
+CANVAS_URL = re.compile(r"https://canvaz\.scdn\.co/upload/[a-zA-Z0-9_/-]+(?:\.cnvs)?\.mp4")
+CANVAS_ORIGINS = {"https://xpui.app.spotify.com", "https://open.spotify.com"}
+TRACK_URI = re.compile(r"spotify:track:([a-zA-Z0-9]{22})")
+
+
+def canvas_queries(title, artist, primary, album, seconds):
+    """Keep Spotify's display strings untouched. Limit fallback requests per song."""
+    details = {}
+    if album:
+        details["al"] = album
+    if seconds:
+        details["d"] = seconds
+    simple = re.sub(
+        r"\s*[\[(](?:feat\.?|ft\.?|featuring|with)\s+[^\])]+[\])]", "", title, flags=re.I
+    ).strip()
+    candidates = [
+        (title, primary, details),
+        (title, primary, {}),
+        (simple or title, primary, details),
+        (title, artist, {}),
+    ]
+    seen = []
+    for query in candidates:
+        if query not in seen:
+            seen.append(query)
+            yield query
+
+
+def lookup_canvas(track_id, title, artist, *, details=None, linked=None):
     """Public Artwork API. Never reuse the Spotify session or follow a redirect."""
     try:
         with requests.get(
             "https://artwork.boidu.dev/canvas",
-            params={"s": title, "a": artist},
+            params={"s": title, "a": artist, **(details or {})},
             auth=lambda request: request,
             allow_redirects=False, timeout=(3, 5), stream=True,
         ) as response:
@@ -203,14 +233,16 @@ def lookup_canvas(track_id, title, artist):
                 if len(body) > 16384:
                     return "error", ""
             data = json.loads(body)
-        if not isinstance(data, dict) or data.get("trackId") != track_id:
-            return "missing", ""
+        if not isinstance(data, dict):
+            return "error", ""
+        # Only Spotify can establish equivalence between regional editions.
+        found = data.get("trackId")
+        if found != track_id and not (linked and found == linked):
+            return "mismatch", ""
         url = data.get("videoUrl")
         if url is None:
             return "missing", ""
-        if isinstance(url, str) and re.fullmatch(
-            r"https://canvaz\.scdn\.co/upload/[a-zA-Z0-9_/-]+\.cnvs\.mp4", url
-        ):
+        if isinstance(url, str) and CANVAS_URL.fullmatch(url):
             return "ready", url
     except (requests.RequestException, ValueError, OSError, RecursionError):
         pass
@@ -238,11 +270,15 @@ class Music:
             if re.fullmatch(r"[a-fA-F0-9]{32}", saved_client):
                 self.client = saved_client.lower()
         self.read_key = secrets.token_urlsafe(30)
+        self.canvas_key = secrets.token_urlsafe(32)
         path = folder / "widget.json"
         if path.exists():
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.settings.update(validated(saved["settings"]))
             self.read_key = saved["source"]
+            key = saved.get("canvasKey")
+            if isinstance(key, str) and re.fullmatch(r"[a-zA-Z0-9_-]{43}", key):
+                self.canvas_key = key
         self.edit_key = secrets.token_urlsafe(36)
         self.save()
         self.account, self.message = False, ""
@@ -264,11 +300,12 @@ class Music:
         self.last_logged = {False: None, True: None}
         self.journal_revision = 0
         self.listener = ""
-        self.canvas_target = None
+        self.canvas_target = self.local_uri = None
         self.canvas_state, self.canvas_url = "", ""
         self.canvas_busy = False
         self.canvas_cache = {}
-        self.canvas_backoff = 0
+        self.canvas_backoff = self.canvas_retry = 0
+        self.canvas_failures = 0
         self.log_track()
         self.connection = self.folder / "spotify-session.bin"
         self.fresh_until = None
@@ -289,10 +326,17 @@ class Music:
             self.schedule()
 
     def save(self):
+        if self.settings["canvasLocal"]:
+            # Prepare an extension for manual installation. Never modify Spotify.
+            path = self.folder / "rikai-canvas.js"
+            script = (ASSETS / "rikai-canvas.js").read_bytes()
+            script = script.replace(b"__CANVAS_KEY__", self.canvas_key.encode("ascii"))
+            if not path.exists() or path.read_bytes() != script:
+                atomic(path, script)
         atomic(
             self.folder / "widget.json",
             json.dumps(
-                dict(settings=self.settings, source=self.read_key),
+                dict(settings=self.settings, source=self.read_key, canvasKey=self.canvas_key),
                 ensure_ascii=False,
             ).encode(),
         )
@@ -375,6 +419,10 @@ class Music:
             elif self.account and play != "unknown":
                 self.fresh_until = self.clock() + PLAYBACK_LIFETIME
             if (self.play, self.identity, self.track) == (play, identity, track):
+                # The normal Spotify poll drives retries, even for an unchanged track.
+                if self.canvas_retry and self.clock() >= self.canvas_retry:
+                    self.sync_canvas()
+                    self.touch()
                 return
             changed = identity != self.identity
             if changed:
@@ -406,33 +454,75 @@ class Music:
         self.sync_canvas()
         self.touch(event if event else None)
 
+    def canvas_track_id(self):
+        if (
+            self.account and self.visible and (self.track or {}).get("spotify")
+            and self.settings["covers"].get(self.settings["layout"]) == "Canvas"
+        ):
+            match = TRACK_URI.fullmatch(self.identity)
+            if match:
+                return match[1]
+        return None
+
+    def local_canvas(self, data):
+        with self.cv:
+            if not self.settings["canvasLocal"] or not self.canvas_track_id() or not isinstance(data, dict):
+                return 204
+            if data.get("uri") != self.identity or self.canvas_state == "local":
+                return 204
+            if "url" not in data:
+                return 202
+            url = data["url"]
+            if not isinstance(url, str) or not CANVAS_URL.fullmatch(url):
+                return 400
+            self.canvas_target = None
+            self.canvas_retry = 0
+            self.canvas_state, self.canvas_url = "local", url
+            self.local_uri = self.identity
+            self.touch()
+            return 204
+
     def sync_canvas(self):
-        # Called under cv. Old settings selecting Canvas only enabled the demo.
+        # Called under cv. Neither source is enabled by selecting the demo.
         cfg = self.settings
+        track_id = self.canvas_track_id()
         track = self.track or {}
         target = None
         if not self.account or not cfg["canvasLookup"]:
             self.canvas_cache.clear()
-        elif (
-            self.visible
-            and cfg["covers"].get(cfg["layout"]) == "Canvas"
-            and track.get("spotify")
-            and track.get("title")
-            and track.get("artist")
-        ):
-            match = re.fullmatch(r"spotify:track:([a-zA-Z0-9]{22})", self.identity)
-            if match:
-                target = (match[1], track["title"], track["artist"])
+        if self.canvas_state == "local":
+            if cfg["canvasLocal"] and track_id and self.local_uri == self.identity:
+                return
+            self.canvas_state, self.canvas_url = "", ""
+            self.local_uri = None
+        if track_id and cfg["canvasLookup"] and track.get("title") and track.get("artist"):
+            primary, album, duration, linked = track.get("_canvas", ("", "", None, None))
+            seconds = round(duration / 1000) if type(duration) is int and duration > 0 else None
+            if not cfg["canvasDetails"]:
+                album = seconds = None
+            if not isinstance(linked, str) or not re.fullmatch(r"[a-zA-Z0-9]{22}", linked):
+                linked = None
+            target = (
+                track_id, track["title"], track["artist"],
+                primary or track["artist"], album, seconds, linked,
+            )
+        now = self.clock()
         if target == self.canvas_target:
-            return
+            if not self.canvas_retry or now < self.canvas_retry:
+                return
+        else:
+            self.canvas_failures = 0
+        self.canvas_retry = 0
         self.canvas_target = target
         self.canvas_state, self.canvas_url = "", ""
         if not target:
             return
-        if target[0] in self.canvas_cache:
-            self.canvas_state, self.canvas_url = self.canvas_cache[target[0]]
-        elif self.clock() < self.canvas_backoff:
+        cached = self.canvas_cache.get(target)
+        if cached and now < cached[2]:
+            self.canvas_state, self.canvas_url, self.canvas_retry = cached
+        elif now < self.canvas_backoff:
             self.canvas_state = "limited"
+            self.canvas_retry = self.canvas_backoff
         else:
             self.canvas_state = "loading"
             if not self.canvas_busy:
@@ -440,25 +530,40 @@ class Music:
                 threading.Thread(target=self.resolve_canvas, daemon=True).start()
 
     def resolve_canvas(self):
-        # One request at a time. Rapid skips replace the pending track.
+        # One request at a time. Recheck consent and playback between fallbacks.
         while True:
             with self.cv:
                 if self.canvas_state != "loading":
                     self.canvas_busy = False
                     return
                 target = self.canvas_target
-            state, url = lookup_canvas(*target)
+            track_id, title, artist, primary, album, seconds, linked = target
+            state, url = "", ""
+            for name, performer, details in canvas_queries(title, artist, primary, album, seconds):
+                with self.cv:
+                    if target is not self.canvas_target:
+                        break
+                state, url = lookup_canvas(track_id, name, performer, details=details, linked=linked)
+                if state != "mismatch":
+                    break
             with self.cv:
+                now = self.clock()
                 if state == "limited":
-                    self.canvas_backoff = self.clock() + 60
+                    self.canvas_backoff = now + 60
                     if self.canvas_state != "loading":
                         continue
-                elif target != self.canvas_target:
+                    self.canvas_retry = self.canvas_backoff
+                elif target is not self.canvas_target:
                     continue
-                if state in ("ready", "missing"):
-                    if len(self.canvas_cache) >= 64:
+                elif state == "error":
+                    self.canvas_failures += 1
+                    self.canvas_retry = now + (10, 30, 120, 600)[min(3, self.canvas_failures - 1)]
+                else:
+                    self.canvas_failures = 0
+                    self.canvas_retry = now + (3600 if state == "ready" else 600)
+                    if len(self.canvas_cache) >= 64 and target not in self.canvas_cache:
                         self.canvas_cache.pop(next(iter(self.canvas_cache)))
-                    self.canvas_cache[target[0]] = state, url
+                    self.canvas_cache[target] = state, url, self.canvas_retry
                 self.canvas_state, self.canvas_url = state, url
                 self.touch()
 
@@ -514,6 +619,7 @@ class Music:
                 art=cfg["idleArt"],
                 tint=cfg["idleTint"],
             )
+            track = {k: v for k, v in track.items() if k != "_canvas"}
             frame = dict(
                 rev=self.rev,
                 sequence=self.sequence,
@@ -682,7 +788,40 @@ class Handler(BaseHTTPRequestHandler):
             )
         self.output(404)
 
+    def canvas_request(self, preflight=False):
+        origin = self.headers.get("Origin")
+        if not self.local() or origin not in CANVAS_ORIGINS:
+            return self.output(403)
+        music = self.server.music
+        status = 204
+        if not preflight:
+            key = self.headers.get("X-Rikai-Canvas", "")
+            if not key.isascii() or not hmac.compare_digest(key, music.canvas_key):
+                return self.output(403)
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 1024:
+                    return self.output(413)
+                status = music.local_canvas(json.loads(self.rfile.read(size)))
+            except (ValueError, RecursionError):
+                return self.output(400)
+        self.send_response(status)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Access-Control-Allow-Methods", "POST")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Rikai-Canvas")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_OPTIONS(self):
+        if self.path == "/api/canvas":
+            return self.canvas_request(preflight=True)
+        self.output(403)
+
     def do_POST(self):
+        if self.path == "/api/canvas":
+            return self.canvas_request()
         origin = "http://" + self.server.host
         if (
             not self.local()

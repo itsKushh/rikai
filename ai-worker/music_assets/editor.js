@@ -245,10 +245,16 @@ function controls() {
   const minimal = layoutId === "minimal";
   const art = skinChoices(false)
     + (cover === "Canvas"
-      ? toggle("Rechercher les Canvas en direct", "canvasLookup")
+      ? toggle("Utiliser Spotify pour Windows avec Spicetify", "canvasLocal")
+        + dependent("canvasLocal", cfg.canvasLocal,
+            '<small class="music-review-note">' + esc(tr("Installez une fois l’extension privée générée par Rikai dans Spicetify. Ne partagez pas ce fichier."))
+            + '<br><code>%LOCALAPPDATA%\\Rikai\\music\\rikai-canvas.js</code></small>')
+        + toggle("Rechercher les Canvas en direct", "canvasLookup")
         + '<small class="music-review-note">'
         + esc(tr("Pour tous les lecteurs en mode Canvas, Rikai envoie le titre et l’artiste à artwork.boidu.dev. La vidéo est lue depuis Spotify."))
-        + '</small><small class="music-review-note" role="status" data-canvas-note></small>'
+        + '</small>'
+        + dependent("canvasLookup", cfg.canvasLookup, toggle("Envoyer aussi l’album et la durée pour identifier la bonne version", "canvasDetails"))
+        + '<small class="music-review-note" role="status" data-canvas-note></small>'
       : "")
     + (cover === "Vinyle" ? toggle("Faire tourner le disque", "spin") + dependent("spin", cfg.spin, field("Sens de rotation", "direction")) : "")
     + (!minimal && cover !== "Aucune" ? toggle("Halo derrière la pochette", "glow") : "")
@@ -365,6 +371,10 @@ function layout() {
       note.textContent = tr("Canvas indisponible. La pochette reste affichée.");
     }
   });
+  $(".music-stage .music-widget").addEventListener("canvas-playing", () => {
+    const note = $("[data-canvas-note]");
+    if (note && ["ready", "local"].includes(frame.canvasState)) note.hidden = true;
+  });
   updateControls();
   syncPill();
   paint();
@@ -405,14 +415,19 @@ function paint(event = "", preview = false) {
     let message = "";
     if (!track.spotify && /^\/asset\/cover[0-2]\.jpg$/.test(track.art))
       message = "Boucle vidéo de démonstration.";
-    else if (track.spotify && cfg.canvasLookup && frame.visible) {
+    else if (track.spotify && cfg.canvasLocal && frame.visible && !cfg.canvasLookup && frame.canvasState !== "local")
+      message = "En attente du Canvas de Spotify pour Windows…";
+    else if (track.spotify && cfg.canvasLookup && frame.visible && frame.canvasState !== "local") {
       if (frame.canvasState === "loading") message = "Recherche du Canvas…";
+      else if (["limited", "error"].includes(frame.canvasState)) message = "Recherche temporairement indisponible. Rikai réessaiera automatiquement.";
+      else if (frame.canvasState === "mismatch") message = "Aucun résultat pour cette version du morceau.";
       else if (frame.canvasState !== "ready") message = "Canvas indisponible. La pochette reste affichée.";
     }
     note.textContent = tr(message);
     note.hidden = !message;
   }
-  if (!cfg.canvasLookup && track.canvas) track = { ...track, canvas: null };
+  if (track.canvas && !(frame.canvasState === "local" ? cfg.canvasLocal : cfg.canvasLookup))
+    track = { ...track, canvas: null };
   const visual = {...cfg, cover:currentCover(), listener: frame.account ? frame.cfg.listener : "Camille"};
   widgetView(root, { track, cfg:visual, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;

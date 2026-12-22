@@ -66,7 +66,20 @@ Dans **Apparence**, choisissez un lecteur parmi Classique, Compact, Affiche, Sup
 
 Les variantes **Décalé**, **Superposé** et **Affiche** conservent leurs proportions quand la source navigateur rétrécit. Pour garder le texte lisible, utilisez la taille indiquée dans Rikai puis redimensionnez la source dans la scène OBS.
 
-Pour afficher les vidéos Spotify, choisissez **Apparence de la pochette → Canvas** puis activez **Rechercher les Canvas en direct**. Cette option est désactivée par défaut. Comme l’API publique de lecture Spotify ne fournit pas ces vidéos, Rikai transmet le titre et l’artiste à [Artwork API](https://artwork.boidu.dev/) pour les lecteurs en mode Canvas. Rikai ne partage aucun jeton Spotify avec ce service. Rikai vérifie que l’identifiant Spotify correspond exactement au morceau en cours, puis lit la vidéo en boucle et sans son depuis le serveur de Spotify. Si la recherche échoue ou si le navigateur ne peut pas lire la vidéo, la pochette reste visible. La réduction des animations suspend la vidéo.
+Dans **Apparence de la pochette → Canvas**, deux sources facultatives peuvent fonctionner séparément ou ensemble. Les deux sont désactivées par défaut. Le widget lit la vidéo en boucle et sans son depuis Spotify, dans l’aperçu et dans OBS. La pochette reste visible si aucune vidéo ne peut être lue. La réduction des animations suspend la vidéo.
+
+- **Rechercher les Canvas en direct** transmet le titre et l’artiste à [Artwork API](https://artwork.boidu.dev/). Une option séparée autorise l’envoi de l’album et de la durée pour distinguer les éditions. Rikai essaie l’artiste principal, des variantes du titre et la liste des artistes, puis vérifie l’identifiant du morceau ou celui de l’édition d’origine indiquée par Spotify. Les erreurs temporaires déclenchent une nouvelle tentative automatique.
+- **Utiliser Spotify pour Windows avec Spicetify** permet à une extension locale de demander le Canvas du morceau par son identifiant. Sa réponse est prioritaire. Cette intégration expérimentale dépend des versions de Spotify et de Spicetify et de l’accès au réseau local. Pour éviter tout envoi à Artwork API, désactivez la recherche externe. L’extension ne lit aucun jeton de connexion Spotify.
+
+**Installation facultative de l’extension** — Si vous utilisez déjà [Spicetify](https://spicetify.app/docs/), activez l’option dans Rikai. Le fichier privé `%LOCALAPPDATA%\Rikai\music\rikai-canvas.js` est alors généré sur ce PC. Il contient une clé propre à la liaison locale. Ne le partagez pas. Dans PowerShell, avec le dossier d’extensions standard de Spicetify, exécutez une fois les commandes suivantes. La dernière redémarre Spotify.
+
+```powershell
+Copy-Item -LiteralPath "$env:LOCALAPPDATA\Rikai\music\rikai-canvas.js" -Destination "$env:APPDATA\spicetify\Extensions\rikai-canvas.js"
+spicetify config extensions rikai-canvas.js
+spicetify apply
+```
+
+Acceptez l’accès local si Spotify le demande. L’extension interroge Rikai sur `127.0.0.1:43821` et transmet uniquement l’identifiant du morceau et l’adresse du Canvas Spotify. Vous pouvez couper la réception dans Rikai. Pour retirer l’extension, exécutez `spicetify config extensions rikai-canvas.js-` puis `spicetify apply`.
 
 Les trois boucles de démonstration restent locales et réservées à l’éditeur. Les images de démonstration proviennent de la NASA (PIA12348, AS08-14-2383, PIA12110).
 
