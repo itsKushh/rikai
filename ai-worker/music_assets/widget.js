@@ -22,9 +22,9 @@ function widgetArt(value) {
 const widgetLayouts = {
   Classique: { id: "classic", canvas: "480 × 120 px" },
   Compact: { id: "compact", canvas: "480 × 80 px" },
-  Affiche: { id: "poster", canvas: "240 × 304 px" },
-  Superposé: { id: "vinyl", canvas: "300 × 248 px" },
-  Décalé: { id: "offset", canvas: "480 × 144 px" },
+  Affiche: { id: "poster", proportional: true, canvas: "240 × 304 px" },
+  Superposé: { id: "vinyl", proportional: true, canvas: "300 × 248 px" },
+  Décalé: { id: "offset", proportional: true, canvas: "480 × 144 px" },
   Cassette: { id: "cassette", canvas: "440 × 260 px" },
   "Windows XP": { id: "xp", canvas: "440 × 160 px" },
   CMD: { id: "cmd", canvas: "456 × 192 px" },
@@ -41,7 +41,7 @@ function createWidget(root) {
     <div class="mw-halo" aria-hidden="true"></div>
     <div class="mw-cover" aria-hidden="true">
       <div class="mw-grooves"></div>
-      <div class="mw-label"><img alt=""><video class="mw-film" muted playsinline loop preload="none"></video><span>♫</span><div class="mw-turn"></div></div>
+      <div class="mw-label"><img alt=""><video class="mw-film" muted playsinline loop crossorigin="anonymous" preload="none"></video><span>♫</span><div class="mw-turn"></div></div>
     </div>
     <div class="mw-info"><div class="mw-image"></div>
       <div class="skin-face tape" aria-hidden="true"><div class="paper"></div><div class="tape-stripes"></div>
@@ -69,7 +69,40 @@ function createWidget(root) {
   }));
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const turn = root.querySelector(".mw-turn");
-  const state = { lines, art: null, spin: null, direction: 1, wantsSpin: false, effects: new Map() };
+  const state = { lines, art: null, clip: null, spin: null, direction: 1, wantsSpin: false, effects: new Map() };
+  const video = root.querySelector(".mw-film");
+  function showFilm(ready) {
+    root.dataset.film = String(ready);
+  }
+  function failedFilm() {
+    showFilm(false);
+    if (state.clip) root.dispatchEvent(new Event("canvas-unavailable"));
+  }
+  video.onplaying = () => showFilm(!!state.clip && !motion.matches && !video.paused);
+  video.onerror = failedFilm;
+  state.updateFilm = (clip) => {
+    if (state.clip !== clip) {
+      state.clip = clip;
+      showFilm(false);
+      video.pause();
+      if (clip) {
+        video.muted = true;
+        video.src = clip;
+      } else {
+        video.removeAttribute("src");
+        video.load();
+      }
+    }
+    if (!clip) return;
+    if (motion.matches || root.dataset.playing !== "true") {
+      video.pause();
+      if (motion.matches) showFilm(false);
+    } else if (video.paused) {
+      video.play().catch(() => {
+        if (state.clip === clip && root.dataset.playing === "true" && !motion.matches) failedFilm();
+      });
+    }
+  };
 
   function updateSpin() {
     if (!state.wantsSpin || motion.matches) {
@@ -152,8 +185,7 @@ function createWidget(root) {
     observer.observe(text);
   }
   function motionChanged() {
-    if (motion.matches) root.querySelector(".mw-film").pause();
-    else if(root.dataset.film==="true" && root.dataset.playing==="true") root.querySelector(".mw-film").play().catch(()=>{});
+    state.updateFilm(state.clip);
     if (motion.matches) stopWidgetMotion(state);
     updateSpin();
     measure();
@@ -163,7 +195,7 @@ function createWidget(root) {
   state.updateSpin = updateSpin;
   state.dispose = () => {
     stopWidgetMotion(state);
-    root.querySelector(".mw-film").pause();
+    state.updateFilm(null);
     observer.disconnect();
     motion.removeEventListener("change", motionChanged);
     state.spin?.cancel();
@@ -213,6 +245,7 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
   root.dataset.playing=String(play==="playing" && visible!==false);
 
   root.dataset.layout = layout.id;
+  root.dataset.fit = layout.proportional ? "proportional" : "adaptive";
   root.dataset.tone = cfg.tone;
   const minimal = layout.id === "minimal";
   root.dataset.indicator = String(!minimal && cfg.indicator !== false);
@@ -243,20 +276,11 @@ function widgetView(root, { track, cfg, play, visible }, event = "") {
     root.querySelector(".mw-label span").hidden = !!art;
     root.style.setProperty("--mw-art", art ? "url(" + JSON.stringify(art) + ")" : "none");
   }
-  const video=root.querySelector(".mw-film");
   const demoArt = !track.spotify && /^\/asset\/cover([0-2])\.jpg$/.exec(art);
-  const clip = demoArt ? "/asset/canvas" + demoArt[1] + ".mp4" : null;
-  const film = cover==="Canvas" && !!clip;
-  if (film && view.clip !== clip) {
-    view.clip = clip;
-    video.poster = art;
-    video.muted = true;
-    video.src = clip;
-  }
-  root.dataset.film=String(film);
-  if (film && visible && play==="playing" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    if(video.paused) video.play().catch(()=>{});
-  } else if(!video.paused) video.pause();
+  const liveClip = track.spotify && /^https:\/\/canvaz\.scdn\.co\/upload\/[a-zA-Z0-9_/-]+\.cnvs\.mp4$/.test(track.canvas)
+    ? track.canvas : null;
+  const clip = demoArt ? "/asset/canvas" + demoArt[1] + ".mp4" : liveClip;
+  view.updateFilm(cover === "Canvas" ? clip : null);
   const style = cfg[{ in: "enter", out: "exit", change: "change" }[event]];
   const interrupted = view.effects.size > 0;
   const panel = root.querySelector(".mw-info");

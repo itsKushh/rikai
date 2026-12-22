@@ -213,35 +213,30 @@
   72% { transform: scaleY(.43); }
   100% { transform: scaleY(1); }
 }
-/* Keep text readable when OBS scales the layout into a small source. */
-.music-widget {
+/* Poster, stacked and offset must scale as a unit, including text and meter.
+   The recommended 480 × 144 offset source has only 128px inside the inset. */
+.music-widget:where([data-fit="adaptive"]) {
   --title-font: clamp(min(16px, var(--title-size, 21) * 1px), calc(var(--title-size, 21) * var(--u)), calc(var(--title-size, 21) * 1px));
   --artist-font: clamp(min(12px, var(--artist-size, 14) * 1px), calc(var(--artist-size, 14) * var(--u)), calc(var(--artist-size, 14) * 1px));
 }
-@container (max-height: 165px) or (max-width: 140px) {
-  .music-widget:is([data-layout="poster"], [data-layout="vinyl"], [data-layout="offset"]) {
-    --w: 350; --h: 72; --sleeve: 64; --sx: 0; --sy: 4; --cut: 0%;
-    --px: 60; --py: 0; --ph: 72; --pad: 12;
-  }
-}
 @container (max-width: 160px) {
-  .music-widget[data-layout] {
+  .music-widget[data-fit="adaptive"] {
     --w: 240; --h: 68; --sleeve: 48; --sx: 5; --sy: 10;
     --px: 0; --py: 0; --ph: 68; --pad: 60; --cut: 0%;
   }
-  .music-widget[data-layout] .mw-title { top: 50%; width: var(--inline-title); }
-  .music-widget[data-layout] .mw-artist {
+  .music-widget[data-fit="adaptive"] .mw-title { top: 50%; width: var(--inline-title); }
+  .music-widget[data-fit="adaptive"] .mw-artist {
     top: 50%; left: calc(var(--inline-title) + var(--gutter));
     width: calc(100% - var(--inline-title) - var(--gutter));
   }
 }
 @container (max-width: 310px) {
-  .music-widget:is([data-layout="compact"], [data-layout="classic"], [data-layout="offset"])[data-indicator] { --right-pad: 10; }
-  .music-widget:is([data-layout="compact"], [data-layout="classic"], [data-layout="offset"]) .mw-meter { display: none; }
+  .music-widget:is([data-layout="compact"], [data-layout="classic"])[data-indicator] { --right-pad: 10; }
+  .music-widget:is([data-layout="compact"], [data-layout="classic"]) .mw-meter { display: none; }
 }
 @container (max-height: 55px) or (max-width: 160px) {
-  .music-widget[data-layout][data-indicator] { --right-pad: 10; }
-  .music-widget .mw-meter { display: none; }
+  .music-widget[data-fit="adaptive"][data-indicator] { --right-pad: 10; }
+  .music-widget:where([data-fit="adaptive"]) .mw-meter { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mw-meter i { animation: none; }

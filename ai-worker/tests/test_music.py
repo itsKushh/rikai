@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from music_service import Music, Server, PLAYBACK_LIFETIME
+from music_service import Music, Server, PLAYBACK_LIFETIME, lookup_canvas
 from spotify import PLAYER
 
 
@@ -175,6 +175,71 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(m.snapshot(-1, True)["cfg"]["cover"], "Aucune")
         m.change({"layout": "Superposé"})
         self.assertEqual(Music(self.folder).snapshot(-1, True)["cfg"]["cover"], "Canvas")
+
+    @patch("music_service.requests.get")
+    def test_canvas_requires_matching_id_and_spotify_video(self, get):
+        track_id = "a" * 22
+        url = "https://canvaz.scdn.co/upload/artist/a/video/one.cnvs.mp4"
+        response = get.return_value.__enter__.return_value
+        response.status_code = 200
+        for result, expected in [
+            ({"trackId": track_id, "videoUrl": url}, ("ready", url)),
+            ({"trackId": "b" * 22, "videoUrl": url}, ("missing", "")),
+            ({"trackId": track_id, "videoUrl": None}, ("missing", "")),
+            ({"trackId": track_id, "videoUrl": url.replace(".co/", ".co.example/")}, ("error", "")),
+        ]:
+            data = json.dumps(result).encode()
+            response.iter_content.return_value = [data[:10], data[10:]]
+            self.assertEqual(lookup_canvas(track_id, "Titre", "Artiste"), expected)
+        params = get.call_args.kwargs
+        self.assertEqual(params["params"], {"s": "Titre", "a": "Artiste"})
+        self.assertFalse(params["allow_redirects"])
+        self.assertNotIn("headers", params)
+        response.status_code = 429
+        self.assertEqual(lookup_canvas(track_id, "Titre", "Artiste"), ("limited", ""))
+        get.side_effect = requests.Timeout()
+        self.assertEqual(lookup_canvas(track_id, "Titre", "Artiste"), ("error", ""))
+
+    @patch("music_service.lookup_canvas")
+    def test_canvas_opt_in_skip_cache_and_disable(self, lookup):
+        m = self.music
+        started, release = threading.Event(), threading.Event()
+        def find(track_id, title, artist):
+            started.set()
+            release.wait(3)
+            return "ready", f"https://canvaz.scdn.co/upload/artist/a/video/{title}.cnvs.mp4"
+        lookup.side_effect = find
+        def play(letter):
+            m.set_play("playing", "spotify:track:" + letter * 22,
+                       {"title": letter, "artist": "Artist", "spotify": True})
+        m.change({"covers": {"Classique": "Canvas"}})
+        m.status("", True)
+        play("a")
+        lookup.assert_not_called()
+        m.change({"canvasLookup": True})
+        self.assertTrue(started.wait(2))
+        play("b")
+        play("c")
+        self.assertNotIn("canvas", m.snapshot(-1, False)["track"])
+        seq = m.sequence
+        release.set()
+        with m.cv:
+            self.assertTrue(m.cv.wait_for(lambda: m.canvas_state == "ready", timeout=3))
+        self.assertEqual([c.args[1] for c in lookup.call_args_list], ["a", "c"])
+        self.assertEqual(m.sequence, seq)
+        public = m.snapshot(-1, False)
+        self.assertNotIn("canvasLookup", public["cfg"])
+        self.assertNotIn("canvasState", public)
+        self.assertTrue(public["track"]["canvas"].endswith("/c.cnvs.mp4"))
+        self.assertEqual(public["track"], m.snapshot(-1, True)["track"])
+        m.change({"layout": "Compact"})
+        self.assertNotIn("canvas", m.snapshot(-1, False)["track"])
+        m.change({"layout": "Classique"})
+        self.assertEqual(m.snapshot(-1, False)["track"], public["track"])
+        m.change({"canvasLookup": False})
+        self.assertNotIn("canvas", m.snapshot(-1, True)["track"])
+        self.assertFalse(m.canvas_cache)
+        self.assertEqual(lookup.call_count, 2)
 
     def test_stream_history_and_profile_are_scoped(self):
         m = self.music

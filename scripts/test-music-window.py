@@ -266,6 +266,34 @@ def select_layout(page, label):
     expect(page.get_by_role("radio", name=label, exact=True)).to_be_checked()
 
 
+def verify_cover_geometry(page, obs):
+    """Compare the editor and browser source in widget units, independent of scale."""
+    def geometry(view):
+        return view.locator(".music-widget").evaluate("""root => {
+            const r = root.getBoundingClientRect();
+            return ['.mw-cover', '.mw-info', '.mw-copy'].flatMap(selector => {
+                const b = root.querySelector(selector).getBoundingClientRect();
+                return [b.x - r.x, b.y - r.y, b.width, b.height].map(n => n / r.width);
+            });
+        }""")
+
+    reference = geometry(page)
+    original = obs.viewport_size
+    width, height = map(int, page.locator(".copy-size").inner_text().removesuffix(" px").split(" × "))
+    obs.emulate_media(reduced_motion="reduce")
+    try:
+        for w, h in [(width, height), (480, 120), (290, 88), (140, 56)]:
+            obs.set_viewport_size({"width": w, "height": h})
+            # ResizeObserver updates the design unit after layout.
+            obs.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+            verify_center(obs)
+            actual = geometry(obs)
+            assert all(abs(a - b) < 0.003 for a, b in zip(actual, reference)), (w, h, reference, actual)
+    finally:
+        obs.set_viewport_size(original)
+        obs.emulate_media(reduced_motion="no-preference")
+
+
 def verify_widget_layouts(page, obs, player, out):
     for view in (page, obs):
         view.emulate_media(reduced_motion="no-preference")
@@ -324,6 +352,8 @@ def verify_widget_layouts(page, obs, player, out):
                 expect(panel).to_have_css("border-top-right-radius", "0px")
                 assert abs(cover.bounding_box()["y"] + cover.bounding_box()["height"] - panel.bounding_box()["y"]) < 1
         root.screenshot(path=out / f"widget-{style}.png", omit_background=True)
+        if style in ("poster", "vinyl", "offset"):
+            verify_cover_geometry(page, obs)
         if style == "offset":
             page.locator('[data-choice="direction"]').click()
             page.get_by_role("option", name="Antihoraire").click()

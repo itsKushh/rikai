@@ -244,7 +244,12 @@ function controls() {
   const themed = ["cassette", "xp", "cmd", "discord"].includes(layoutId);
   const minimal = layoutId === "minimal";
   const art = skinChoices(false)
-    + (cover === "Canvas" ? '<small class="music-review-note" data-canvas-note></small>' : "")
+    + (cover === "Canvas"
+      ? toggle("Rechercher les Canvas en direct", "canvasLookup")
+        + '<small class="music-review-note">'
+        + esc(tr("Pour tous les lecteurs en mode Canvas, Rikai envoie le titre et l’artiste à artwork.boidu.dev. La vidéo est lue depuis Spotify."))
+        + '</small><small class="music-review-note" role="status" data-canvas-note></small>'
+      : "")
     + (cover === "Vinyle" ? toggle("Faire tourner le disque", "spin") + dependent("spin", cfg.spin, field("Sens de rotation", "direction")) : "")
     + (!minimal && cover !== "Aucune" ? toggle("Halo derrière la pochette", "glow") : "")
     + (!minimal && !themed && cover !== "Aucune" ? toggle("Fond de pochette flouté", "blur") : "");
@@ -353,6 +358,13 @@ function layout() {
     '<div class="copy-action"><span class="copy-size" aria-hidden="true"></span>' +
     button("Copier l’adresse", "copy", "duplicate") +
     "</div></section></aside></div></section>";
+  $(".music-stage .music-widget").addEventListener("canvas-unavailable", () => {
+    const note = $("[data-canvas-note]");
+    if (note) {
+      note.hidden = false;
+      note.textContent = tr("Canvas indisponible. La pochette reste affichée.");
+    }
+  });
   updateControls();
   syncPill();
   paint();
@@ -389,8 +401,18 @@ function paint(event = "", preview = false) {
       tint: cfg.idleTint,
     };
   const note = $("[data-canvas-note]");
-  if (note) note.textContent = tr(!track.spotify && /^\/asset\/cover[0-2]\.jpg$/.test(track.art)
-    ? "Boucle vidéo de démonstration." : "Ce morceau ne fournit pas de vidéo. La pochette prend le relais.");
+  if (note) {
+    let message = "";
+    if (!track.spotify && /^\/asset\/cover[0-2]\.jpg$/.test(track.art))
+      message = "Boucle vidéo de démonstration.";
+    else if (track.spotify && cfg.canvasLookup && frame.visible) {
+      if (frame.canvasState === "loading") message = "Recherche du Canvas…";
+      else if (frame.canvasState !== "ready") message = "Canvas indisponible. La pochette reste affichée.";
+    }
+    note.textContent = tr(message);
+    note.hidden = !message;
+  }
+  if (!cfg.canvasLookup && track.canvas) track = { ...track, canvas: null };
   const visual = {...cfg, cover:currentCover(), listener: frame.account ? frame.cfg.listener : "Camille"};
   widgetView(root, { track, cfg:visual, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
@@ -761,6 +783,7 @@ document.addEventListener("click", async (e) => {
       $("#controls").setAttribute("aria-labelledby", b.id);
       syncPill();
       updateControls();
+      paint();
       return;
     }
     if (b.dataset.choice === "font" && window.ipc) {

@@ -18,6 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
+import requests
+
 from parent_pipe import command_lines
 from spotify import Spotify
 
@@ -48,6 +50,7 @@ OLD_LAYOUTS = {"Vinyle": "Superposé", "Vinyle décalé": "Décalé"}
 DEFAULTS = dict(
     layout="Classique",
     covers={},
+    canvasLookup=False,
     greeting="Bonne écoute !",
     minimalText="#f4f4f5",
     spin=True,
@@ -181,6 +184,39 @@ def validated(values):
     return result
 
 
+def lookup_canvas(track_id, title, artist):
+    """Public Artwork API. Never reuse the Spotify session or follow a redirect."""
+    try:
+        with requests.get(
+            "https://artwork.boidu.dev/canvas",
+            params={"s": title, "a": artist},
+            auth=lambda request: request,
+            allow_redirects=False, timeout=(3, 5), stream=True,
+        ) as response:
+            if response.status_code == 429:
+                return "limited", ""
+            if response.status_code != 200:
+                return "error", ""
+            body = bytearray()
+            for chunk in response.iter_content(4096):
+                body.extend(chunk)
+                if len(body) > 16384:
+                    return "error", ""
+            data = json.loads(body)
+        if not isinstance(data, dict) or data.get("trackId") != track_id:
+            return "missing", ""
+        url = data.get("videoUrl")
+        if url is None:
+            return "missing", ""
+        if isinstance(url, str) and re.fullmatch(
+            r"https://canvaz\.scdn\.co/upload/[a-zA-Z0-9_/-]+\.cnvs\.mp4", url
+        ):
+            return "ready", url
+    except (requests.RequestException, ValueError, OSError, RecursionError):
+        pass
+    return "error", ""
+
+
 class Music:
     def __init__(self, folder, clock=time.monotonic, cipher=protect):
         self.folder, self.clock, self.cipher = folder, clock, cipher
@@ -228,6 +264,11 @@ class Music:
         self.last_logged = {False: None, True: None}
         self.journal_revision = 0
         self.listener = ""
+        self.canvas_target = None
+        self.canvas_state, self.canvas_url = "", ""
+        self.canvas_busy = False
+        self.canvas_cache = {}
+        self.canvas_backoff = 0
         self.log_track()
         self.connection = self.folder / "spotify-session.bin"
         self.fresh_until = None
@@ -362,7 +403,64 @@ class Music:
         if self.visible != visible:
             event = "in" if visible else "out"
         self.visible = visible
+        self.sync_canvas()
         self.touch(event if event else None)
+
+    def sync_canvas(self):
+        # Called under cv. Old settings selecting Canvas only enabled the demo.
+        cfg = self.settings
+        track = self.track or {}
+        target = None
+        if not self.account or not cfg["canvasLookup"]:
+            self.canvas_cache.clear()
+        elif (
+            self.visible
+            and cfg["covers"].get(cfg["layout"]) == "Canvas"
+            and track.get("spotify")
+            and track.get("title")
+            and track.get("artist")
+        ):
+            match = re.fullmatch(r"spotify:track:([a-zA-Z0-9]{22})", self.identity)
+            if match:
+                target = (match[1], track["title"], track["artist"])
+        if target == self.canvas_target:
+            return
+        self.canvas_target = target
+        self.canvas_state, self.canvas_url = "", ""
+        if not target:
+            return
+        if target[0] in self.canvas_cache:
+            self.canvas_state, self.canvas_url = self.canvas_cache[target[0]]
+        elif self.clock() < self.canvas_backoff:
+            self.canvas_state = "limited"
+        else:
+            self.canvas_state = "loading"
+            if not self.canvas_busy:
+                self.canvas_busy = True
+                threading.Thread(target=self.resolve_canvas, daemon=True).start()
+
+    def resolve_canvas(self):
+        # One request at a time. Rapid skips replace the pending track.
+        while True:
+            with self.cv:
+                if self.canvas_state != "loading":
+                    self.canvas_busy = False
+                    return
+                target = self.canvas_target
+            state, url = lookup_canvas(*target)
+            with self.cv:
+                if state == "limited":
+                    self.canvas_backoff = self.clock() + 60
+                    if self.canvas_state != "loading":
+                        continue
+                elif target != self.canvas_target:
+                    continue
+                if state in ("ready", "missing"):
+                    if len(self.canvas_cache) >= 64:
+                        self.canvas_cache.pop(next(iter(self.canvas_cache)))
+                    self.canvas_cache[target[0]] = state, url
+                self.canvas_state, self.canvas_url = state, url
+                self.touch()
 
     def change(self, patch):
         patch = validated(patch)
@@ -427,6 +525,8 @@ class Music:
                 track=track,
             )
             layout = cfg["layout"]
+            if self.canvas_url:
+                frame["track"] = {**track, "canvas": self.canvas_url}
             frame["cfg"]["cover"] = cfg["covers"].get(layout, DEFAULT_COVERS.get(layout, "Pochette"))
             if layout == "CMD":
                 frame["cfg"]["listener"] = (self.listener or "Invité") if self.account else ("Camille" if editor else "")
@@ -439,6 +539,7 @@ class Music:
             if editor:
                 frame.update(
                     settings=cfg,
+                    canvasState=self.canvas_state,
                     account=self.account,
                     journalRevision=self.journal_revision,
                     clientConfigured=bool(self.client),
@@ -480,7 +581,7 @@ def music_build():
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; "
-    "media-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    "media-src 'self' https://canvaz.scdn.co; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 
 

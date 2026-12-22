@@ -64,7 +64,11 @@ Copiez l’adresse indiquée dans **Source navigateur OBS** et collez-la dans un
 
 Dans **Apparence**, choisissez un lecteur parmi Classique, Compact, Affiche, Superposé, Décalé, Cassette, Windows XP, CMD, Discord et Ultra minimaliste. Chaque lecteur mémorise son choix de pochette (image, Canvas, vinyle ou aucune). Le mode Ultra minimaliste affiche le titre et l’artiste sur une ligne transparente, avec une couleur de texte personnalisable. Le lecteur CMD peut afficher le nom de profil Spotify. Si une ancienne connexion affiche « Invité », reconnectez votre compte pour autoriser l’accès au profil.
 
-Spotify ne fournit pas les vidéos Canvas via son API publique. L’éditeur permet d’essayer ce réglage avec trois boucles de démonstration. En direct, Rikai affiche la pochette du morceau. Les images de démonstration proviennent de la NASA (PIA12348, AS08-14-2383, PIA12110).
+Les variantes **Décalé**, **Superposé** et **Affiche** conservent leurs proportions quand la source navigateur rétrécit. Pour garder le texte lisible, utilisez la taille indiquée dans Rikai puis redimensionnez la source dans la scène OBS.
+
+Pour afficher les vidéos Spotify, choisissez **Apparence de la pochette → Canvas** puis activez **Rechercher les Canvas en direct**. Cette option est désactivée par défaut. Comme l’API publique de lecture Spotify ne fournit pas ces vidéos, Rikai transmet le titre et l’artiste à [Artwork API](https://artwork.boidu.dev/) pour les lecteurs en mode Canvas. Rikai ne partage aucun jeton Spotify avec ce service. Rikai vérifie que l’identifiant Spotify correspond exactement au morceau en cours, puis lit la vidéo en boucle et sans son depuis le serveur de Spotify. Si la recherche échoue ou si le navigateur ne peut pas lire la vidéo, la pochette reste visible. La réduction des animations suspend la vidéo.
+
+Les trois boucles de démonstration restent locales et réservées à l’éditeur. Les images de démonstration proviennent de la NASA (PIA12348, AS08-14-2383, PIA12110).
 
 Le bouton **Journal du stream** ouvre l’historique de la session en cours. Chaque ligne affiche le temps écoulé depuis le démarrage du service, le titre et l’artiste. Une pause suivie d’une reprise garde une seule entrée. L’historique reste dans Rikai.
 
