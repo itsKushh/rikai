@@ -29,6 +29,8 @@ MOTIONS = [
     "Rewind",
     "Dissolve",
 ]
+EFFECTS = ["Fondu", "Glissement", "Échelle", "Aucune", *MOTIONS]
+CARD_STYLES = ["Bandeau", "Informations", "Carte", "Minimaliste", "Verre", "Pilule", "Affiche compacte"]
 CONSENT = ("canvasLocal", "canvasLookup", "canvasDetails")
 DEFAULTS = dict(
     islandCompact=True,
@@ -41,6 +43,15 @@ DEFAULTS = dict(
     progress=False,
     background="Automatique",
     progressStyle="Ligne",
+    progressRound=True,
+    progressThickness=3,
+    progressEnter="Fondu",
+    progressExit="Fondu",
+    queueEnter="Glissement",
+    queueExit="Glissement",
+    historyEnter="Glissement",
+    historyExit="Glissement",
+    historyStyle="Bandeau",
     timeLabel="Sans durée",
     palette=False,
     ambient=False,
@@ -73,15 +84,27 @@ DEFAULTS = dict(
 )
 CHOICES = dict(
     background=["Automatique", "Pochette", "Canvas", "Uni"],
-    progressStyle=["Ligne", "Curseur", "Segments"],
+    progressStyle=[
+        "Ligne",
+        "Curseur",
+        "Segments",
+        "Contour du widget",
+        "Contour de la pochette",
+        "Verticale",
+        "Lueur",
+        "Verre dépoli",
+    ],
     timeLabel=["Sans durée", "Temps écoulé", "Temps restant", "Les deux"],
-    qrPlace=["Pochette", "Informations", "Widget entier"],
-    qrEnter=["Échelle", "Fondu", "Glissement", "Aucune"],
-    qrExit=["Échelle", "Fondu", "Glissement", "Aucune"],
+    qrPlace=["Pochette", "Informations", "Widget entier", "Gauche", "Droite", "Au-dessus", "En dessous"],
     qrIdle=["Fixe", "Respiration", "Flottement"],
-    queueStyle=["Bandeau", "Informations", "Carte"],
+    queueStyle=CARD_STYLES,
+    historyStyle=CARD_STYLES,
 )
+EXTRAS = ("queue", "history", "progress", "qr")
+for part in EXTRAS:
+    CHOICES[part + "Enter"] = CHOICES[part + "Exit"] = EFFECTS
 LIMITS = dict(
+    progressThickness=(1, 8),
     islandDelay=(2, 30),
     glassDepth=(0, 100),
     radioGrain=(0, 100),
@@ -145,6 +168,10 @@ MOTION_BOUNDS = dict(
     x2=(0, 100),
     y1=(-100, 200),
     y2=(-100, 200),
+    mx=(5, 95),
+    my=(-100, 200),
+    tx=(0, 50),
+    ty=(-150, 150),
 )
 
 
@@ -168,12 +195,21 @@ def valid_positions(data, layouts):
     )
 
 
+# Keys without a style suffix are the original 0.17 controls. New edits are
+# scoped to a single preset so changing style cannot inherit an unrelated curve.
 def valid_motion(data):
-    return all(
-        key in {event + "." + part for event in ("enter", "exit", "change") for part in PARTS[:4]}
-        and valid_map(settings, MOTION_BOUNDS, dict(direction=DIRECTIONS, easing=EASINGS))
-        for key, settings in data.items()
-    )
+    for key, settings in data.items():
+        target, separator, style = key.partition("@")
+        phase, _, part = target.partition(".")
+        if phase not in ("enter", "exit", "change"):
+            return False
+        if part not in PARTS[:4] and not (part in EXTRAS and phase != "change"):
+            return False
+        if separator and style not in [*EFFECTS, "Relève verticale", "Dépliage", "Retour en pochette"]:
+            return False
+        if not valid_map(settings, MOTION_BOUNDS, dict(direction=DIRECTIONS, easing=EASINGS)):
+            return False
+    return True
 
 
 @lru_cache(maxsize=32)

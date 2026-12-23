@@ -104,7 +104,8 @@ LIMITS = dict(
     showFor=(1, 60),
 )
 LAYOUTS.extend(studio.LAYOUTS)
-CHOICES["change"].extend(studio.MOTIONS)
+for phase in ("enter", "exit", "change"):
+    CHOICES[phase].extend(studio.MOTIONS)
 CHOICES.update(studio.CHOICES)
 LIMITS.update(studio.LIMITS)
 DEFAULTS.update(studio.DEFAULTS)
@@ -916,6 +917,7 @@ ICONS = set(
     "plus trash pencil bookmark applications stopwatch import download sliders-3-vertical xmark music-note media-play media-pause arrow shape-square text folder-open duplicate check chevron-down layout-sidebar clock-rotate-anticlockwise".split()
 )
 FILES = {
+    "layers.js", "layers.css", "curves.js",
     "materials.css", "materials.js", "studio.css", "studio.js", "controls.js", "controls.css",
     "editor.css",
     "skins.css",

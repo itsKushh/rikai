@@ -381,7 +381,6 @@
 .music-widget[data-layout="cinema"] .mw-surface .mw-clear {
   box-shadow: inset 0 0 calc(47 * var(--u)) #0007;
   background:
-    linear-gradient(0deg, #020204 0% 10.4%, transparent 10.6% 89.4%, #020204 89.6% 100%),
     radial-gradient(ellipse at 50% 45%, #120c1b33, #05060b44 45%, #050508bc 87%),
     linear-gradient(#0003, #100b1e44);
 }
@@ -450,3 +449,17 @@
 .music-widget[data-cover="CD miroir"] .mw-label {
   display: none;
 }
+
+/* Pin the letterbox to the stationary frame. Overscan covers fractional
+   compositor pixels at both edges, even during the title reveal. */
+.music-widget[data-layout="cinema"] .mw-info::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  inset: -2px;
+  background: linear-gradient(to bottom,
+    #020204 0 calc(10.5% + 1.6px), transparent calc(10.5% + 1.6px) calc(89.5% - 1.6px),
+    #020204 calc(89.5% - 1.6px) 100%);
+}
+.music-widget[data-layout="cinema"] .mw-info {isolation:isolate; overflow:clip}

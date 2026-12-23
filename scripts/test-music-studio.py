@@ -15,6 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ai-worker"))
 from music_service import Music, Server
+from music_studio import track_qr
 
 
 def wait_until(page, expression):
@@ -82,13 +83,65 @@ def verify_materials(editor):
       return {titles, push, sleeve, cds, grain, glass, count:Object.keys(widgetLayouts).length};
     }""")
     assert result == dict(
-        titles="uppercase", push="camera-push",
+        titles="uppercase",
+        push="camera-push",
         sleeve="Aucune",
         count=18,
         cds=[[True, "reverse", "running", "paused"], [False, "reverse", "running", "paused"]],
         grain=["false", "true"],
         glass=[True, True],
     ), result
+
+
+def verify_layers(editor):
+    # Use a second tree so that the live demo and the persisted profile stay untouched.
+    result = editor.evaluate("""async () => {
+      const area = document.createElement("div");
+      area.className = "mw-viewport";
+      area.style.cssText="position:fixed;left:0;top:0;width:500px;height:176px";
+      document.body.append(area);
+      const root=area.appendChild(document.createElement("div"));
+      root.className="music-widget";
+      const track={title:"Encore",artist:"Artist",art:"/asset/cover1.jpg"};
+      const song={title:"After",artist:"Name",art:"/asset/cover2.jpg"};
+      const draw=(options={},extra={},event="")=>widgetView(root,{
+        cfg:{...cfg,layout:"Classique",advanced:true,queueStyle:"Pilule",queueExit:"Échelle",
+             motion:{"exit.queue@Échelle":{duration:940}},...options},
+        play:"playing",visible:true,track,elapsed:45,total:180,...extra},event);
+      draw({}, {next:song,instant:true});
+      const view=widgetInstances.get(root);
+      const card=view.slots.card;
+      draw();
+      card.effect.pause();
+      card.effect.currentTime=470;
+      const during=[card.el.hidden,card.el.querySelector("strong").textContent,
+        card.effect.effect.getTiming().duration,Number(getComputedStyle(card.el).opacity)];
+      draw({}, {history:track});
+      const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await nextFrame();
+      const interrupted=card.el.querySelector("strong").textContent;
+      draw();
+      card.effect.finish();
+      await nextFrame();await nextFrame();
+      const closed=card.el.hidden;
+      draw({progress:true,progressStyle:"Contour du widget"},{play:"paused",instant:true});
+      const offset=parseFloat(getComputedStyle(root.querySelector("rect:last-child")).strokeDashoffset);
+      draw({progress:true,progressStyle:"Verticale"},{play:"paused",instant:true});
+      const scale=new DOMMatrix(getComputedStyle(root.querySelector(".mw-progress i")).transform).d;
+      const problems=[];
+      for (const phase of ["in","out","change"]) {
+        for (const style of studioMotions) {
+          draw({enter:style,exit:style,change:style},{visible:phase!=="out",track:{...track,title:style}},phase);
+          if(!view.effects.size)problems.push([phase,style]);
+        }
+      }
+      widgetDispose(root);area.remove();
+      return {during,interrupted,closed,offset,scale,problems};
+    }""")
+    assert result["during"][:3] == [False, "After", 940] and 0 < result["during"][3] < 1, result
+    assert result["interrupted"] == "Encore" and result["closed"], result
+    assert result["offset"] == 0.75 and result["scale"] == 0.25, result
+    assert not result["problems"], result
 
 
 def exercise(browser, music, server):
@@ -124,7 +177,13 @@ def exercise(browser, music, server):
         box.blur()
 
     verify_materials(editor)
+    verify_layers(editor)
     tab("Profils")
+    action("create")
+    expect(editor.locator("#studio-form")).to_be_visible()
+    editor.keyboard.press("Escape")
+    expect(editor.locator("#music-dialog")).not_to_be_visible()
+    expect(editor.locator('[data-act="studio-create"]')).to_be_focused()
     action("duplicate")
     editor.locator("#studio-form input").fill("Deuxième scène")
     editor.locator("#studio-form input").press("Enter")
@@ -165,6 +224,31 @@ def exercise(browser, music, server):
     tab("Animations")
     check("advanced")
     choose("_part", "Artiste")
+    original = music.settings["change"]
+    choose("_part", "Historique")
+    choose("_phase", "Sortie")
+    choose("_style", "Échelle")
+    choose("_easing", "Bézier")
+    editor.locator("[data-knot]").click()
+    handle = editor.locator('[data-point="mid"]')
+    handle.scroll_into_view_if_needed()
+    box = handle.bounding_box()
+    editor.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    editor.mouse.down()
+    editor.mouse.move(box["x"] + 55, box["y"] + 32, steps=6)
+    editor.mouse.up()
+    assert editor.evaluate(
+        "motionValues().mx>30 && motionValues().my<79 && motionEasing(motionValues()).startsWith('linear(')"
+    )
+    before = editor.evaluate("motionValues().mx")
+    handle.press("ArrowRight")
+    assert editor.evaluate("motionValues().mx") == before + 1
+    action("replayMotion")
+    wait_until(
+        editor, "widgetInstances.get(document.querySelector('.music-widget')).slots.card.part==='history'"
+    )
+    choose("_part", "Artiste")
+    choose("_phase", "Changement de morceau")
     number("_duration", 750)
     choose("_easing", "Bézier")
     number("_y1", -15)
@@ -172,8 +256,13 @@ def exercise(browser, music, server):
         choose("change", effect)
         editor.wait_for_timeout(40)
     wait_until(editor, "!saving && !patches.size")
-    assert music.settings["motion"]["change.artist"]["y1"] == -15
-    assert music.settings["motion"]["change.artist"]["duration"] == 750
+    assert music.settings["motion"]["exit.history@Échelle"]["mx"] == before + 1
+    assert music.settings["motion"]["change.artist@" + original]["y1"] == -15
+    assert music.settings["motion"]["change.artist@" + original]["duration"] == 750
+    choose("change", "Échelle")
+    assert editor.evaluate("Object.keys(motionValues()).length") == 0
+    choose("change", original)
+    assert editor.evaluate("motionValues().y1") == -15
     for i in [3, 5, 6, 8, 9]:
         advance(i)
         editor.wait_for_timeout(60)
@@ -242,19 +331,29 @@ def exercise(browser, music, server):
             """parseFloat(document.querySelector('.music-widget').style.getPropertyValue('--source-height'))
                          === document.querySelector('.mw-viewport').clientHeight""",
         )
-        failures = obs.evaluate("""() => {
+        failures = obs.evaluate(
+            """qr => {
           const root=document.querySelector('.music-widget');
           const invalid=[];
-          for (const [layout,skin] of Object.entries(widgetLayouts)) {
+          for (const layout of Object.keys(widgetLayouts)) {
             const cfg={layout,duration:350,dynamic:true,progress:true,indicator:true};
             widgetView(root,{cfg,track:{title:"Title",artist:"Artist"},play:"playing",visible:true,total:200,elapsed:12});
             const b=root.getBoundingClientRect();
             const r=root.querySelector('.mw-title').getBoundingClientRect();
             if (!(b.width>0 && b.height>0 && r.width>0 && r.height>0 && b.left>=0 && b.right<=innerWidth &&
                   b.top>=0 && b.bottom<=innerHeight)) invalid.push([layout,b.toJSON()]);
+            for (const qrPlace of ["Gauche","Droite","Au-dessus","En dessous","Informations","Widget entier","Pochette"]){
+              widgetView(root,{cfg:{...cfg,qrPlace,economy:true},qr,track:{title:"Title",artist:"Artist"},play:"playing",visible:true});
+              widgetInstances.get(root).fit();
+              const q=root.querySelector(".mw-qr").getBoundingClientRect();
+              if(q.width<=0 || Math.abs(q.width-q.height)>1 || q.left<0 || q.right>innerWidth ||
+                   q.top<0 || q.bottom>innerHeight) invalid.push([layout,qrPlace,q.toJSON()]);
+            }
           }
           return invalid;
-        }""")
+        }""",
+            track_qr("1" * 22),
+        )
         assert not failures, failures
     # Vigorous skips with CPU throttling: confirm there is only one tree and no
     # leftover media players or outgoing artwork after the final animation.

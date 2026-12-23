@@ -71,8 +71,8 @@ const options = {
   tone: ["Sombre", "Clair"],
   font: window.rikaiFonts || ["Inter", "Segoe UI", "Arial"],
   idleMode: ["Afficher la carte", "Masquer la carte"],
-  enter: ["Dépliage", ...widgetMotions],
-  exit: ["Retour en pochette", ...widgetMotions],
+  enter: ["Dépliage", ...widgetMotions, ...studioMotions],
+  exit: ["Retour en pochette", ...widgetMotions, ...studioMotions],
   change: ["Relève verticale", ...widgetMotions, ...studioMotions],
   ...studioOptions,
 };
@@ -281,6 +281,7 @@ function controls() {
 function updateControls() {
   const expanded = $$("details[open][data-fold]").map(el=>el.dataset.fold);
   $("#controls").innerHTML = controls();
+  drawCurve();
   for (const fold of $$("details[data-fold]")) fold.open = expanded.includes(fold.dataset.fold);
   $(".music-stage").classList.toggle("placing",tab === "Placement");
   updateGuides();
@@ -452,7 +453,7 @@ function paint(event = "", preview = false) {
     ...(tab === "Placement" ? {mode:"full", visible:true, next:null, history:null, qr:partId("_target")==="qr" ? (frame.qr || placementQR) : null} : {}),
     ...(document.hidden ? {visible:false,suspended:true} : {}) }, event);
   updateGuides();
-  $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
+  $(".copy-size").textContent = sourceDimensions(cfg);
   const status = tr(
     { playing: "En lecture", paused: "En pause", idle: "Aucune lecture", unknown: "En attente de Spotify" }[
       frame.play
@@ -543,19 +544,33 @@ function apply(frameNew) {
   }
 }
 function testMotion(key) {
+  previewRequest++;
   clearTimeout(replayTimer);
   testing = true;
   paint({ enter: "in", exit: "out", change: "change" }[key], true);
   replayTimer = setTimeout(
     () => {
       testing = false;
-      paint();
+      paint(key==="exit" && frame.visible ? "in" : "");
     },
-    Math.max(cfg.duration, ...Object.entries(cfg.motion).filter(([k])=>cfg.advanced && k.startsWith(key+".")).map(([,v])=>(v.duration??cfg.duration)+(v.delay||0))) + (key === "change" ? 900 : key === "exit" ? 380 : 60),
+    Math.max(cfg.duration,...["panel","cover","title","artist"].map(part=>{const m=motionSettings(cfg,key,part);return m.duration+m.delay})) + (key === "change" ? 900 : key === "exit" ? 380 : 60),
   );
 }
 function change(key, value, rebuild = false) {
   if (key.startsWith("_")) return studioChange(key,value,rebuild);
+  if (Object.hasOwn(phases,key) && value!==cfg[key]) {
+    // Bind legacy per-element settings to the preset they were authored with.
+    const motion={...cfg.motion};
+    for(const part of ["panel","cover","title","artist"]){
+      const old=key+"."+part;
+      if(!motion[old])continue;
+      motion[motionKey(cfg,key,part)]??=motion[old];
+      delete motion[old];
+    }
+    if(Object.keys(cfg.motion).some(k=>!motion[k])) change("motion",motion);
+    localStudio._phase=phases[key];
+    if(motionPart() in auxiliary) localStudio._part="Pochette";
+  }
   cfg[key] = value;
   patches.set(key, value);
   dirty.set(key, value);
@@ -669,7 +684,26 @@ function openMenu(anchor) {
       : Math.max(4, box.top - 5 - menu.offsetHeight)) + "px";
   menu.querySelector("[aria-selected=true]")?.focus({ preventScroll: true });
 }
+let closingDialog;
+function closeMusicDialog(){
+  const d=$("#music-dialog");
+  if(!d.open||closingDialog)return;
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches){d.close();return;}
+  const focus=document.activeElement;
+  d.classList.add("leaving");
+  closingDialog=d.animate([{opacity:getComputedStyle(d).opacity,transform:getComputedStyle(d).transform},
+    {opacity:0,transform:"translateY(5px) scale(.985)"}],{duration:180,easing:"cubic-bezier(.4,0,.8,.45)",fill:"both"});
+  closingDialog.onfinish=()=>{
+    closingDialog.cancel();closingDialog=null;
+    d.classList.remove("leaving");
+    d.close();
+    if(focus && document.activeElement===document.body) $(".tab[aria-selected=true]")?.focus({preventScroll:true});
+  };
+}
+$("#music-dialog").addEventListener("cancel",e=>{e.preventDefault();closeMusicDialog()});
 function dialog(title, body) {
+  closingDialog?.cancel();closingDialog=null;
+  $("#music-dialog").classList.remove("leaving");
   const d = $("#music-dialog");
   d.setAttribute("aria-label", tr(title));
   d.innerHTML =
@@ -719,7 +753,7 @@ function accountDialog(kind) {
     return;
   }
   if (kind === "closed") {
-    if (!journalOpen) $("#music-dialog").close();
+    if (!journalOpen) closeMusicDialog();
     return;
   }
   if (kind === "setup") {
@@ -851,6 +885,7 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   try {
     if (b.dataset.tab) {
+      previewRequest++;
       clearTimeout(replayTimer);
       testing = false;
       tab = b.dataset.tab;
@@ -877,9 +912,10 @@ document.addEventListener("click", async (e) => {
     if (b.hasAttribute("data-value")) {
       const k = menu.anchor.dataset.choice;
       closeMenu(false);
-      change(k, b.dataset.value, true);
+      const target=k==="_style"?motionSelector(motionPhase(),motionPart()):k;
+      change(target, b.dataset.value, true);
       $('[data-choice="' + k + '"]').focus();
-      if (["enter", "exit", "change"].includes(k)) testMotion(k);
+      await replayTransition(target);
       return;
     }
     if (b.dataset.mat) {
@@ -907,7 +943,7 @@ document.addEventListener("click", async (e) => {
           (await window.queryLocalFonts()).map((f) => f.family),
         );
     }
-    if (a === "close") $("#music-dialog").close();
+    if (a === "close") closeMusicDialog();
     if (a === "disconnect") await window.musicDisconnect();
     if (a === "copy") {
       try {
@@ -1079,7 +1115,7 @@ $("#music-dialog").addEventListener("click", (event) => {
     event.clientY < r.top ||
     event.clientY > r.bottom
   )
-    event.currentTarget.close();
+    closeMusicDialog();
 });
 let tipTimer;
 const hint = document.createElement("div");

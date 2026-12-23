@@ -8,6 +8,13 @@ const partNames = {
   progress: "Progression",
   qr: "Code QR",
 };
+const auxiliary = {
+  queue: "Prochain morceau",
+  history: "Historique",
+  qr: "Code QR",
+  progress: "Progression",
+};
+const cardStyles = ["Bandeau", "Informations", "Carte", "Minimaliste", "Verre", "Pilule", "Affiche compacte"];
 const phases = { enter: "Entrée", exit: "Sortie", change: "Changement de morceau" };
 const keyActions = {
   link: "Copier le lien Spotify",
@@ -21,19 +28,31 @@ const keyActions = {
 };
 const studioOptions = {
   _phase: Object.values(phases),
-  _part: Object.values(partNames).slice(0, 4),
+  _part: [...Object.values(partNames).slice(0, 4), ...Object.values(auxiliary)],
   _target: Object.values(partNames),
   _direction: ["Auto", "Gauche", "Droite", "Haut", "Bas"],
   _easing: ["Fluide", "Linéaire", "Accélération", "Décélération", "Bézier"],
   background: ["Automatique", "Pochette", "Canvas", "Uni"],
-  progressStyle: ["Ligne", "Curseur", "Segments"],
+  progressStyle: [
+    "Ligne",
+    "Curseur",
+    "Segments",
+    "Contour du widget",
+    "Contour de la pochette",
+    "Verticale",
+    "Lueur",
+    "Verre dépoli",
+  ],
   timeLabel: ["Sans durée", "Temps écoulé", "Temps restant", "Les deux"],
-  qrPlace: ["Pochette", "Informations", "Widget entier"],
-  qrEnter: widgetMotions,
-  qrExit: widgetMotions,
+  qrPlace: ["Pochette", "Informations", "Widget entier", "Gauche", "Droite", "Au-dessus", "En dessous"],
+
   qrIdle: ["Fixe", "Respiration", "Flottement"],
-  queueStyle: ["Bandeau", "Informations", "Carte"],
+  queueStyle: cardStyles,
+  historyStyle: cardStyles,
 };
+for (const part of Object.keys(auxiliary)) {
+  studioOptions[part + "Enter"] = studioOptions[part + "Exit"] = [...widgetMotions, ...studioMotions];
+}
 const localStudio = { _phase: "Changement de morceau", _part: "Pochette", _target: "Pochette" };
 const studioTabs = {
   Diffusion: broadcastControls,
@@ -52,12 +71,19 @@ const motionRecipes = {
 const noteStudio = (message) => '<small class="music-review-note">' + esc(tr(message)) + "</small>";
 const pair = (a, b) => '<div class="two">' + a + b + "</div>";
 const partId = (key) => Object.keys(partNames).find((id) => partNames[id] === localStudio[key]);
-const motionId = () =>
-  Object.keys(phases).find((id) => phases[id] === localStudio._phase) + "." + partId("_part");
-const motionValues = () => cfg.motion[motionId()] || {};
+function motionPart() {
+  return Object.keys(auxiliary).find((k) => auxiliary[k] === localStudio._part) || partId("_part");
+}
+const motionPhase = () => Object.keys(phases).find((id) => phases[id] === localStudio._phase);
+const motionId = () => motionKey(cfg, motionPhase(), motionPart());
+const motionValues = () => motionOverrides(cfg, motionPhase(), motionPart());
 const studioValue = (k) =>
-  localStudio[k] ??
-  (k.startsWith("_") ? (motionValues()[k.slice(1)] ?? (k === "_direction" ? "Auto" : "Fluide")) : cfg[k]);
+  k === "_style"
+    ? cfg[motionSelector(motionPhase(), motionPart())]
+    : (localStudio[k] ??
+      (k.startsWith("_")
+        ? (motionValues()[k.slice(1)] ?? (k === "_direction" ? "Auto" : "Fluide"))
+        : cfg[k]));
 const studioField = (label, k) => field(label, k, studioValue(k));
 const seconds = (label, k, min = 1, max = 60) => range(label, k, min, max, 1, "s");
 function fold(title, id, body) {
@@ -97,13 +123,18 @@ function artControls() {
   );
 }
 function motionControls() {
-  const values = {...motionDefaults(cfg,...motionId().split(".")), ...motionValues()};
+  const part = motionPart(),
+    event = motionPhase();
+  const values = { ...motionDefaults(cfg, event, part), ...motionValues() };
+  options._phase = Object.values(phases).slice(0, part in auxiliary ? 2 : 3);
+  const target = motionSelector(event, part);
+  options._style = options[target];
   const slider = (label, k, initial, low, high, unit) =>
     range(label, "_" + k, low, high, 1, unit, values[k] ?? initial);
   const preset = Object.keys(motionRecipes)
     .map((name, i) => button(name, "studio-motion" + i))
     .join("");
-  const event = motionId().split(".")[0];
+
   return (
     section("Styles de mouvement", '<div class="motion-gallery">' + preset + "</div>") +
     section(
@@ -112,34 +143,24 @@ function motionControls() {
         dependent(
           "advanced",
           cfg.advanced,
-          studioField("Transition", "_phase") +
-            studioField("Élément", "_part") +
-            slider("Durée", "duration", cfg.duration, 50, 3000, "ms") +
-            slider("Décalage", "delay", 0, 0, 2000, "ms") +
-            slider("Intensité", "intensity", 100, 0, 200, "%") +
-            slider("Rebond", "bounce", 0, 0, 100, "%") +
-            slider("Déplacement", "distance", 24, 0, 200, "px") +
-            studioField("Direction", "_direction") +
-            slider("Flou de mouvement", "blur", 0, 0, 24, "px") +
-            studioField("Courbe", "_easing") +
-            (values.easing === "Bézier"
-              ? ["x1", "y1", "x2", "y2"]
-                  .map((k, i) =>
-                    slider(
-                      k.toUpperCase(),
-                      k,
-                      [20, 76, 25, 100][i],
-                      i % 2 ? -100 : 0,
-                      i % 2 ? 200 : 100,
-                      "%",
-                    ),
-                  )
-                  .join("")
-              : "") +
-            pair(
-              button("Rejouer", "test-" + event, "media-play"),
-              button("Réinitialiser", "studio-resetMotion"),
-            ),
+          studioField("Élément", "_part") +
+            pair(studioField("Transition", "_phase"), studioField("Style", "_style")) +
+            (cfg[target] === "Aucune"
+              ? ""
+              : noteStudio("Réglages propres à cet effet et à cet élément.") +
+                slider("Durée", "duration", cfg.duration, 50, 3000, "ms") +
+                slider("Décalage", "delay", 0, 0, 2000, "ms") +
+                slider("Intensité", "intensity", 100, 0, 200, "%") +
+                slider("Rebond", "bounce", 0, 0, 100, "%") +
+                slider("Déplacement", "distance", 24, 0, 200, "px") +
+                studioField("Direction", "_direction") +
+                slider("Flou de mouvement", "blur", 0, 0, 24, "px") +
+                studioField("Courbe", "_easing") +
+                (values.easing === "Bézier" ? curveEditor(values) : "") +
+                pair(
+                  button("Rejouer", "studio-replayMotion", "media-play"),
+                  button("Réinitialiser", "studio-resetMotion"),
+                )),
         ),
     )
   );
@@ -162,12 +183,23 @@ function visibilityControls() {
     )
   );
 }
+function transitionPair(part) {
+  return pair(field("Entrée", part + "Enter"), field("Sortie", part + "Exit"));
+}
 function broadcastControls() {
   return (
     section(
       "Progression",
       toggle("Barre de progression", "progress") +
-        dependent("progress", cfg.progress, field("Style", "progressStyle") + field("Durée", "timeLabel")),
+        dependent(
+          "progress",
+          cfg.progress,
+          field("Style", "progressStyle") +
+            range("Épaisseur", "progressThickness", 1, 8, 1, "px") +
+            toggle("Extrémités arrondies", "progressRound") +
+            field("Durée", "timeLabel") +
+            transitionPair("progress"),
+        ),
     ) +
     section(
       "Code QR",
@@ -178,7 +210,7 @@ function broadcastControls() {
           field("Emplacement", "qrPlace") +
             seconds("Afficher après", "qrDelay", 0, 300) +
             seconds("Durée d’affichage", "qrFor", 1, 120) +
-            pair(field("Entrée", "qrEnter"), field("Sortie", "qrExit")) +
+            transitionPair("qr") +
             field("Pendant l’affichage", "qrIdle") +
             button("Aperçu OBS", "studio-qr", "media-play"),
         ),
@@ -190,6 +222,7 @@ function broadcastControls() {
           "queue",
           cfg.queue,
           field("Apparence", "queueStyle") +
+            transitionPair("queue") +
             seconds("Dernières secondes", "queueFor", 3) +
             noteStudio(
               "Spotify doit autoriser la lecture de la file d’attente. Seul un titre confirmé apparaît.",
@@ -207,7 +240,9 @@ function broadcastControls() {
         dependent(
           "history",
           cfg.history,
-          noteStudio("Les pochettes restent en mémoire pendant la session.") +
+          field("Apparence", "historyStyle") +
+            transitionPair("history") +
+            noteStudio("Les pochettes restent en mémoire pendant la session.") +
             seconds("Afficher après", "historyDelay", 0, 120) +
             seconds("Durée par titre", "historyFor", 2, 20) +
             button("Aperçu OBS", "studio-history", "media-play"),
@@ -252,6 +287,8 @@ function savePosition(patch, remember) {
 function studioChange(key, value, rebuild) {
   if (key in localStudio) {
     localStudio[key] = value;
+    if (key === "_part" && motionPart() in auxiliary && motionPhase() === "change")
+      localStudio._phase = phases.enter;
     if (key === "_target" && partId(key) === "qr" && !placementQR) {
       post("preview", { action: "qr" })
         .then((result) => {
@@ -265,8 +302,15 @@ function studioChange(key, value, rebuild) {
   } else if (["_x", "_y", "_scale"].includes(key)) {
     savePosition({ [key.slice(1)]: value }, true);
   } else {
-    change("motion", { ...cfg.motion, [motionId()]: { ...motionValues(), [key.slice(1)]: value } }, rebuild);
+    saveMotion({ ...motionValues(), [key.slice(1)]: value }, rebuild);
   }
+}
+function saveMotion(values, rebuild = false) {
+  const motion = { ...cfg.motion };
+  delete motion[motionPhase() + "." + motionPart()];
+  if (values) motion[motionId()] = values;
+  else delete motion[motionId()];
+  change("motion", motion, rebuild);
 }
 function updateGuides() {
   const stage = $(".music-stage");
@@ -355,6 +399,7 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("change", (e) => {
   if (!e.target.dataset.number) return;
   const slider = $("#range-" + e.target.dataset.number);
+  if (!slider) return;
   if (e.target.value !== "") slider.value = e.target.value;
   slider.dispatchEvent(new Event("input", { bubbles: true }));
 });
@@ -516,7 +561,7 @@ function studioDialog(action, preset, imported) {
         settings: imported,
         name: form.elements.namedItem("name")?.value || "",
       });
-      $("#music-dialog").close();
+      closeMusicDialog();
     } catch (error) {
       form.querySelector("[role=alert]").textContent = tr(error.message);
       submit.disabled = false;
@@ -546,7 +591,7 @@ function bindStudioKey(key) {
       )
         throw Error("Combinaison indisponible");
       await studioPost({ action: "keys", keys: { ...frame.keys, [key]: chord } });
-      d.close();
+      closeMusicDialog();
     } catch (error) {
       d.querySelector("[role=alert]").textContent = tr(error.message);
     }
@@ -596,17 +641,26 @@ async function studioClick(action) {
   if (kind === "motion") {
     const [style, duration, distance, bounce, blur] = Object.values(motionRecipes)[i];
     const motion = { ...cfg.motion };
-    for (const [j, part] of ["panel", "cover", "title", "artist"].entries())
-      motion["change." + part] = { duration, distance, bounce, blur, delay: Math.round(j * duration * 0.07) };
     change("change", style);
+    localStudio._phase = phases.change;
+    localStudio._part = "Pochette";
+    for (const [j, part] of ["panel", "cover", "title", "artist"].entries()) {
+      delete motion["change." + part];
+      motion[motionKey(cfg, "change", part)] = {
+        duration,
+        distance,
+        bounce,
+        blur,
+        delay: Math.round(j * duration * 0.07),
+      };
+    }
     change("advanced", true);
     change("motion", motion, true);
     testMotion("change");
   }
+  if (kind === "replayMotion") return replayTransition(motionSelector(motionPhase(), motionPart()));
   if (kind === "resetMotion") {
-    const motion = { ...cfg.motion };
-    delete motion[motionId()];
-    change("motion", motion, true);
+    saveMotion(null, true);
   }
   if (["resetart", "resetfilm"].includes(kind)) {
     const prefix = kind.slice(5);
@@ -644,23 +698,56 @@ async function studioClick(action) {
     await finishSettings();
     return post("login", {});
   }
-  if (["qr", "queue", "history"].includes(kind)) {
-    const mock = await post("preview", { action: kind });
-    testing = true;
-    clearTimeout(replayTimer);
-    widgetView($(".music-stage .music-widget"), {
-      ...frame,
-      mode: "full",
-      visible: true,
-      qr: null,
-      next: null,
-      history: null,
-      ...mock,
-      cfg: { ...cfg, positions: cfg.positions[cfg.layout] || {}, cover: currentCover() },
-    });
-    replayTimer = setTimeout(() => {
-      testing = false;
-      paint();
-    }, 4000);
-  }
+  if (kind in auxiliary) return previewLayer(kind);
+}
+
+async function replayTransition(key) {
+  if (key in phases) return testMotion(key);
+  if (key === "qrPlace" || key === "qrIdle") return previewLayer("qr");
+  if (key === "historyStyle") return previewLayer("history");
+  if (key === "queueStyle") return previewLayer("queue");
+  const part = Object.keys(auxiliary).find((k) => key === k + "Enter" || key === k + "Exit");
+  if (part) return previewLayer(part, key.endsWith("Exit"));
+}
+let previewRequest = 0;
+async function previewLayer(part, exitOnly = false) {
+  const request = ++previewRequest;
+  const mock = part === "progress" ? {} : await post("preview", { action: part });
+  if (request !== previewRequest) return;
+  const root = $(".music-stage .music-widget");
+  const base = {
+    ...frame,
+    mode: "full",
+    visible: true,
+    play: "playing",
+    next: null,
+    history: null,
+    qr: null,
+    total: frame.total || 180,
+    elapsed: frame.elapsed || 55,
+  };
+  const show = (active, instant = false) => {
+    const visual = { ...cfg, positions: cfg.positions[cfg.layout] || {}, cover: currentCover() };
+    if (part === "progress") visual.progress = active;
+    widgetView(root, { ...base, ...(active ? mock : {}), cfg: visual, instant });
+  };
+  testing = true;
+  clearTimeout(replayTimer);
+  const start = motionSettings(cfg, "enter", part),
+    end = motionSettings(cfg, "exit", part);
+  show(false, true);
+  show(true, exitOnly);
+  replayTimer = setTimeout(
+    () => {
+      show(false);
+      replayTimer = setTimeout(
+        () => {
+          testing = false;
+          paint();
+        },
+        end.duration + end.delay + 80,
+      );
+    },
+    exitOnly ? 480 : Math.max(2600, start.duration + start.delay + 1000),
+  );
 }

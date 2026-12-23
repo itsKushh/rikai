@@ -245,11 +245,43 @@ class StudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(keys)
 
+    def test_studio_transitions_and_legacy_curves(self):
+        motion = {
+            "change.title": {"duration": 800},
+            "exit.history@Échelle": {"easing": "Bézier", "mx": 42, "my": 78, "tx": 15, "ty": 28},
+            "enter.qr@Liquid": {"delay": 90, "direction": "Haut"},
+            "enter.progress@Focus": {"blur": 7},
+        }
+        self.m.change(
+            dict(
+                motion=motion,
+                enter="Morphing",
+                exit="Flip 3D",
+                qrEnter="Liquid",
+                queueStyle="Pilule",
+                historyStyle="Verre",
+                qrPlace="Au-dessus",
+                progressStyle="Contour de la pochette",
+                progressThickness=5,
+                progressRound=False,
+            )
+        )
+        restored = Music(self.folder)
+        cfg = restored.snapshot(-1, False, restored.read_key)["cfg"]
+        self.assertEqual(cfg["motion"], motion)
+        self.assertEqual(cfg["historyStyle"], "Verre")
+        self.assertEqual(cfg["exit"], "Flip 3D")
+        self.assertFalse(cfg["progressRound"])
+
     def test_malformed_overrides(self):
         for config in [
             dict(positions={"Classique": {"title": {"scale": -1}}}),
             dict(motion={"enter.title": {"delay": -3}}),
             dict(motion={"exit.other": {}}),
+            dict(motion={"exit.title@Focus": {"mx": -5}}),
+            dict(motion={"enter.progress@invalid": {}}),
+            dict(motion={"change.qr@Glissement": {}}),
+            dict(progressThickness=0),
             dict(filmBlur=1000),
             dict(artX=False),
             dict(grid=0),

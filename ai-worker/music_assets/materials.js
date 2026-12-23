@@ -65,7 +65,7 @@ function updateMaterials(root, view, frame, event, reduced) {
     for (const effect of view.sceneEffects || []) effect.cancel();
     view.sceneEffects = [];
     const preset = event === "in" ? cfg.enter : cfg.change;
-    if (motion && preset !== "Aucune" && !cfg.advanced && event !== "out") {
+    if (motion && preset !== "Aucune" && !hasPartEdits(cfg,event==="in"?"enter":"change") && event !== "out") {
       const animate = (selector, frames, duration) => {
         view.sceneEffects.push(
           root.querySelector(selector).animate(frames, { duration, easing: widgetEase }),

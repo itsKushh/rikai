@@ -44,6 +44,7 @@ function mountStudio(root, view) {
       '<div class="mw-qr"><img alt=""></div>',
     ].join(""),
   );
+  mountLayers(root, view);
   const back = root.querySelector(".mw-back");
   // A second muted element is needed only for simultaneous cover + backdrop.
   // Reuse the primary stream in all other cases.
@@ -84,15 +85,22 @@ function mountStudio(root, view) {
     view.progress?.cancel();
     view.cursor?.cancel();
     view.backFilm(null);
-    view.qrMotion?.cancel();
+    disposeLayers(view);
   };
 }
 
 function positionStudio(root, coords) {
   root.dataset.free = String(["title", "artist", "meter"].some((key) => !!coords?.[key]));
   for (const [part, selector] of Object.entries(studioParts)) {
-    const pos = coords?.[part];
-    for (const element of root.querySelectorAll(part === "cover" ? ".mw-cover,.mw-halo" : selector)) {
+    const targets = part === "cover" ? ".mw-cover,.mw-halo,.mw-outline" : selector;
+    for (const element of root.querySelectorAll(targets)) {
+      let pos = coords?.[part];
+      if (
+        element.classList.contains("mw-outline") &&
+        element.parentElement.dataset.type !== "Contour de la pochette"
+      )
+        pos = null;
+      if (part === "qr" && !pos && element.dataset.place === "Pochette") pos = coords?.cover;
       element.style.translate = pos
         ? "calc(" + (pos.x || 0) + " * var(--u)) calc(" + (pos.y || 0) + " * var(--u))"
         : "";
@@ -144,136 +152,111 @@ function drawStudio(root, view, frame, event) {
   updateMaterials(root, view, frame, event, reduced);
   view.wasPaused = play === "paused";
   view.lastSkin = data.layout;
-  positionStudio(root, cfg.positions);
   drawProgress(root, view, frame, reduced);
-  const qr = (visible && frame.qr) || null;
-  const suggestion = visible && !qr && (frame.next || frame.history);
-  const card = root.querySelector(".mw-suggestion");
-  const kind = frame.next ? "next" : "history";
-  data.suggestion = suggestion ? (frame.next ? cfg.queueStyle : "Bandeau") : "";
-  const newLabel = suggestion ? JSON.stringify([kind, suggestion.title, suggestion.artist, suggestion.art]) : "";
-  if (newLabel !== view.suggestion) {
-    for (const effect of card.getAnimations()) effect.cancel();
-    view.suggestion = newLabel;
-    card.hidden = !suggestion;
-    if (!suggestion) {
-      card.querySelector("img").replaceWith(new Image());
-      for (const child of card.querySelectorAll("small,strong,span")) child.textContent = "";
-    } else {
-      const art = widgetArt(suggestion.art);
-      const cached = view.historyImages.get(art);
-      const img = cached || new Image();
-      img.alt = "";
-      img.hidden = !art;
-      if (art && !cached) img.src = art;
-      card.querySelector("img").replaceWith(img);
-      card.querySelector("small").textContent =
-        frame.label || (kind === "next" ? "À suivre" : "Précédemment");
-      card.querySelector("strong").textContent = suggestion.title;
-      card.querySelector("span").textContent = suggestion.artist;
-      if (!reduced && cfg.change !== "Aucune")
-        card.animate(
-          [
-            { opacity: 0, transform: "translateY(12%)" },
-            { opacity: 1, transform: "none" },
-          ],
-          { duration: cfg.duration, easing: widgetEase },
-        );
-    }
-  }
-  const qrBox = root.querySelector(".mw-qr");
-  data.place = cfg.qrPlace === "Pochette" && data.cover === "Aucune" ? "Informations" : cfg.qrPlace;
-  qrBox.dataset.idle = light || reduced ? "Fixe" : cfg.qrIdle;
-  if (view.qr !== qr) {
-    const wasOpen = view.qr;
-    view.qr = qr;
-    view.qrMotion?.cancel();
-    if (qr) qrBox.firstElementChild.src = qr;
-    data.qr = String(!!qr);
-    const style = qr ? cfg.qrEnter : cfg.qrExit;
-    qrBox.hidden = !qr;
-    if ((qr || wasOpen) && visible && !reduced && style !== "Aucune") {
-      qrBox.hidden = false;
-      const off = {
-        opacity: 0,
-        transform: style === "Échelle" ? "scale(.78)" : style === "Glissement" ? "translateY(20%)" : "none",
-      };
-      view.qrMotion = qrBox.animate([off, { opacity: 1, transform: "none" }], {
-        duration: cfg.duration,
-        easing: widgetEase,
-        direction: qr ? "normal" : "reverse",
-      });
-      view.qrMotion.onfinish = () => (qrBox.hidden = !qr);
-    }
-  }
+  positionStudio(root, cfg.positions);
+  drawExtras(root, view, frame, reduced);
   for (const line of view.lines) {
     if (!line.animation) continue;
-    if (!visible || data.rest === "true" || (mode === "mini" && data.cover !== "Aucune")) line.animation.pause();
+    if (!visible || data.rest === "true" || (mode === "mini" && data.cover !== "Aucune"))
+      line.animation.pause();
     else if (line.animation.playState === "paused") line.animation.play();
   }
 }
 
-function drawProgress(root, view, frame, reduced) {
-  const { cfg, play, total, visible, elapsed = 0 } = frame;
-  const bar = root.querySelector(".mw-progress");
-  const track = bar.querySelector("i");
-  const label = bar.querySelector("b");
-  clearTimeout(view.clockTimer);
-  view.progress?.cancel();
-  view.cursor?.cancel();
-  bar.hidden = !cfg.progress || !total || !visible || frame.mode === "mini";
-  if (bar.hidden) return;
-  bar.dataset.type = cfg.progressStyle;
-  const start = performance.now();
-  const running = play === "playing";
-  const from = Math.min(1, elapsed / total);
-  const cursor = bar.querySelector("em");
-  cursor.style.transform = "translateX(" + 100 * from + "%)";
-  track.style.transform = "scaleX(" + from + ")";
-  if (running && from < 1 && !reduced) {
-    if (cfg.progressStyle === "Curseur")
-      view.cursor = cursor.animate(
-        [{ transform: cursor.style.transform }, { transform: "translateX(100%)" }],
-        { duration: (total - elapsed) * 1000, fill: "forwards" },
-      );
-    view.progress = track.animate([{ transform: track.style.transform }, { transform: "scaleX(1)" }], {
-      duration: (total - elapsed) * 1000,
-      fill: "forwards",
-    });
-  }
-  const format = (seconds) =>
-    Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
-  function tick() {
-    const pos = Math.min(total, elapsed + (running ? (performance.now() - start) / 1000 : 0));
-    const remaining = "−" + format(Math.ceil(total - pos));
-    label.textContent =
-      cfg.timeLabel === "Les deux"
-        ? format(pos) + " / " + remaining
-        : cfg.timeLabel === "Temps écoulé"
-          ? format(pos)
-          : cfg.timeLabel === "Temps restant"
-            ? remaining
-            : "";
-    if (reduced) {
-      track.style.transform = "scaleX(" + pos / total + ")";
-      cursor.style.transform = "translateX(" + (100 * pos) / total + "%)";
-    }
-    if (running && pos < total && (label.textContent || reduced))
-      view.clockTimer = setTimeout(tick, 1010 - (pos % 1) * 1000);
-  }
-  tick();
-}
-
 // Shared by number pickers and the renderer so reset always shows the effective value.
 function motionDefaults(cfg, phase, part) {
-  const style = cfg[phase];
+  const style = cfg[motionSelector(phase, part)];
   return {
-    duration: cfg.duration,
-    delay: style === "Intelligente" ? ["panel","cover","title","artist"].indexOf(part) * 55 : 0,
+    duration: cfg.duration ?? 380,
+    delay:
+      style === "Intelligente" ? Math.max(0, ["panel", "cover", "title", "artist"].indexOf(part)) * 55 : 0,
     bounce: cfg.layout === "Notification Spotify" ? 14 : 0,
-    distance: style === "Fondu" ? 0 : 24,
-    blur: {Focus:10,Liquid:5,Dissolve:6,Intelligente:3}[style] || 0,
+    distance: ["Fondu", "Échelle", "Morphing", "Dissolve", "Focus", "Flip 3D", "Shutter", "Curtain"].includes(
+      style,
+    )
+      ? 0
+      : 24,
+    blur: { Focus: 10, Liquid: 5, Dissolve: 6, Intelligente: 3 }[style] || 0,
   };
+}
+
+function motionFrames(root, cfg, style, m, part, i, unit, leaving, changing, quick = false) {
+  const skin = root.dataset.layout,
+    cover = part === "cover";
+  const intensity = (m.intensity ?? 100) / 100;
+  const distance = m.distance * unit * intensity;
+  const vertical =
+    ["Relève verticale", "Stack", "Curtain", "Intelligente"].includes(style) ||
+    skin === "notification" ||
+    ["queue", "history", "progress", "qr"].includes(part);
+  const direction =
+    { Haut: [0, -1], Bas: [0, 1], Gauche: [-1, 0], Droite: [1, 0] }[m.direction] ||
+    (vertical ? [0, skin === "notification" ? -1 : 1] : [leaving ? 1 : -1, 0]);
+  const shift = (amount = 1) =>
+    "translate(" + direction.map((n) => n * distance * amount + "px").join(",") + ")";
+  const bounce = m.bounce / 100;
+  const blur = cfg.economy || quick ? 0 : m.blur;
+  const off = { opacity: 0, transform: shift() };
+  const on = { opacity: 1, transform: "none" };
+  if (blur) {
+    off.filter = "blur(" + blur * unit + "px)";
+    on.filter = "blur(0px)";
+  }
+  let middle;
+  switch (style) {
+    case "Morphing":
+      off.transform += " scale(" + (1 - 0.35 * intensity) + "," + (1 + 0.08 * intensity) + ")";
+
+      break;
+    case "Carousel":
+      off.transform = shift(2) + " rotate(" + -14 * intensity + "deg)";
+      break;
+    case "Flip 3D":
+      off.transform += " perspective(540px) rotateY(" + -88 * intensity + "deg)";
+      break;
+    case "Stack":
+      off.transform += " scale(" + (1 - 0.22 * intensity) + ") rotate(" + -5 * intensity + "deg)";
+      break;
+    case "Liquid":
+      off.transform += " skewX(" + -15 * intensity + "deg) scale(1.13,.7)";
+      break;
+    case "Shutter":
+      off.clipPath = "inset(48% 0)";
+      on.clipPath = "inset(0% 0)";
+      break;
+    case "Curtain":
+    case "Dépliage":
+    case "Retour en pochette":
+      off.clipPath = "inset(0 100% 0 0)";
+      on.clipPath = "inset(0 0% 0 0)";
+      break;
+    case "Échelle":
+    case "Focus":
+      off.transform += " scale(" + (1 - 0.16 * intensity) + ")";
+      break;
+    case "Parallax":
+      off.transform = shift((i + 1) * 0.65);
+      break;
+    case "Glitch":
+      middle = { offset: 0.48, opacity: 0.7, transform: shift(-0.38), clipPath: "inset(5% 0 31% 0)" };
+      break;
+    case "Rewind":
+      off.transform = shift(-2) + " rotate(" + (cover ? -135 : -3) * intensity + "deg)";
+      break;
+    case "Dissolve":
+      off.transform = "scale(" + (1 - 0.07 * intensity) + ")";
+      middle = { offset: 0.42, opacity: 0.32, filter: "brightness(1.5)" };
+      break;
+  }
+  if (cover && root.dataset.cd === "true" && changing && style === "Fondu")
+    off.transform = shift(2) + " rotate(-75deg)";
+  if (!middle && bounce)
+    middle = {
+      offset: 0.72,
+      opacity: 1,
+      transform: shift(-bounce) + " scale(" + (1 + 0.15 * bounce) + ")",
+    };
+  return { frames: middle ? [off, middle, on] : [off, on], shift };
 }
 
 function animateStudio(root, view, event, style, cfg, previous) {
@@ -281,19 +264,36 @@ function animateStudio(root, view, event, style, cfg, previous) {
   const leaving = event === "out";
   const changing = event === "change";
   const unit = root.offsetWidth / parseFloat(getComputedStyle(root).getPropertyValue("--w"));
-  const skin = root.dataset.layout;
-  const quick = view.lastMotion != null && performance.now() - view.lastMotion < 280;
+  const quick =
+    changing &&
+    !root.closest(".music-stage") &&
+    view.lastMotion != null &&
+    performance.now() - view.lastMotion < 280;
   view.lastMotion = performance.now();
   let end = 0;
   function play(el, frames, options, ghost = null) {
-    const animation = el.animate(frames, options);
+    const animation = el.animate(leaving ? exitFrames(frames) : frames, options);
     view.effects.set(animation, ghost);
-    if (leaving) return;
+    if (leaving) return animation;
     animation.onfinish = () => {
       ghost?.remove();
       view.effects.delete(animation);
       animation.cancel();
     };
+  }
+  // With no edits, the entire player has a single transform and clipping boundary.
+  if (!changing && !hasPartEdits(cfg, phase)) {
+    const m = motionSettings(cfg, phase, "panel");
+    const { frames } = motionFrames(root, cfg, style, m, "panel", 0, unit, leaving, false, quick);
+    const effect = play(
+      root,
+      frames.map((f) => ({ ...f, transformOrigin: "center" })),
+      { duration: m.duration, easing: motionEasing(m, leaving), fill: "both" },
+    );
+    if (leaving) {
+      effect.onfinish = () => stopWidgetMotion(view);
+    }
+    return;
   }
   for (const [i, part] of ["panel", "cover", "title", "artist"].entries()) {
     const el = root.querySelector(studioParts[part]);
@@ -307,108 +307,26 @@ function animateStudio(root, view, event, style, cfg, previous) {
       previous[cover ? "art" : part] === (cover ? view.art : el.firstElementChild.textContent)
     )
       continue;
-    const m = {...motionDefaults(cfg,phase,part),...(cfg.advanced && cfg.motion?.[phase+"."+part])};
+    const m = motionSettings(cfg, phase, part);
     const duration = quick ? Math.min(220, m.duration) : m.duration;
     const delay = quick ? 0 : m.delay;
     end = Math.max(end, duration + delay);
-    const easing =
-      {
-        Linéaire: "linear",
-        Accélération: "ease-in",
-        Décélération: "ease-out",
-        Bézier:
-          "cubic-bezier(" +
-          [m.x1 ?? 20, m.y1 ?? 76, m.x2 ?? 25, m.y2 ?? 100].map((n) => n / 100).join(",") +
-          ")",
-      }[m.easing] || widgetEase;
-    const intensity = (m.intensity ?? 100) / 100;
-    const distance = m.distance * unit * intensity;
-    const vertical =
-      ["Relève verticale", "Stack", "Curtain", "Intelligente"].includes(style) || skin === "notification";
-    const direction =
-      { Haut: [0, -1], Bas: [0, 1], Gauche: [-1, 0], Droite: [1, 0] }[m.direction] ||
-      (vertical ? [0, skin === "notification" ? -1 : 1] : [leaving ? 1 : -1, 0]);
-    const shift = (amount = 1) =>
-      "translate(" + direction.map((n) => n * distance * amount + "px").join(",") + ")";
-    const bounce = m.bounce / 100;
-    const blur = cfg.economy || quick ? 0 : m.blur;
-    const off = { opacity: 0, transform: shift() };
-    const on = { opacity: 1, transform: "none" };
-    if (blur) {
-      off.filter = "blur(" + blur * unit + "px)";
-      on.filter = "blur(0px)";
-    }
-    let middle;
-    switch (style) {
-      case "Morphing":
-        off.transform += " scale(.65,1.08)";
-        off.borderRadius = "50%";
-        break;
-      case "Carousel":
-        off.transform = shift(2) + " rotate(" + -14 * intensity + "deg)";
-        break;
-      case "Flip 3D":
-        off.transform += " perspective(540px) rotateY(" + -88 * intensity + "deg)";
-        break;
-      case "Stack":
-        off.transform += " scale(.78) rotate(-5deg)";
-        break;
-      case "Liquid":
-        off.transform += " skewX(" + -15 * intensity + "deg) scale(1.13,.7)";
-        break;
-      case "Shutter":
-        off.clipPath = "inset(48% 0)";
-        on.clipPath = "inset(0% 0)";
-        break;
-      case "Curtain":
-      case "Dépliage":
-      case "Retour en pochette":
-        off.clipPath = "inset(0 100% 0 0)";
-        on.clipPath = "inset(0 0% 0 0)";
-        break;
-      case "Échelle":
-      case "Focus":
-        off.transform += " scale(" + (1 + 0.14 * intensity) + ")";
-        break;
-      case "Parallax":
-        off.transform = shift((i + 1) * 0.65);
-        break;
-      case "Glitch":
-        middle = { offset: 0.48, opacity: 0.7, transform: shift(-0.38), clipPath: "inset(5% 0 31% 0)" };
-        break;
-      case "Rewind":
-        off.transform = shift(-2) + " rotate(" + (cover ? -135 : -3) * intensity + "deg)";
-        break;
-      case "Dissolve":
-        off.transform = "scale(.93)";
-        middle = { offset: 0.42, opacity: 0.32, filter: "brightness(1.5)" };
-        break;
-    }
-    if (cover && root.dataset.cd === "true" && changing && style === "Fondu") off.transform = shift(2) + " rotate(-75deg)";
-    if (!middle && bounce)
-      middle = {
-        offset: 0.72,
-        opacity: 1,
-        transform: shift(-bounce) + " scale(" + (1 + 0.15 * bounce) + ")",
-      };
-    const frames = middle ? [off, middle, on] : [off, on];
-    const options = { duration, delay, easing, fill: "both", direction: leaving ? "reverse" : "normal" };
+    const easing = motionEasing(m, leaving);
+    const { frames, shift } = motionFrames(root, cfg, style, m, part, i, unit, leaving, changing, quick);
+    const options = { duration, delay, easing, fill: "both" };
     if (panel) {
       // The panel contains the labels. Animate the background on its own timeline.
-      for (const layer of el.querySelectorAll(".mw-image,.mw-back,.mw-ambient,.mw-clear")) {
-        play(
-          layer,
-          frames.map(({ opacity, ...frame }) => frame),
-          options,
-        );
+      for (const layer of el.querySelectorAll(".mw-surface")) {
+        play(layer, frames, options);
       }
       play(el, [{ backgroundColor: "transparent", boxShadow: "none" }, {}], options);
       continue;
     }
-    // Keep marquee transform and per-layout offsets independent of the transition.
-    const target = cover ? el : el.firstElementChild;
-    const base = cover ? "none" : getComputedStyle(target).transform;
-    const motionFrames =
+    // Transform the text viewport as a unit. Its child can keep scrolling
+    // without clipping the ascenders and descenders during scale and blur.
+    const target = el;
+    const base = cover ? "none" : "translateY(-50%)";
+    const alignedFrames =
       base === "none"
         ? frames
         : frames.map((f) => ({
@@ -418,6 +336,8 @@ function animateStudio(root, view, event, style, cfg, previous) {
     if (changing && !quick && previous[cover ? "art" : part] && !(cover && root.dataset.cd === "true")) {
       const ghost = document.createElement(cover ? "img" : "span");
       ghost.className = "mw-departing";
+      ghost.setAttribute("aria-hidden", "true");
+      let outgoing = ghost;
       if (cover) {
         ghost.src = previous.art;
         ghost.classList.add("mw-old-art");
@@ -426,19 +346,21 @@ function animateStudio(root, view, event, style, cfg, previous) {
         root.append(ghost);
       } else {
         ghost.textContent = previous[part];
-        el.append(ghost);
+        // The outgoing title must not inherit the incoming viewport's zero opacity.
+        outgoing = el.cloneNode(false);
+        outgoing.setAttribute("aria-hidden", "true");
+        ghost.style.position = "relative";
+        outgoing.append(ghost);
+        el.after(outgoing);
       }
       play(
         ghost,
-        [
-          { opacity: 1 },
-          { opacity: 0, transform: shift(-1) },
-        ],
+        [{ opacity: 1 }, { opacity: 0, transform: shift(-1) }],
         { duration: duration * 0.65, delay, fill: "both", easing },
-        ghost,
+        outgoing,
       );
     }
-    play(target, motionFrames, options);
+    play(target, alignedFrames, options);
   }
   if (leaving) {
     const hold = root.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], {
@@ -447,4 +369,71 @@ function animateStudio(root, view, event, style, cfg, previous) {
     view.effects.set(hold, null);
     hold.onfinish = () => stopWidgetMotion(view);
   }
+}
+
+function motionSelector(phase, part) {
+  return ["queue", "history", "qr", "progress"].includes(part)
+    ? part + (phase === "exit" ? "Exit" : "Enter")
+    : phase;
+}
+function motionKey(cfg, phase, part) {
+  return phase + "." + part + "@" + cfg[motionSelector(phase, part)];
+}
+function motionOverrides(cfg, phase, part) {
+  return cfg.motion?.[motionKey(cfg, phase, part)] ?? cfg.motion?.[phase + "." + part] ?? {};
+}
+function motionSettings(cfg, phase, part) {
+  return { ...motionDefaults(cfg, phase, part), ...(cfg.advanced && motionOverrides(cfg, phase, part)) };
+}
+function hasPartEdits(cfg, phase) {
+  return (
+    cfg.advanced &&
+    ["cover", "panel", "artist", "title"].some(
+      (part) => Object.keys(motionOverrides(cfg, phase, part)).length,
+    )
+  );
+}
+
+function curvePoints(m) {
+  const mx = m.mx,
+    my = m.my ?? 50,
+    dx = Math.min(m.tx ?? 12, mx ?? 50, 100 - (mx ?? 50)),
+    dy = m.ty ?? 0;
+  const start = [Math.min(mx ?? 100, m.x1 ?? 20), m.y1 ?? 76],
+    end = [Math.max(mx ?? 0, m.x2 ?? 25), m.y2 ?? 100];
+  const mid = mx == null ? start.map((v, i) => (3 * v + 3 * end[i] + 100) / 8) : [mx, my];
+  return { start, end, mid, left: [mid[0] - dx, mid[1] - dy], right: [mid[0] + dx, mid[1] + dy] };
+}
+// Reverse geometry, not time. A user-authored exit curve always reads
+// left to right, including explicit keyframes for bounce and glitch.
+function exitFrames(frames) {
+  return frames
+    .slice()
+    .reverse()
+    .map((f) => (f.offset == null ? f : { ...f, offset: 1 - f.offset }));
+}
+function motionEasing(m, leaving = false) {
+  if (leaving && (!m.easing || m.easing === "Fluide")) return "cubic-bezier(.42,0,.4,1)";
+  if (m.easing !== "Bézier")
+    return { Linéaire: "linear", Accélération: "ease-in", Décélération: "ease-out" }[m.easing] || widgetEase;
+  const { start, end, mid, left, right } = curvePoints(m);
+  if (m.mx == null || !CSS.supports("animation-timing-function", "linear(0,1)"))
+    return "cubic-bezier(" + [...start, ...end].map((v) => v / 100).join(",") + ")";
+  // Both pieces are evaluated in time/value space. Explicit sample times
+  // preserve the slope at the shared handle and allow overshoot.
+  const points = ["0 0%"];
+  for (const [a, b, c, d] of [
+    [[0, 0], start, left, mid],
+    [mid, right, end, [100, 100]],
+  ]) {
+    for (let j = 1; j <= 40; j++) {
+      const t = j / 40,
+        r = 1 - t;
+      const [x, y] = a.map(
+        (v, i) => r ** 3 * v + 3 * r * r * t * b[i] + 3 * r * t * t * c[i] + t ** 3 * d[i],
+      );
+      points.push((y / 100).toFixed(5) + " " + x.toFixed(4) + "%");
+    }
+  }
+  return "linear(" + points.join(",") + ")";
 }

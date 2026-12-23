@@ -89,6 +89,10 @@ Le bouton **Journal du stream** ouvre l’historique de la session en cours. Cha
 
 Dans **Animations**, essayez **Dépliage** à l’entrée, **Retour en pochette** à la sortie et **Relève verticale** au changement de morceau. Le widget se centre dans la source OBS. Les textes longs défilent lentement en aller-retour. L’indicateur facultatif à sept barres suit l’état de lecture Spotify. Le vinyle peut tourner dans les deux sens.
 
+Dans **Animations → Réglages avancés**, activez **Ajuster chaque élément** et choisissez l’élément, la transition et le style. Chaque effet retrouve ses réglages quand vous le sélectionnez à nouveau. Pour une courbe **Bézier**, déplacez les poignées de début et de fin. Faites glisser le cercle central pour ajouter un point intermédiaire et ajuster ses tangentes. Les flèches du clavier déplacent la poignée sélectionnée par pas de 1 %, ou de 10 % avec Maj.
+
+Dans **Diffusion**, réglez séparément la progression, le QR, le prochain morceau et l’historique. Pour un QR extérieur, reportez dans OBS les dimensions de source recommandées près du bouton de copie. Sur une source plus petite, Rikai réduit l’ensemble pour éviter de couper le code. Vérifiez la lecture du QR à la taille de diffusion.
+
 Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget après déconnexion ou après 15 secondes sans confirmation de Spotify. Lorsque Spotify confirme qu’aucun morceau n’est joué, le widget suit vos réglages de visibilité.
 
 ## Contrôler le PC depuis un téléphone

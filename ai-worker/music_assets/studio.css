@@ -391,31 +391,7 @@
   justify-content: center;
   overflow: hidden;
 }
-.mw-qr {
-  inset: 0;
-  background: var(--mw-bg);
-  border-radius: var(--radius);
-}
-.mw-qr img {
-  height: 95%;
-  max-width: 100%;
-  object-fit: contain;
-  image-rendering: pixelated;
-  border-radius: calc(4 * var(--u));
-}
-.music-widget[data-place="Pochette"] .mw-qr {
-  inset: calc(var(--sy) * var(--u)) auto auto calc(var(--sx) * var(--u));
-  width: calc(var(--sleeve) * var(--u));
-  aspect-ratio: 1;
-  background: transparent;
-  border-radius: 0;
-}
-.music-widget[data-place="Pochette"][data-layout="vinyl"] .mw-qr {
-  height: 64%;
-  top: 2%;
-}
-.music-widget[data-place="Informations"] .mw-qr,
-.music-widget[data-suggestion="Informations"] .mw-suggestion {
+.mw-suggestion[data-style="Informations"] {
   inset: calc((var(--py) + var(--copy-y, 0)) * var(--u)) 0
     calc((var(--h) - var(--py) - var(--ph) + var(--copy-bottom, 0)) * var(--u))
     calc((var(--px) + var(--pad)) * var(--u));
@@ -470,7 +446,7 @@
 .mw-suggestion small {
   opacity: 0.76;
 }
-.music-widget[data-suggestion="Bandeau"] .mw-suggestion {
+.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) {
   inset: calc(100% + 5 * var(--u)) 0 auto;
   height: calc(36 * var(--u));
   border-radius: calc(9 * var(--u));
@@ -478,30 +454,26 @@
   justify-content: start;
   padding-block: 0;
 }
-.music-widget[data-suggestion="Bandeau"] .mw-suggestion div {
+.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) div {
   display: flex;
   gap: calc(7 * var(--u));
   align-items: center;
 }
-.music-widget[data-suggestion="Bandeau"] .mw-suggestion small {
+.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) small {
   flex: none;
   font-size: calc(10 * var(--u));
 }
-.music-widget[data-suggestion="Bandeau"] .mw-suggestion strong {
+.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) strong {
   font-size: calc(12 * var(--u));
-}
-.music-widget[data-suggestion="Bandeau"] {
-  --u: min(1px, calc(100cqw / var(--w)), calc(100cqh / (var(--h) + 41)));
-  margin-bottom: calc(41 * var(--u));
 }
 .music-widget:is([data-mode="compact"], [data-mode="paused"], [data-mode="mini"]) {
   transform-origin: center;
 }
 .music-widget[data-mode="compact"] {
-  scale: 0.8;
+  --mode-scale: 0.8;
 }
 .music-widget[data-mode="paused"] {
-  scale: 0.92;
+  --mode-scale: 0.92;
   filter: saturate(0.45);
 }
 .music-widget[data-mode="paused"] .mw-meter i {
@@ -526,7 +498,7 @@
   display: none;
 }
 .music-widget[data-mode="mini"][data-cover="Aucune"] {
-  scale: 0.64;
+  --mode-scale: 0.64;
 }
 .music-widget[data-economy="true"] :is(.mw-meter i, .mw-grooves, .tape-window b) {
   animation: none;
@@ -537,7 +509,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .music-widget {
     transition:
-      margin-bottom var(--morph),
+      translate var(--morph),
       width var(--morph),
       height var(--morph),
       color var(--morph),
@@ -648,17 +620,6 @@
 .music-widget[data-mode="mini"]:not([data-cover="Aucune"]) .mw-info {
   pointer-events: none;
 }
-.music-widget[data-qr="true"][data-place="Widget entier"] .mw-qr {
-  border-radius: calc(9 * var(--u));
-}
-.music-widget[data-qr="true"][data-place="Widget entier"]::after {
-  display: none;
-}
-.music-widget[data-layout="compact"][data-suggestion="Bandeau"] {
-  --title-font: calc(var(--title-size) * var(--u));
-  --artist-font: calc(var(--artist-size) * var(--u));
-}
-
 .music-widget[data-free="true"] .mw-info {
   overflow: visible;
 }
@@ -669,6 +630,6 @@
   border-radius: inherit;
 }
 /* Allow for the rotated print and the strip of tape even on tight crops. */
-.music-widget[data-layout="polaroid"]:not([data-suggestion="Bandeau"]) {
+.music-widget[data-layout="polaroid"] {
   --u: min(1px, calc(var(--source-width, 100cqw) / 244), calc(var(--source-height, 100cqh) / (var(--h) + 22)));
 }

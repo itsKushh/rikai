@@ -168,10 +168,10 @@ function createWidget(root) {
     // Update the two existing animation timelines as the viewports morph.
     // Keep both the direction and the position within the moving/holding phase.
     for (const line of lines) {
-      const width = Math.max(line.text.getBoundingClientRect().width, line.text.scrollWidth);
+      const width = line.text.scrollWidth;
       const key = line.box.classList.contains("mw-title") ? "--title-natural" : "--artist-natural";
       if (root.style.getPropertyValue(key) !== width + "px") root.style.setProperty(key, width + "px");
-      const box = line.box.getBoundingClientRect().width;
+      const box = line.box.clientWidth;
       const travel = box > 0 ? Math.max(0, width - box) : 0;
       const overflow = travel > 1 && !motion.matches && root.dataset.rest !== "true";
       const changed = line.content !== line.text.textContent;
@@ -233,7 +233,7 @@ function createWidget(root) {
     state.backFilm(state.backgroundClip);
     if (motion.matches) {
       stopWidgetMotion(state);
-      state.qrMotion?.finish();
+      finishLayers(state);
     }
     if (state.lastFrame) drawStudio(root,state,state.lastFrame,"");
     updateSpin();
@@ -371,7 +371,8 @@ function widgetView(root, frame, event = "") {
   const fold = style === "Dépliage" || style === "Retour en pochette";
   const oldClip = interrupted && fold ? getComputedStyle(panel).clipPath : null;
   const oldOpacity = interrupted && fold ? getComputedStyle(root).opacity : null;
-  if (event) stopWidgetMotion(view);
+  const edited=hasPartEdits(cfg,{in:"enter",out:"exit",change:"change"}[event]);
+  if (event || (visible && view.lastFrame?.visible===false)) stopWidgetMotion(view);
   const duration = Math.min(1000, Math.max(100, cfg.duration));
   const animate = event && style !== "Aucune" && (visible || event === "out")
     && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -379,7 +380,7 @@ function widgetView(root, frame, event = "") {
   let changed = false;
   for (const [index, line] of view.lines.entries()) {
     if (line.text.textContent === values[index]) continue;
-    if (animate && !cfg.advanced && style === "Relève verticale" && line.text.textContent) {
+    if (animate && !edited && style === "Relève verticale" && line.text.textContent) {
       rollWidgetLine(view, line, duration);
     }
     line.text.textContent = values[index];
@@ -406,7 +407,7 @@ function widgetView(root, frame, event = "") {
   view.lastFrame = frame;
   drawStudio(root, view, frame, event);
   if (!animate) return;
-  if (cfg.advanced || studioMotions.includes(style) || (event === "in" && layout.id === "notification" && style === "Glissement")
+  if (edited || style==="Échelle" || studioMotions.includes(style) || (event === "in" && layout.id === "notification" && style === "Glissement")
       || (event === "change" && cd && style === "Fondu")) {
     animateStudio(root, view, event, style, cfg, previous);
     return;
@@ -427,7 +428,6 @@ function widgetView(root, frame, event = "") {
   } else if (style !== "Relève verticale") {
     const off = { opacity: 0 }, on = { opacity: 1, transform: "none" };
     if (style === "Glissement") off.transform = "translateX(" + (event === "out" ? 15 : -15) + "px)";
-    if (style === "Échelle") off.transform = "scale(.95)";
     widgetEffect(view, root, event === "out" ? [on, off] : [off, on], duration);
   }
 }

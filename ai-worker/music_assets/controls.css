@@ -326,3 +326,91 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+.curve-panel {
+  background: var(--base);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: inset 0 1px 3px #0001;
+}
+.curve-panel :is(output, small) {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.curve-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 238px;
+  overflow: visible;
+}
+.curve-plot path {
+  fill: none;
+  stroke: var(--muted);
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1;
+}
+.curve-plot .grid {
+  opacity: 0.19;
+}
+.curve-plot .reference {
+  stroke-dasharray: 3 4;
+  opacity: 0.5;
+}
+.curve-plot .spline {
+  stroke: var(--text);
+  stroke-width: 2.25;
+}
+.curve-plot circle {
+  cursor: grab;
+  fill: var(--prime);
+  stroke: var(--base);
+  stroke-width: 2;
+  touch-action: none;
+  outline: none;
+}
+.curve-plot [data-point="mid"] {
+  fill: var(--base);
+  stroke: var(--prime);
+}
+.curve-plot circle:is(:hover, :focus-visible, :active) {
+  stroke: var(--muted);
+  stroke-width: 4;
+}
+.curve-plot circle:active {
+  cursor: grabbing;
+}
+.curve-panel .link {
+  font-size: 12px;
+}
+.curve-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 5px;
+  margin-top: 12px;
+}
+.curve-numbers label.slider-number {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.curve-numbers .slider-number input {
+  min-width: 0;
+  flex: 1;
+}
+#music-dialog.leaving {
+  pointer-events: none;
+}
+#music-dialog[open]::backdrop {
+  transition:
+    background-color 0.18s ease,
+    backdrop-filter 0.18s ease;
+}
+#music-dialog.leaving::backdrop {
+  background-color: transparent;
+  backdrop-filter: blur(0);
+}

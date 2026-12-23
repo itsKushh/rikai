@@ -1,0 +1,323 @@
+.music-widget {
+  scale: calc(var(--mode-scale, 1) * var(--fit-scale, 1));
+  translate: var(--shift-x, 0px) var(--shift-y, 0px);
+}
+.mw-retiring {
+  pointer-events: none;
+}
+.mw-qr {
+  --side: var(--actual-height, calc(var(--h) * var(--u)));
+  width: var(--side);
+  aspect-ratio: 1;
+  left: 50%;
+  top: 50%;
+  margin: calc(-0.5 * var(--side)) 0 0 calc(-0.5 * var(--side));
+  z-index: 8;
+  overflow: visible;
+}
+.mw-qr img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: white;
+  border-radius: calc(6 * var(--u));
+  box-shadow: 0 2px 8px #0002;
+}
+.mw-qr[data-place="Widget entier"] {
+  --side: min(var(--actual-width), clamp(148px, calc(var(--h) * var(--u)), 216px));
+}
+.mw-qr[data-place="Informations"] {
+  --side: min(
+    calc((var(--w) - var(--px) - var(--pad)) * var(--u)),
+    clamp(112px, calc(var(--ph) * var(--u)), 176px)
+  );
+  left: calc((var(--w) + var(--px) + var(--pad)) * var(--u) / 2);
+  top: calc((var(--py) + var(--ph) / 2) * var(--u));
+}
+.music-widget:is([data-layout="poster"], [data-layout="vinyl"], [data-layout="polaroid"])
+  .mw-qr[data-place="Informations"] {
+  top: calc(100% - var(--side) / 2);
+  left: 50%;
+}
+.music-widget[data-layout="minimal"] .mw-qr[data-place="Informations"] {
+  left: 50%;
+  top: 50%;
+  --side: min(112px, var(--actual-width));
+}
+.mw-qr[data-place="Pochette"] {
+  --side: calc(var(--sleeve) * var(--u));
+  left: calc((var(--sx) + var(--sleeve) / 2) * var(--u));
+  top: calc((var(--sy) + var(--sleeve) / 2) * var(--u));
+}
+.music-widget[data-layout="vinyl"] .mw-qr[data-place="Pochette"] {
+  --side: calc(140 * var(--u));
+  top: 34%;
+}
+.mw-qr[data-place="Droite"] {
+  left: calc(100% + var(--qr-gap) + var(--side) / 2);
+}
+.mw-qr[data-place="Gauche"] {
+  left: calc(-1 * var(--qr-gap) - var(--side) / 2);
+}
+.mw-qr:is([data-place="Au-dessus"], [data-place="En dessous"]) {
+  --side: var(--actual-width);
+}
+.mw-qr[data-place="Au-dessus"] {
+  top: calc(-1 * var(--qr-gap) - var(--side) / 2);
+}
+.mw-qr[data-place="En dessous"] {
+  top: calc(100% + var(--qr-gap) + var(--side) / 2);
+}
+/* Blur only the widget layers behind the code. Keep all four quiet zones. */
+.music-widget[data-mask="Widget entier"] :is(.mw-cover, .mw-info, .mw-halo, .mw-progress),
+.music-widget[data-mask="Informations"]
+  :is(.mw-copy, .mw-meter, .mw-progress, .mw-brand, .mw-frequency, .mw-channel) {
+  filter: blur(calc(6 * var(--u))) brightness(0.75);
+}
+.music-widget[data-economy="true"][data-mask="Widget entier"]
+  :is(.mw-cover, .mw-info, .mw-halo, .mw-progress),
+.music-widget[data-economy="true"][data-mask="Informations"] :is(.mw-copy, .mw-meter, .mw-progress) {
+  filter: brightness(0.46);
+}
+.mw-suggestion {
+  z-index: 6;
+  isolation: isolate;
+}
+.mw-suggestion img {
+  flex: none;
+}
+.mw-suggestion div {
+  max-width: 100%;
+}
+.mw-suggestion[data-style="Informations"] {
+  border-radius: min(var(--radius), calc(12 * var(--u)));
+  background: color-mix(in srgb, var(--mw-bg) 92%, transparent);
+}
+.mw-suggestion[data-style="Informations"] img {
+  max-height: calc(46 * var(--u));
+}
+.mw-suggestion[data-style="Carte"] img {
+  max-height: calc(120 * var(--u));
+}
+.mw-suggestion[data-style="Affiche compacte"] {
+  inset: calc(100% + 6 * var(--u)) 0 auto;
+  height: calc(56 * var(--u));
+  padding: calc(5 * var(--u));
+  justify-content: start;
+  border-radius: calc(12 * var(--u));
+}
+.mw-suggestion[data-style="Affiche compacte"] img {
+  height: 100%;
+}
+.mw-suggestion[data-style="Affiche compacte"] :is(small, span) {
+  font-size: calc(10 * var(--u));
+}
+.mw-suggestion[data-style="Minimaliste"] {
+  background: transparent;
+  text-shadow: 0 1px 5px #0009;
+}
+.mw-suggestion[data-style="Minimaliste"] img {
+  display: none;
+}
+.mw-suggestion[data-style="Minimaliste"] small {
+  border-left: calc(2 * var(--u)) solid var(--swatch0);
+  padding-left: calc(7 * var(--u));
+}
+.mw-suggestion[data-style="Verre"] {
+  background:
+    linear-gradient(115deg, #ffffff38, transparent 58%, #ffffff18),
+    color-mix(in srgb, var(--mw-bg) 68%, transparent);
+  box-shadow:
+    inset 0 1px 1px #fffa,
+    inset 0 -1px 1px #fff5;
+}
+.music-widget .mw-suggestion[data-style="Pilule"] {
+  border-radius: 999px;
+  padding-inline: calc(5 * var(--u)) calc(13 * var(--u));
+}
+.mw-suggestion[data-style="Pilule"] img {
+  border-radius: 50%;
+}
+.mw-suggestion:not([data-style="Informations"], [data-style="Carte"], [data-style="Affiche compacte"]) div {
+  flex: 1;
+}
+.mw-suggestion div :is(strong, span) {
+  min-width: 0;
+}
+.mw-suggestion div strong {
+  flex: 1 1 auto;
+}
+.mw-suggestion div span {
+  flex: 0 2 auto;
+  opacity: 0.78;
+}
+.music-widget:is([data-layout="poster"], [data-layout="polaroid"], [data-layout="vinyl"])
+  .mw-suggestion:not([data-style="Affiche compacte"], [data-style="Carte"])
+  span {
+  display: none;
+}
+
+.mw-progress {
+  --stroke: max(1px, calc(var(--weight, 3) * var(--u)));
+  --end: calc(var(--stroke) / 2);
+  pointer-events: none;
+}
+.mw-progress[data-round="false"] {
+  --end: 0px;
+}
+.mw-progress div {
+  height: var(--stroke);
+  border-radius: var(--end);
+}
+.mw-progress[data-type="Curseur"] em::after {
+  top: 50%;
+  translate: -50% -50%;
+  margin: 0;
+}
+.mw-progress[data-type="Lueur"] i {
+  box-shadow: 0 0 calc(6 * var(--u)) currentColor;
+}
+.mw-progress[data-type="Verre dépoli"] div {
+  box-shadow: 0 0 4px #ffffff42;
+  backdrop-filter: blur(4px);
+  position: relative;
+}
+.mw-progress[data-type="Verre dépoli"] div:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.32;
+  filter: blur(3px);
+  border-radius: inherit;
+}
+.mw-progress[data-type="Verre dépoli"] i {
+  filter: blur(0.45px);
+}
+.mw-progress .mw-outline {
+  display: none;
+}
+.music-widget .mw-progress:is([data-type^="Contour"], [data-type="Verticale"]) {
+  inset: 0;
+  justify-content: end;
+  align-items: end;
+  padding: calc(6 * var(--u)) calc(18 * var(--u));
+}
+.mw-progress[data-type^="Contour"] div {
+  display: none;
+}
+.mw-progress[data-type^="Contour"] .mw-outline {
+  position: absolute;
+  display: block;
+  inset: 0;
+  --ring: var(--radius);
+}
+.mw-progress[data-type="Contour de la pochette"] .mw-outline {
+  inset: calc(var(--sy) * var(--u)) auto auto calc(var(--sx) * var(--u));
+  width: calc(var(--sleeve) * var(--u));
+  aspect-ratio: 1;
+  --ring: var(--sleeve-radius);
+}
+.music-widget[data-disc="true"] .mw-progress[data-type="Contour de la pochette"] .mw-outline {
+  --ring: 50%;
+}
+.music-widget[data-layout="vinyl"] .mw-progress[data-type="Contour de la pochette"] .mw-outline {
+  clip-path: inset(0 0 var(--cut) 0);
+}
+.mw-outline svg {
+  position: absolute;
+  left: calc(var(--stroke) / 2);
+  top: calc(var(--stroke) / 2);
+  width: calc(100% - var(--stroke));
+  height: calc(100% - var(--stroke));
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke);
+}
+.mw-outline rect {
+  width: 100%;
+  height: 100%;
+  rx: max(0px, calc(var(--ring) - var(--stroke) / 2));
+  stroke-linecap: round;
+}
+.mw-outline rect:first-child {
+  opacity: 0.18;
+}
+.mw-outline rect:last-child {
+  stroke-dasharray: 1 1;
+}
+.mw-progress[data-round="false"] rect {
+  stroke-linecap: butt;
+  rx: 0;
+}
+.mw-progress[data-type="Verticale"] div {
+  position: absolute;
+  right: calc(8 * var(--u));
+  width: var(--stroke);
+  height: 60%;
+  top: 20%;
+}
+.mw-progress[data-type="Verticale"] i {
+  transform-origin: center bottom;
+}
+.music-widget[data-economy="true"] .mw-progress[data-type="Verre dépoli"] :is(div, i, div:before) {
+  backdrop-filter: none;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .music-widget {
+    --mask-transition: filter var(--mask-duration, 380ms) var(--mask-ease, ease) var(--mask-delay, 0ms);
+  }
+  .music-widget .mw-copy {
+    transition:
+      left var(--morph),
+      right var(--morph),
+      top var(--morph),
+      bottom var(--morph),
+      var(--mask-transition);
+  }
+  .music-widget .mw-info {
+    transition:
+      left var(--morph),
+      top var(--morph),
+      width var(--morph),
+      height var(--morph),
+      border-radius var(--morph),
+      background-color var(--morph),
+      box-shadow var(--morph),
+      opacity var(--morph),
+      var(--mask-transition);
+  }
+  .music-widget :is(.mw-cover, .mw-halo) {
+    transition:
+      left var(--morph),
+      top var(--morph),
+      width var(--morph),
+      height var(--morph),
+      border-radius var(--morph),
+      opacity var(--morph),
+      scale var(--morph),
+      clip-path var(--morph),
+      --mw-hole var(--morph),
+      var(--mask-transition);
+  }
+  .music-widget :is(.mw-progress, .mw-frequency, .mw-channel, .mw-brand) {
+    transition: var(--mask-transition);
+  }
+  .music-widget .mw-meter {
+    transition:
+      opacity 240ms ease-out,
+      transform var(--morph),
+      right var(--morph),
+      var(--mask-transition);
+  }
+  .music-widget[data-layout="island"] :is(.mw-copy, .mw-progress) {
+    transition:
+      opacity 0.24s 0.23s ease,
+      scale 0.48s 0.12s cubic-bezier(0.17, 0.8, 0.2, 1),
+      var(--mask-transition);
+  }
+}
