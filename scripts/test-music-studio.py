@@ -1,0 +1,296 @@
+"""Headless browser integration test for the shared Spotify editor and OBS renderer.
+
+Run with the worker's dependencies, Playwright and Chromium (CHROMIUM_PATH).
+No Spotify login or external network access is required.
+"""
+
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ai-worker"))
+from music_service import Music, Server
+
+
+def wait_until(page, expression):
+    deadline = time.monotonic() + 6
+    while not page.evaluate(expression):
+        assert time.monotonic() < deadline, expression
+        page.wait_for_timeout(30)
+
+
+def verify_materials(editor):
+    # Exercise a separate renderer so settings from the editor aren't persisted.
+    editor.evaluate("""() => {
+      const area = document.createElement("div");
+      area.className = "mw-viewport";
+      area.style.cssText = "position:fixed;inset:0";
+      document.body.append(area);
+      const root = area.appendChild(document.createElement("div"));
+      root.className = "music-widget";
+      window.materialTest = {root, render(layout, options={}, play="playing", event="") {
+        widgetView(root, {cfg:{...cfg,layout, ...options},visible:true,play,
+          track:{title:"Title",artist:"Artist",art:"/asset/cover1.jpg"}},event);
+      }};
+    }""")
+    editor.evaluate("""() => materialTest.render("Dynamic Island", {islandDelay:2})""")
+    wait_until(editor, 'materialTest.root.dataset.rest === "true"')
+    wait_until(editor, "materialTest.root.clientWidth === 142")
+    assert editor.evaluate("""() => {
+      const {render, root} = materialTest;
+      render("Dynamic Island", {islandDelay:2});
+      const retained = root.dataset.rest;
+      render("Dynamic Island", {islandDelay:2}, "paused");
+      render("Dynamic Island", {islandDelay:2});
+      return [retained, root.dataset.rest, widgetInstances.get(root).sceneEffects.length];
+    }""") == ["true", "false", 1]
+    result = editor.evaluate("""() => {
+      const {render, root} = materialTest;
+      render("Cinématique");
+      const titles = getComputedStyle(root.querySelector(".mw-title")).textTransform;
+      const push = getComputedStyle(root.querySelector(".mw-image")).animationName;
+      const sleeve = root.dataset.cover;
+      const reflection = () => getComputedStyle(root.querySelector(".mw-cover"),"::before");
+      const cds = ["CD illustré","CD miroir"].map(cover=>{
+        const cfg = {cover, direction:"Antihoraire", spin:true};
+        render("Décalé",cfg);
+        const info = [getComputedStyle(root.querySelector(".mw-label")).display !== "none",
+          reflection().animationDirection,reflection().animationPlayState];
+        render("Décalé",cfg,"paused");
+        return [...info,reflection().animationPlayState];
+      });
+      const grain = [0,100].map(radioGrain=>{
+        render("Radio FM",{radioGrain});
+        return root.dataset.grain;
+      });
+      const glass = ["Liquid Glass","Spotify Glass"].map(layout=>{
+        render(layout);
+        const lens=root.querySelector(".mw-lens");
+        const ok = lens ? lens.getContext("webgl").getError() === 0 :
+          !document.createElement("canvas").getContext("webgl");
+        render(layout,{economy:true});
+        return ok && !root.querySelector(".mw-lens");
+      });
+      widgetDispose(root);
+      root.parentElement.remove();
+      delete window.materialTest;
+      return {titles, push, sleeve, cds, grain, glass, count:Object.keys(widgetLayouts).length};
+    }""")
+    assert result == dict(
+        titles="uppercase", push="camera-push",
+        sleeve="Aucune",
+        count=18,
+        cds=[[True, "reverse", "running", "paused"], [False, "reverse", "running", "paused"]],
+        grain=["false", "true"],
+        glass=[True, True],
+    ), result
+
+
+def exercise(browser, music, server):
+    origin = "http://" + server.host
+    errors = []
+    editor = browser.new_page(viewport={"width": 1120, "height": 720})
+    obs = browser.new_page(viewport={"width": 480, "height": 144})
+    for page in [editor, obs]:
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_default_timeout(4000)
+    editor.goto(origin + "/edit/" + music.edit_key)
+    obs.goto(origin + "/obs/" + music.read_key)
+    expect(editor.locator(".mw-title strong")).to_have_text("Lisière")
+    expect(obs.locator(".music-widget")).to_have_css("opacity", "0")
+
+    def tab(name):
+        editor.locator(f'[data-tab="{name}"]').click()
+
+    def action(name):
+        editor.locator(f'[data-act="studio-{name}"]').click()
+
+    def check(key):
+        editor.locator(f'[data-check="{key}"]').check()
+
+    def choose(key, value):
+        editor.locator(f'[data-choice="{key}"]').click()
+        editor.locator(f'[data-value="{value}"]').click()
+
+    def number(key, value):
+        box = editor.locator(f'[data-number="{key}"]')
+        box.fill(str(value))
+        box.press("Enter")
+        box.blur()
+
+    verify_materials(editor)
+    tab("Profils")
+    action("duplicate")
+    editor.locator("#studio-form input").fill("Deuxième scène")
+    editor.locator("#studio-form input").press("Enter")
+    expect(editor.locator(".profile-link")).to_contain_text("Deuxième scène")
+    second = browser.new_page()
+    second.on("pageerror", lambda e: errors.append(str(e)))
+    second.goto(origin + "/obs/" + music.read_key)
+    action("apply8")
+    expect(editor.locator(".music-widget")).to_have_attribute("data-layout", "glass")
+    music.status("", True)
+
+    def advance(i):
+        music.set_play(
+            "playing",
+            "spotify:track:" + str(i) * 22,
+            dict(
+                title=f"Track {i}",
+                artist="Artist",
+                art=f"/asset/cover{i % 3}.jpg",
+                spotify=True,
+                tint="#544647",
+                _canvas=("Artist", "", 180000, None),
+            ),
+            i,
+        )
+
+    advance(1)
+    expect(obs.locator(".mw-title strong")).to_have_text("Track 1")
+    expect(obs.locator(".music-widget")).to_have_attribute("data-layout", "classic")
+    expect(second.locator(".music-widget")).to_have_attribute("data-layout", "glass")
+    for visible in (False, True):
+        obs.evaluate(
+            """visible => window.dispatchEvent(new CustomEvent('obsSourceVisibleChanged',
+                        {detail:{visible}}))""",
+            visible,
+        )
+        expect(obs.locator(".music-widget")).to_have_css("opacity", "1" if visible else "0")
+    tab("Animations")
+    check("advanced")
+    choose("_part", "Artiste")
+    number("_duration", 750)
+    choose("_easing", "Bézier")
+    number("_y1", -15)
+    for effect in editor.evaluate("studioMotions"):
+        choose("change", effect)
+        editor.wait_for_timeout(40)
+    wait_until(editor, "!saving && !patches.size")
+    assert music.settings["motion"]["change.artist"]["y1"] == -15
+    assert music.settings["motion"]["change.artist"]["duration"] == 750
+    for i in [3, 5, 6, 8, 9]:
+        advance(i)
+        editor.wait_for_timeout(60)
+    expect(second.locator(".mw-title strong")).to_have_text("Track 9")
+    wait_until(second, "widgetInstances.get(document.querySelector('.music-widget')).effects.size === 0")
+    assert second.locator(".mw-departing").count() == 0
+    tab("Diffusion")
+    check("progress")
+    choose("timeLabel", "Les deux")
+    check("qr")
+    number("qrFor", 60)
+    check("history")
+    check("queue")
+    expect(second.locator(".mw-qr img")).to_be_visible()
+    expect(second.locator(".mw-progress b")).to_contain_text("/")
+    second.wait_for_timeout(600)
+    if os.environ.get("TEST_QR"):
+        second.locator(".mw-qr img").screenshot(path=os.environ["TEST_QR"])
+    for kind in ("history", "queue", "qr"):
+        action(kind)
+        expect(editor.locator(".mw-qr" if kind == "qr" else ".mw-suggestion")).to_be_visible()
+    tab("Placement")
+    wait_until(editor, "!testing")
+    number("_x", 12)
+    box = editor.locator(".mw-cover").bounding_box()
+    scene = editor.locator(".music-widget").bounding_box()
+    grid_origin = round(scene["x"] + scene["width"] / 2 - box["x"] - box["width"] / 2 + 12)
+    editor.mouse.move(box["x"] + 15, box["y"] + 15)
+    editor.mouse.down()
+    editor.mouse.move(box["x"] + 48, box["y"] + 15, steps=4)
+    editor.mouse.up()
+    wait_until(editor, "!saving && !patches.size")
+    placed = music.settings["positions"]["Spotify Glass"]["cover"]
+    assert abs(placed["x"] - 45) <= 4 and (placed["x"] - grid_origin) % 8 == 0, placed
+    action("undo")
+    wait_until(editor, "!saving && !patches.size")
+    assert music.settings["positions"]["Spotify Glass"]["cover"]["x"] == 12
+    action("redo")
+    tab("Raccourcis")
+    action("bind-title")
+    editor.keyboard.press("Control+Shift+K")
+    expect(editor.locator('[data-act="studio-bind-title"]')).to_have_text("Ctrl+Shift+K")
+    tab("Profils")
+    action("select0")
+    expect(editor.locator(".music-widget")).to_have_attribute("data-layout", "classic")
+    for width, height, light, lang in [
+        (640, 440, True, "fr"),
+        (800, 600, False, "en"),
+        (1120, 740, True, "es"),
+        (1120, 740, False, "fr"),
+    ]:
+        editor.evaluate("([light,locale])=>window.musicAppearance(light,locale)", [light, lang])
+        editor.set_viewport_size({"width": width, "height": height})
+        for name in editor.evaluate("Object.keys(tabIcons)"):
+            tab(name)
+            assert editor.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, name)
+    advance(8)
+    expect(obs.locator(".mw-title strong")).to_have_text("Track 8")
+    # Verify all 18 compositions, both proportional scaling and oversize sources.
+    for width, height in [(250, 96), (960, 600)]:
+        obs.set_viewport_size({"width": width, "height": height})
+        obs.emulate_media(reduced_motion="reduce")
+        # Wait for the viewport's ResizeObserver before checking the new design unit.
+        wait_until(
+            obs,
+            """parseFloat(document.querySelector('.music-widget').style.getPropertyValue('--source-height'))
+                         === document.querySelector('.mw-viewport').clientHeight""",
+        )
+        failures = obs.evaluate("""() => {
+          const root=document.querySelector('.music-widget');
+          const invalid=[];
+          for (const [layout,skin] of Object.entries(widgetLayouts)) {
+            const cfg={layout,duration:350,dynamic:true,progress:true,indicator:true};
+            widgetView(root,{cfg,track:{title:"Title",artist:"Artist"},play:"playing",visible:true,total:200,elapsed:12});
+            const b=root.getBoundingClientRect();
+            const r=root.querySelector('.mw-title').getBoundingClientRect();
+            if (!(b.width>0 && b.height>0 && r.width>0 && r.height>0 && b.left>=0 && b.right<=innerWidth &&
+                  b.top>=0 && b.bottom<=innerHeight)) invalid.push([layout,b.toJSON()]);
+          }
+          return invalid;
+        }""")
+        assert not failures, failures
+    # Vigorous skips with CPU throttling: confirm there is only one tree and no
+    # leftover media players or outgoing artwork after the final animation.
+    cdp = obs.context.new_cdp_session(obs)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+    obs.emulate_media(reduced_motion="no-preference")
+    nodes = obs.evaluate("""async () => {
+        const root = document.querySelector(".music-widget");
+        const view = widgetInstances.get(root);
+        // Switching to economy mode disposes the optional WebGL surface.
+        const base = root.querySelectorAll("*:not(.mw-lens)").length;
+        for (let i=0;i<60;i++) {
+          const cfg = {layout:"Spotify Glass",change:studioMotions[i%studioMotions.length],
+            history:true,advanced:true,duration:190,progress:true,economy:true};
+          widgetView(root,{cfg,track:{title:"Title "+i,artist:"Artist",art:"/asset/cover"+i%3+".jpg"},
+             play:"playing",visible:true,total:200,elapsed:12},"change");
+          if (i%5===0) await new Promise(resolve=>requestAnimationFrame(resolve));
+        }
+        await new Promise(resolve=>setTimeout(resolve,900));
+        return [root.querySelectorAll("*").length-base,view.effects.size,root.querySelectorAll("video").length,
+                view.historyImages.size];
+    }""")
+    assert nodes[:3] == [0, 0, 1] and nodes[3] <= 3, nodes
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+        music = Music(Path(folder))
+        server = Server(music, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
+        try:
+            exercise(browser, music, server)
+        finally:
+            browser.close()
+            server.shutdown()
+            server.server_close()
+        print("Spotify studio integration OK")

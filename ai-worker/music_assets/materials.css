@@ -1,0 +1,452 @@
+/* The iridescent rim and hub are independent of the vinyl label. */
+.music-widget[data-cd="true"] {
+  --label: 88%;
+  --sleeve-radius: 50%;
+}
+.music-widget[data-cd="true"] .mw-cover {
+  --mw-hole: calc(var(--sleeve) * var(--u) * 0.064);
+  border-radius: 50%;
+  background: transparent;
+}
+.music-widget[data-cd="true"] .mw-grooves {
+  opacity: 1;
+  background:
+    repeating-radial-gradient(circle, #fff2 0 0.4px, transparent 0.6px 1.65px),
+    conic-gradient(
+      from 25deg,
+      #939da9,
+      #dde4f4 6%,
+      #faf8ff 12%,
+      #9fb6bf 25%,
+      #656a73 33%,
+      #fdfaff 46%,
+      #b1b8c5 54%,
+      #858c97 62%,
+      #d1d8dd 72%,
+      #fcffff 79%,
+      #848893 95%,
+      #939da9
+    );
+  box-shadow: inset 0 0 0 calc(0.014 * var(--sleeve) * var(--u)) #ffffff8c;
+}
+.music-widget[data-cd="true"] .mw-label {
+  border-radius: 50%;
+}
+.music-widget[data-cd="true"] .mw-cover:before {
+  content: "";
+  position: absolute;
+  inset: -21%;
+  background: conic-gradient(
+    from -18deg,
+    transparent 0deg 4deg,
+    #94dcffb8 12deg,
+    #abffdec4 16deg,
+    #fff1ada3 21deg,
+    #fbaeefa3 27deg,
+    transparent 37deg 81deg,
+    #fffc 95deg,
+    transparent 110deg 177deg,
+    #98aaffac 193deg,
+    #d9ffffaa 196deg,
+    #e1ff9db7 202deg,
+    #ffa06fa6 207deg,
+    #ff8acab3 212deg,
+    transparent 222deg 293deg,
+    #fffc 314deg,
+    transparent 336deg
+  );
+  mix-blend-mode: normal;
+  z-index: 1;
+  mask-image: radial-gradient(circle, transparent 13%, #000 22% 48%, transparent 50%);
+  animation: cd-reflection 11s linear infinite paused;
+}
+.music-widget[data-cover="CD illustré"] .mw-cover:before {
+  mask-image: radial-gradient(circle, transparent 11%, #0002 15% 43.5%, black 44% 49%, transparent 49.8%);
+}
+.music-widget[data-cd="true"] .mw-cover:after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 32%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #06111977 0 25%,
+    #f0f9ffdd 27% 31%,
+    #59606b 33% 35%,
+    #dee6ecde 37% 51%,
+    transparent 55% 61%,
+    #ffffff9c 63%,
+    #19254061 65%,
+    transparent 67%
+  );
+}
+@keyframes cd-reflection {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.music-widget[data-cd="true"][data-moving="true"]:not([data-spin="off"]) .mw-cover:before {
+  animation-play-state: running;
+}
+.music-widget[data-cd="true"][data-spin="reverse"] .mw-cover:before {
+  animation-direction: reverse;
+}
+.music-widget[data-cd="true"][data-layout="hud"] .mw-cover {
+  clip-path: none;
+}
+
+/* Grain belongs to the sleeve only on the receiver, including video sleeves. */
+.music-widget[data-layout="radio"] .mw-cover:not([hidden]) .mw-label:after,
+.music-widget[data-layout="radio"][data-cover="CD miroir"] .mw-grooves:after,
+.music-widget[data-layout="cinema"] .mw-clear:after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  z-index: 3;
+  pointer-events: none;
+  background-image: var(--grain);
+  opacity: var(--grain-alpha);
+  mix-blend-mode: soft-light;
+}
+.music-widget[data-layout="radio"] .mw-cover .mw-label:after,
+.music-widget[data-layout="radio"][data-cover="CD miroir"] .mw-grooves:after {
+  mix-blend-mode: normal;
+  opacity: calc(var(--grain-alpha) * 0.65);
+}
+.music-widget[data-moving="true"][data-grain="true"][data-layout="radio"] :is(.mw-label, .mw-grooves):after,
+.music-widget[data-moving="true"][data-grain="true"][data-layout="cinema"] .mw-clear:after {
+  animation: mw-grain 0.82s steps(1, end) infinite;
+}
+@keyframes mw-grain {
+  0% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(6%, -18%);
+  }
+  40% {
+    transform: translate(-17%, 5%);
+  }
+  60% {
+    transform: translate(14%, 18%);
+  }
+  80% {
+    transform: translate(-8%, -11%);
+  }
+}
+
+/* Expanded and compact island share the same live album and playback indicator. */
+.music-widget[data-layout="island"] {
+  --w: 360;
+  --h: 84;
+  --px: 0;
+  --sx: 14;
+  --sy: 13;
+  --sleeve: 58;
+  --pad: 87;
+  --radius: calc(42 * var(--u));
+  --sleeve-radius: calc(16 * var(--u));
+  --mw-bg: #030304;
+  --mw-fg: white;
+  --mw-sub: #bcbbc3;
+  --art-opacity: 0.13;
+  --morph: 620ms cubic-bezier(0.27, 1.12, 0.34, 1);
+}
+.music-widget[data-layout="island"] .mw-info {
+  background: #030304;
+  box-shadow:
+    inset 0 0 0 1px #ffffff12,
+    0 calc(4 * var(--u)) calc(11 * var(--u)) #05050533;
+}
+.music-widget[data-layout="island"] .mw-meter {
+  right: calc(21 * var(--u));
+  color: color-mix(in srgb, var(--swatch0) 68%, white);
+}
+.music-widget[data-layout="island"] .mw-copy,
+.music-widget[data-layout="island"] .mw-progress {
+  transition:
+    opacity 0.24s 0.23s ease,
+    scale 0.48s 0.12s cubic-bezier(0.17, 0.8, 0.2, 1);
+  transform-origin: left;
+}
+.music-widget[data-layout="island"] .mw-progress {
+  right: calc(38 * var(--u));
+}
+.music-widget[data-layout="island"][data-rest="true"] {
+  --w: 142;
+  --h: 42;
+  --sx: 8;
+  --sy: 7;
+  --sleeve: 28;
+  --pad: 44;
+  --sleeve-radius: calc(7 * var(--u));
+}
+.music-widget[data-layout="island"][data-rest="true"] :is(.mw-copy, .mw-progress) {
+  opacity: 0;
+  scale: 0.76;
+  transition:
+    opacity 0.12s ease,
+    scale 0.23s ease;
+}
+.music-widget[data-layout="island"][data-rest="true"] .mw-meter {
+  right: calc(12 * var(--u));
+  transform: translateY(-50%) scale(0.8);
+}
+.music-widget[data-layout="island"][data-rest="true"] .mw-surface {
+  opacity: 0.08;
+}
+.music-widget[data-layout="island"] .mw-surface {
+  transition: opacity var(--morph);
+}
+
+/* The glass is composited inside the browser source. The highlight border
+   remains available without WebGL, including in economy mode. */
+.music-widget[data-layout="liquid"] {
+  --w: 436;
+  --h: 102;
+  --px: 0;
+  --sleeve: 78;
+  --sx: 12;
+  --sy: 12;
+  --pad: 108;
+  --radius: calc(51 * var(--u));
+  --sleeve-radius: calc(39 * var(--u));
+}
+.music-widget[data-layout="glass"] {
+  --w: 422;
+  --h: 128;
+  --px: 0;
+  --sleeve: 100;
+  --sx: 14;
+  --sy: 14;
+  --pad: 134;
+  --copy-y: 26;
+  --radius: calc(32 * var(--u));
+  --sleeve-radius: calc(20 * var(--u));
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"]) {
+  --art-opacity: 0.68;
+  --mw-bg: color-mix(in srgb, var(--mw-tint) 21%, #151921);
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"])[data-tone="Clair"] {
+  --mw-bg: color-mix(in srgb, var(--mw-tint) 15%, #f8f6ff);
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"]) .mw-info {
+  background: color-mix(in srgb, var(--mw-bg) 49%, transparent);
+  box-shadow:
+    0 calc(6 * var(--u)) calc(12 * var(--u)) #0003,
+    inset 0 0 calc(9 * var(--u)) #fff4;
+  backdrop-filter: blur(calc(9 * var(--u))) saturate(1.45);
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"]) .mw-clear {
+  background:
+    radial-gradient(ellipse at 32% -30%, #fff5, transparent 55%),
+    radial-gradient(ellipse at 78% 122%, #fff6, transparent 33%),
+    linear-gradient(117deg, #fff2, transparent 27% 61%, #fff1 70%, transparent 83%),
+    color-mix(in srgb, var(--mw-bg) 41%, transparent);
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"]) .mw-info:after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 calc(6 * var(--u)) #ffffff25,
+    inset 0 1px 1px #ffffffe0,
+    inset 0 -1px 1px #ffffff91;
+  border: 1px solid #ffffff3d;
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"])[data-tone="Sombre"] .mw-copy {
+  text-shadow: 0 1px calc(7 * var(--u)) #10101077;
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"]) .mw-cover {
+  border: calc(1.2 * var(--u)) solid #ffffff91;
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"])[data-indicator="true"] {
+  --right-pad: 72;
+}
+.music-widget[data-layout="glass"] .mw-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  position: absolute;
+  left: calc(var(--pad) * var(--u));
+  top: 20%;
+  font:
+    650 calc(12 * var(--u))/1 Inter,
+    sans-serif;
+  letter-spacing: -0.03em;
+  opacity: 0.93;
+}
+.music-widget[data-layout="glass"] .mw-brand i {
+  background: radial-gradient(
+      ellipse at 39% 105%,
+      transparent 38%,
+      #14251b 40% 45%,
+      transparent 47% 54%,
+      #14251b 56% 61%,
+      transparent 63% 70%,
+      #14251b 72% 78%,
+      transparent 80%
+    )
+    currentColor;
+}
+.music-widget[data-layout="glass"] .mw-progress {
+  bottom: calc(14 * var(--u));
+  right: calc(34 * var(--u));
+}
+.music-widget[data-layout="liquid"] .mw-progress {
+  right: calc(48 * var(--u));
+  bottom: calc(11 * var(--u));
+}
+.music-widget:is([data-layout="glass"], [data-layout="liquid"]) .mw-meter {
+  right: calc(25 * var(--u));
+}
+.music-widget[data-layout="liquid"] .mw-meter:before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: calc(53 * var(--u));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #ffffff38, transparent 44% 73%, #ffffff1a);
+  box-shadow:
+    inset 1px 1px 1px #ffffff91,
+    inset -1px -1px 2px #ffffff75,
+    0 2px 6px #0001;
+}
+.music-widget .mw-lens {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.music-widget[data-economy="true"] .mw-info {
+  backdrop-filter: none;
+}
+.music-widget[data-layout="glass"][data-cover="Aucune"] {
+  --pad: 29;
+}
+.music-widget[data-layout="liquid"][data-cover="Aucune"] {
+  --pad: 40;
+}
+
+/* Cinématique — title sequence */
+.music-widget[data-layout="cinema"] {
+  --w: 552;
+  --h: 222;
+  --px: 0;
+  --pad: 126;
+  --sleeve: 82;
+  --sx: 26;
+  --sy: 70;
+  --radius: calc(6 * var(--u));
+  --mw-fg: #fffdf5;
+  --mw-sub: #f2e9db;
+  --mw-bg: #060609;
+  --sleeve-radius: calc(5 * var(--u));
+}
+.music-widget[data-layout="cinema"] .mw-image {
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.music-widget[data-layout="cinema"] .mw-info {
+  box-shadow: none;
+  background: #050508;
+}
+.music-widget[data-layout="cinema"] .mw-surface {
+  isolation: isolate;
+}
+.music-widget[data-layout="cinema"] .mw-copy {
+  text-shadow: 0 2px calc(11 * var(--u)) #000a;
+}
+.music-widget[data-layout="cinema"] .mw-meter {
+  top: 80%;
+  right: calc(29 * var(--u));
+  scale: 0.72;
+}
+.music-widget[data-layout="cinema"] .mw-progress {
+  bottom: calc(10 * var(--u));
+  right: calc(25 * var(--u));
+}
+.music-widget[data-layout="cinema"][data-cover="Aucune"] {
+  --pad: 38;
+  --right-pad: 38;
+}
+.music-widget[data-layout="cinema"] .mw-surface .mw-clear {
+  box-shadow: inset 0 0 calc(47 * var(--u)) #0007;
+  background:
+    linear-gradient(0deg, #020204 0% 10.4%, transparent 10.6% 89.4%, #020204 89.6% 100%),
+    radial-gradient(ellipse at 50% 45%, #120c1b33, #05060b44 45%, #050508bc 87%),
+    linear-gradient(#0003, #100b1e44);
+}
+.music-widget[data-layout="cinema"][data-cover="Aucune"]
+  .mw-line:not([data-scroll="true"])
+  > * {
+  margin-inline: auto;
+}
+.music-widget[data-layout="cinema"] .mw-title {
+  top: calc(50% - var(--title-font) * 0.68);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: calc(1.59 * var(--title-font));
+  letter-spacing: 0.084em;
+  text-transform: uppercase;
+}
+.music-widget[data-layout="cinema"] .mw-title strong {
+  font-weight: 400;
+}
+.music-widget[data-layout="cinema"] .mw-artist {
+  top: calc(50% + var(--title-font) * 1.15);
+  text-transform: uppercase;
+  letter-spacing: 0.36em;
+  font-weight: 550;
+  font-size: calc(0.76 * var(--artist-font));
+  color: #f7d8ab;
+}
+.music-widget[data-layout="cinema"] .mw-copy:before {
+  content: "";
+  position: absolute;
+  top: calc(50% + 7 * var(--u));
+  height: max(0.7px, var(--u));
+  width: 42%;
+  background: linear-gradient(90deg, transparent, #ffda9588, #fff9df, #ffda9588, transparent);
+  box-shadow: 0 0 calc(10 * var(--u)) #ffce6d5e;
+}
+.music-widget[data-layout="cinema"][data-cover="Aucune"] .mw-copy:before {
+  left: 29%;
+}
+.music-widget[data-layout="cinema"][data-moving="true"] .mw-image {
+  animation: camera-push 20s ease-in-out infinite alternate;
+}
+@keyframes camera-push {
+  from {
+    transform: scale(1.03);
+  }
+  to {
+    transform: scale(1.2) translate(2%, 2%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-widget[data-layout="island"] * {
+    transition: none;
+  }
+}
+
+.music-widget[data-layout="island"][data-rest="true"] .mw-halo {
+  opacity: 0;
+}
+
+.music-widget[data-layout="cinema"][data-cover="Aucune"] .mw-progress {
+  right: calc(38 * var(--u));
+}
+.music-widget[data-layout="cinema"] .mw-copy {
+  --copy-bottom: 0;
+}
+.music-widget[data-cover="CD miroir"] .mw-label {
+  display: none;
+}

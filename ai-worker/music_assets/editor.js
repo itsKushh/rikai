@@ -60,6 +60,10 @@ const tabIcons = {
   Apparence: "sliders-3-vertical",
   Animations: "media-play",
   Visibilité: "clock-rotate-anticlockwise",
+  Diffusion: "music-note",
+  Placement: "layout-sidebar",
+  Raccourcis: "applications",
+  Profils: "bookmark",
 };
 const options = {
   greeting: terminalGreetings,
@@ -69,11 +73,12 @@ const options = {
   idleMode: ["Afficher la carte", "Masquer la carte"],
   enter: ["Dépliage", ...widgetMotions],
   exit: ["Retour en pochette", ...widgetMotions],
-  change: ["Relève verticale", ...widgetMotions],
+  change: ["Relève verticale", ...widgetMotions, ...studioMotions],
+  ...studioOptions,
 };
 let cfg = {},
   lastMessage = "";
-function field(label, k) {
+function field(label, k, value = cfg[k]) {
   return (
     '<div class="field"><span>' +
     esc(tr(label)) +
@@ -82,7 +87,7 @@ function field(label, k) {
     '" aria-label="' +
     esc(tr(label)) +
     '" aria-haspopup="listbox" aria-expanded="false"><span>' +
-    esc(k === "font" ? cfg[k] : tr(cfg[k])) +
+    esc(k === "font" ? value : tr(value)) +
     "</span>" +
     icon("chevron-down") +
     "</button></div>"
@@ -99,19 +104,15 @@ function toggle(label, k) {
     "</span></label>"
   );
 }
-function range(label, k, min, max, step, unit) {
+function range(label, k, min, max, step, unit, value = cfg[k]) {
   return (
     '<div class="budget"><span><label for="range-' +
     k +
     '">' +
     esc(tr(label)) +
-    '</label><output for="range-' +
-    k +
-    '">' +
-    cfg[k] +
-    " " +
-    unit +
-    '</output></span><input id="range-' +
+    '</label><span class="slider-number"><input type="number" aria-label="' + esc(tr(label)) +
+    '" data-number="' + k + '" min="' + min + '" max="' + max + '" step="' + step +
+    '" value="' + value + '">' + unit + '</span></span><input id="range-' +
     k +
     '" type="range" min="' +
     min +
@@ -120,13 +121,13 @@ function range(label, k, min, max, step, unit) {
     '" step="' +
     step +
     '" value="' +
-    cfg[k] +
+    value +
     '" data-range="' +
     k +
     '" data-unit="' +
     unit +
     '" style="--fill:' +
-    (100 * (cfg[k] - min)) / (max - min) +
+    (100 * (value - min)) / (max - min) +
     '%"></div>'
   );
 }
@@ -170,7 +171,7 @@ function skinChoices(player) {
   const group = player ? "widget-layout" : "widget-cover";
   const label = player ? "Apparence du lecteur" : "Apparence de la pochette";
   const tiles = values.map((value, i) => {
-    const id = player ? widgetLayouts[value].id : ["image", "canvas", "disc", "none"][i];
+    const id = player ? widgetLayouts[value].id : ["image", "canvas", "disc", "cd-art", "cd-mirror", "none"][i];
     return '<label class="skin-option"><input type="radio" name="' + group + '" value="' + esc(value) + '"' +
       (selected === value ? " checked" : "") + '><span class="skin-card"><span aria-hidden="true" class="sketch k-' + id +
       '"><b></b><i></i><em></em><s></s></span><span class="skin-name">' + esc(tr(value)) + '</span></span></label>';
@@ -178,6 +179,7 @@ function skinChoices(player) {
   return '<div class="skin-picker ' + (player ? "players" : "covers") + '" role="radiogroup" aria-label="' + esc(tr(label)) + '">' + tiles + '</div>';
 }
 function controls() {
+  if (studioTabs[tab]) return studioTabs[tab]();
   if (tab === "Animations") {
     const motion = (name, k) =>
       '<div class="motion-row">' +
@@ -193,11 +195,11 @@ function controls() {
       ) +
       section(
         "Durée du mouvement",
-        range("Durée", "duration", 100, 1000, 20, "ms") +
+        range("Durée", "duration", 100, 1000, 1, "ms") +
           "<small>" +
           esc(tr("Choisissez une transition pour la voir dans l’aperçu.")) +
           "</small>",
-      )
+      ) + motionControls()
     );
   }
   if (tab === "Visibilité") {
@@ -211,11 +213,7 @@ function controls() {
             range("Délai après la pause", "pauseDelay", 0, 30, 1, "s"),
           ) +
           toggle("Afficher uniquement au changement de morceau", "onlyChange") +
-          dependent(
-            "onlyChange",
-            cfg.onlyChange,
-            range("Durée d’affichage", "showFor", 1, 60, 1, "s"),
-          ),
+          visibilityControls(),
       ) +
       section(
         "Aucune musique",
@@ -244,7 +242,7 @@ function controls() {
   const themed = ["cassette", "xp", "cmd", "discord"].includes(layoutId);
   const minimal = layoutId === "minimal";
   const art = skinChoices(false)
-    + (cover === "Canvas"
+    + (cover === "Canvas" || cfg.background === "Canvas"
       ? toggle("Utiliser Spotify pour Windows avec Spicetify", "canvasLocal")
         + dependent("canvasLocal", cfg.canvasLocal,
             '<small class="music-review-note">' + esc(tr("Installez une fois l’extension privée générée par Rikai dans Spicetify. Ne partagez pas ce fichier."))
@@ -256,15 +254,22 @@ function controls() {
         + dependent("canvasLookup", cfg.canvasLookup, toggle("Envoyer aussi l’album et la durée pour identifier la bonne version", "canvasDetails"))
         + '<small class="music-review-note" role="status" data-canvas-note></small>'
       : "")
-    + (cover === "Vinyle" ? toggle("Faire tourner le disque", "spin") + dependent("spin", cfg.spin, field("Sens de rotation", "direction")) : "")
+    + (["Vinyle", "CD illustré", "CD miroir"].includes(cover) ? toggle("Faire tourner le disque", "spin") + dependent("spin", cfg.spin, field("Sens de rotation", "direction")) : "")
+    + (layoutId === "radio" && cover !== "Aucune" ? range("Grain argentique", "radioGrain", 0, 100, 1, "%") : "")
     + (!minimal && cover !== "Aucune" ? toggle("Halo derrière la pochette", "glow") : "")
     + (!minimal && !themed && cover !== "Aucune" ? toggle("Fond de pochette flouté", "blur") : "");
   const colors = field("Thème du widget", "tone") + toggle("Couleur de la pochette", "dynamic")
-    + dependent("dynamic", !cfg.dynamic, colorField("color"));
+    + dependent("dynamic", !cfg.dynamic, colorField("color"))
+    + dependent("paletteAvailable", cfg.dynamic, toggle("Palette de la pochette", "palette"))
+    + toggle("Fond animé", "ambient");
   const textControls = (themed ? "" : field("Famille de caractères", "font") + "<div>" + button("Charger les polices installées", "fonts", "text", "link") + "</div>")
     + (minimal ? colorField("minimalText") : "") + range("Taille du titre", "size", 14, 28, 1, "px")
     + range("Taille de l’artiste", "artistSize", 10, 18, 1, "px");
-  return section("Apparence du lecteur", skinChoices(true)) + section("Apparence de la pochette", art)
+  const variant = layoutId === "cinema" ? noteStudio("Pour une vidéo en plein cadre, choisissez Canvas dans Arrière-plan.")
+    : layoutId === "island" ? toggle("Réduire en capsule", "islandCompact")
+      + dependent("islandCompact", cfg.islandCompact, seconds("Réduire après", "islandDelay", 2, 30))
+    : ["liquid", "glass"].includes(layoutId) ? range("Réfraction", "glassDepth", 0, 100, 1, "%") : "";
+  return section("Apparence du lecteur", skinChoices(true) + variant) + section("Apparence de la pochette", art) + artControls()
     + (themed || minimal ? "" : section("Couleurs", colors))
     + (layoutId === "cmd" ? section("Invite de commandes", field("Message du terminal", "greeting")
       + '<small class="music-review-note">' + esc(tr("Le lecteur CMD affiche le nom de votre profil Spotify sur le stream.")) + "</small>") : "")
@@ -274,7 +279,11 @@ function controls() {
 
 }
 function updateControls() {
+  const expanded = $$("details[open][data-fold]").map(el=>el.dataset.fold);
   $("#controls").innerHTML = controls();
+  for (const fold of $$("details[data-fold]")) fold.open = expanded.includes(fold.dataset.fold);
+  $(".music-stage").classList.toggle("placing",tab === "Placement");
+  updateGuides();
   for (const [k, l] of [
     ["enter", "Entrée"],
     ["exit", "Sortie"],
@@ -305,11 +314,10 @@ function layout() {
         '" tabindex="' +
         (name === tab ? 0 : -1) +
         '" data-tab="' +
-        name +
-        '">' +
-        icon(glyph) +
+        name + '" aria-label="' + esc(tr(name)) + '" data-tip="' + esc(tr(name)) + '">' +
+        icon(glyph) + "<span>" +
         esc(tr(name)) +
-        "</button>",
+        "</span></button>",
     )
     .join("");
   $("#main").innerHTML =
@@ -359,7 +367,7 @@ function layout() {
     '<section class="panel music-source"><div><h3>' +
     esc(tr("Source navigateur OBS")) +
     "</h3><small>" +
-    esc(tr("Adresse locale en lecture seule")) +
+    '<button class="link profile-link" data-act="profiles">' + esc(frame.profiles.find(p=>p.id===frame.selected).name) + " " + icon("chevron-down") + "</button>" +
     "</small></div>" +
     '<div class="copy-action"><span class="copy-size" aria-hidden="true"></span>' +
     button("Copier l’adresse", "copy", "duplicate") +
@@ -373,7 +381,10 @@ function layout() {
   });
   $(".music-stage .music-widget").addEventListener("canvas-playing", () => {
     const note = $("[data-canvas-note]");
-    if (note && ["ready", "local"].includes(frame.canvasState)) note.hidden = true;
+    if (note && ["ready", "local"].includes(frame.canvasState)) {
+      note.hidden = false;
+      note.textContent = tr(frame.canvasState === "local" ? "Canvas actif · Spotify Windows" : "Canvas actif · Spotify");
+    }
   });
   updateControls();
   syncPill();
@@ -410,6 +421,9 @@ function paint(event = "", preview = false) {
       art: cfg.idleArt,
       tint: cfg.idleTint,
     };
+  if ((preview || tab === "Placement") && frame.play === "unknown") {
+    track = {title:"Lisière",artist:"Sillage",art:"/asset/cover1.jpg",tint:"#a48cca"};
+  }
   const note = $("[data-canvas-note]");
   if (note) {
     let message = "";
@@ -423,13 +437,21 @@ function paint(event = "", preview = false) {
       else if (frame.canvasState === "mismatch") message = "Aucun résultat pour cette version du morceau.";
       else if (frame.canvasState !== "ready") message = "Canvas indisponible. La pochette reste affichée.";
     }
+    if (track.spotify && frame.visible && ["ready","local"].includes(frame.canvasState)) {
+      message = root.dataset.film === "true" ? (frame.canvasState === "local" ? "Canvas actif · Spotify Windows" : "Canvas actif · Spotify") :
+        root.querySelector(".mw-film")?.error ? "Erreur de lecture du Canvas" : "Canvas disponible";
+    }
     note.textContent = tr(message);
     note.hidden = !message;
   }
   if (track.canvas && !(frame.canvasState === "local" ? cfg.canvasLocal : cfg.canvasLookup))
     track = { ...track, canvas: null };
-  const visual = {...cfg, cover:currentCover(), listener: frame.account ? frame.cfg.listener : "Camille"};
-  widgetView(root, { track, cfg:visual, play: frame.play, visible: preview ? event !== "out" : frame.visible }, event);
+  const visual = {...cfg, positions:cfg.positions[cfg.layout] || {}, cover:currentCover(), listener: frame.account ? frame.cfg.listener : "Camille"};
+  const elapsed = frame.elapsed + (frame.play === "playing" ? (performance.now() - frame.received) / 1000 : 0);
+  widgetView(root, { ...frame, elapsed, track, cfg:visual, play: frame.play, visible: preview ? event !== "out" : frame.visible,
+    ...(tab === "Placement" ? {mode:"full", visible:true, next:null, history:null, qr:partId("_target")==="qr" ? (frame.qr || placementQR) : null} : {}),
+    ...(document.hidden ? {visible:false,suspended:true} : {}) }, event);
+  updateGuides();
   $(".copy-size").textContent = widgetLayouts[cfg.layout].canvas;
   const status = tr(
     { playing: "En lecture", paused: "En pause", idle: "Aucune lecture", unknown: "En attente de Spotify" }[
@@ -464,8 +486,31 @@ function paint(event = "", preview = false) {
   if ($("#music-transport").innerHTML !== content)
     $("#music-transport").innerHTML = content;
 }
+let lastBindings;
+function syncBindings() {
+  const bindings=window.rikaiKeys;
+  if (!frame || !bindings || JSON.stringify(bindings)===lastBindings) return;
+  post("studio",{action:"bindings",bindings}).then(()=>lastBindings=JSON.stringify(bindings)).catch(()=>{});
+}
+window.addEventListener("focus",syncBindings);
+document.addEventListener("visibilitychange",()=>{
+  if (!frame) return;
+  syncBindings();
+  clearTimeout(replayTimer);
+  testing=false;
+  paint();
+});
 function apply(frameNew) {
   if (frameNew.rev <= revision && frame) return;
+  frameNew.received = performance.now();
+  const studioChanged = !frame || ["profiles","selected","presets","keys","variants","conflicts","queueStatus"].some(k=>JSON.stringify(frameNew[k])!==JSON.stringify(frame[k]));
+  if (frame && frame.selected !== frameNew.selected) {
+    clearTimeout(replayTimer);
+    testing = false;
+    undoPositions.length = redoPositions.length = 0;
+    dirty.clear();
+    patches.clear();
+  }
   const first = !frame,
     newLayout = first || frameNew.account !== frame.account || frameNew.clientConfigured !== frame.clientConfigured;
   const event =
@@ -483,10 +528,14 @@ function apply(frameNew) {
   cfg = { ...frame.settings, ...Object.fromEntries(dirty) };
   if (newLayout) {
     layout();
-    if (first) window.ipc?.postMessage("music-ready");
+    if (first) {
+      window.ipc?.postMessage("music-ready");
+      syncBindings();
+    }
     if (frame.account) accountDialog("closed");
   } else {
-    if (Object.keys(cfg).some(k => k === "covers" ? JSON.stringify(cfg.covers) !== JSON.stringify(previous.covers) : cfg[k] !== previous[k])) {
+    $(".profile-link").firstChild.textContent = frame.profiles.find(p=>p.id===frame.selected).name+" ";
+    if (studioChanged || Object.keys(cfg).some(k => typeof cfg[k] === "object" ? JSON.stringify(cfg[k]) !== JSON.stringify(previous[k]) : cfg[k] !== previous[k])) {
       closeMenu(false);
       updateControls();
     }
@@ -502,10 +551,11 @@ function testMotion(key) {
       testing = false;
       paint();
     },
-    cfg.duration + (key === "change" ? 900 : key === "exit" ? 380 : 60),
+    Math.max(cfg.duration, ...Object.entries(cfg.motion).filter(([k])=>cfg.advanced && k.startsWith(key+".")).map(([,v])=>(v.duration??cfg.duration)+(v.delay||0))) + (key === "change" ? 900 : key === "exit" ? 380 : 60),
   );
 }
 function change(key, value, rebuild = false) {
+  if (key.startsWith("_")) return studioChange(key,value,rebuild);
   cfg[key] = value;
   patches.set(key, value);
   dirty.set(key, value);
@@ -516,12 +566,13 @@ function change(key, value, rebuild = false) {
 async function post(path, data) {
   const r = await fetch("/api/" + path, {
     method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
+    headers: { ...headers, "X-Rikai-Profile":frame.selected, "Content-Type": "application/json" },
     body: JSON.stringify(data),
+    signal: AbortSignal.timeout(18000),
   });
   if (!r.ok) {
     const d = await r.json().catch(() => ({}));
-    throw Error(d.error || "Service musical indisponible");
+    throw Object.assign(Error(d.error || "Service musical indisponible"),{status:r.status});
   }
   return r.json();
 }
@@ -529,6 +580,7 @@ async function flush() {
   clearTimeout(saveTimer); saveTimer = 0;
   if (saving || !patches.size) return;
   saving = true;
+  const owner = frame.selected;
   const batch = new Map(patches);
   patches.clear();
   try {
@@ -537,6 +589,16 @@ async function flush() {
       if (dirty.get(k) === v && !patches.has(k)) dirty.delete(k);
     apply(result);
   } catch (e) {
+    if (frame.selected !== owner) return;
+    if (e.status === 400 || e.status === 413) {
+      for (const [key,value] of batch) if (dirty.get(key)===value) dirty.delete(key);
+      cfg = {...frame.settings, ...Object.fromEntries(dirty)};
+      updateControls();
+      paint();
+      notify(e.message);
+      if (patches.size) saveTimer = setTimeout(flush,90);
+      return;
+    }
     for (const [k, v] of batch) if (!patches.has(k)) patches.set(k, v);
     notify(e.message);
     saveTimer = setTimeout(flush, 2000);
@@ -587,12 +649,12 @@ function openMenu(anchor) {
     .map(
       (v) =>
         '<button role="option" aria-selected="' +
-        (cfg[k] === v) +
+        (studioValue(k) === v) +
         '" data-value="' +
         esc(v) +
         '">' +
         esc(k === "font" ? v : tr(v)) +
-        (cfg[k] === v ? icon("check") : "") +
+        (studioValue(k) === v ? icon("check") : "") +
         "</button>",
     )
     .join("");
@@ -789,6 +851,8 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   try {
     if (b.dataset.tab) {
+      clearTimeout(replayTimer);
+      testing = false;
       tab = b.dataset.tab;
       for (const t of $$("[data-tab]")) {
         const a = b === t;
@@ -828,6 +892,8 @@ document.addEventListener("click", async (e) => {
     }
     const a = b.dataset.act;
     if (!a) return;
+    if (a === "profiles") return $('[data-tab="Profils"]').click();
+    if (a.startsWith("studio-")) return await studioClick(a.slice(7), b);
     if (a.startsWith("test-")) return testMotion(a.slice(5));
     if (a === "track") await post("track", {});
     if (a === "journal") return openJournal();
@@ -884,8 +950,7 @@ document.addEventListener("input", (e) => {
       "--fill",
       (100 * (t.value - t.min)) / (t.max - t.min) + "%",
     );
-    t.previousElementSibling.querySelector("output").textContent =
-      t.value + " " + t.dataset.unit;
+    t.previousElementSibling.querySelector("input").value = t.value;
   }
   if (t.dataset.text) change(t.dataset.text, t.value);
   if (t.dataset.check) {
@@ -893,6 +958,8 @@ document.addEventListener("input", (e) => {
     change(key, t.checked);
     const field = $('[data-depends="' + key + '"]');
     if (field) field.hidden = key === "dynamic" ? t.checked : !t.checked;
+    if (key === "dynamic") $('[data-depends="paletteAvailable"]').hidden = !t.checked;
+    if (["snap","progress","qr"].includes(key)) updateGuides();
   }
 });
 $("#music-art").onchange = (e) => {

@@ -27,13 +27,17 @@ class Spotify:
         self.wake = threading.Event()
         self.generation = 0
         self.art_colors = {}
+        self.queue = self.queue_token = self.new_session = None
+        self.queue_due = self.queue_backoff = 0
+        self.queue_busy = False
+        self.recheck = None
         self.current = None
         self.pending_color = None
         self.color_running = False
         self.profile = profile
         self.profile_due = 0
 
-    def begin(self, client, redirect):
+    def begin(self, client, redirect, *, queue=False):
         if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
             raise ValueError("Client ID Spotify invalide")
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
@@ -45,7 +49,7 @@ class Spotify:
             dict(
                 client_id=client,
                 response_type="code",
-                scope=SCOPE,
+                scope=SCOPE + (" user-read-playback-state" if queue else ""),
                 redirect_uri=redirect,
                 code_challenge_method="S256",
                 code_challenge=challenge,
@@ -91,9 +95,12 @@ class Spotify:
             self.client, self.refresh, self.access = pending[2], refresh, access
             self.expires = time.monotonic() + data["expires_in"] - 30
             self.generation += 1
-            self.profile_due = 0
+            self.profile_due = self.queue_due = self.queue_backoff = 0
+            self.current = None
             if self.profile:
                 self.profile("")
+            if self.new_session:
+                self.new_session()
             self.status("", True)
             self.wake.set()
 
@@ -101,9 +108,10 @@ class Spotify:
         with self.lock:
             self.vault(self.client, "")
             self.refresh, self.access, self.pending = "", "", None
-            self.current = self.pending_color = None
+            self.pending_color = None
             self.generation += 1
-            self.profile_due = 0
+            self.profile_due = self.queue_due = self.queue_backoff = 0
+            self.current = None
             if self.profile:
                 self.profile("")
             self.status(message, False)
@@ -128,7 +136,41 @@ class Spotify:
                 self.profile_due = retry
                 self.profile(name)
 
+    def read_queue(self, generation, access, identity, token):
+        # Queue is a hint. Never announce a track for a different playback or account.
+        next_track, status, delay = None, "error", 15
+        try:
+            with self.http.get(PROFILE + "/player/queue", headers={"Authorization": "Bearer " + access},
+                               timeout=(3, 5)) as r:
+                if r.status_code == 403:
+                    status, delay = "scope", float("inf")
+                elif r.status_code == 429:
+                    status, delay = "limited", retry_after(r, 60)
+                elif r.ok:
+                    payload = r.json()
+                    if (payload.get("currently_playing") or {}).get("uri") == identity:
+                        status = "empty"
+                        item = (payload.get("queue") or [None])[0]
+                        if item and item.get("type") == "track" and item.get("name"):
+                            images = (item.get("album") or {}).get("images") or []
+                            next_track = dict(title=item["name"], artist=", ".join(a["name"] for a in item["artists"]),
+                                              art=images[-1]["url"] if images else "")
+                            status = "ready"
+                    else:
+                        delay = 2
+        except (requests.RequestException, OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        with self.lock:
+            self.queue_busy = False
+            if generation != self.generation:
+                return
+            self.queue_due = time.monotonic() + delay
+            if status in ("scope", "limited"):
+                self.queue_backoff = self.queue_due
+            self.queue(identity, token, next_track, status)
+
     def poll(self):
+        self.recheck = None
         with self.lock:
             generation, client, refresh = self.generation, self.client, self.refresh
             access = self.access if time.monotonic() < self.expires else ""
@@ -216,12 +258,13 @@ class Spotify:
                 art_url = art.get("url") or ""
                 play = "playing" if result.get("is_playing") else "paused"
                 progress = max(0, (result.get("progress_ms") or 0) / 1000)
+                tint, palette = self.art_colors.get(art_url, ("#67706c", []))
                 track = {
                     "title": item.get("name") or "",
                     "artist": artist or (item.get("show") or {}).get("name", ""),
                     "art": art_url,
                     "url": (item.get("external_urls") or {}).get("spotify", ""),
-                    "tint": self.art_colors.get(art_url, "#67706c"),
+                    "tint": tint, "palette": palette,
                     "spotify": True,
                     # Internal matching data, stripped before sending either view.
                     "_canvas": (
@@ -233,6 +276,16 @@ class Spotify:
                 }
                 self.current = (generation, play, identity, track, progress)
                 self.playback(play, identity, track, progress)
+                remaining = (item.get("duration_ms") or 0) / 1000 - progress
+                self.recheck = (max(.5, min(1.35, remaining + .1)) if remaining > 0 else 1.35) if play == "playing" else 2
+                if self.queue and not self.queue_busy and time.monotonic() >= self.queue_backoff:
+                    token = self.queue(identity)
+                    if token is None:
+                        self.queue_token = None
+                    elif token != self.queue_token or time.monotonic() >= self.queue_due:
+                        self.queue_token = token
+                        self.queue_busy = True
+                        threading.Thread(target=self.read_queue, args=(generation, access, identity, token), daemon=True).start()
                 if art_url and art_url not in self.art_colors:
                     self.pending_color = art_url
                     if not self.color_running:
@@ -249,26 +302,28 @@ class Spotify:
                 if not url:
                     self.color_running = False
                     return
-            tint = cover_color(url, self.http)
+            tint, palette = cover_color(url, self.http)
             with self.lock:
                 if self.pending_color == url:
                     self.pending_color = None
                 if len(self.art_colors) >= 24 and url not in self.art_colors:
                     self.art_colors.pop(next(iter(self.art_colors)))
-                self.art_colors[url] = tint
+                self.art_colors[url] = tint, palette
                 if self.current:
                     generation, play, identity, track, progress = self.current
                     if generation == self.generation and track["art"] == url:
-                        self.playback(play, identity, {**track, "tint": tint}, progress, artwork_only=True)
+                        self.playback(play, identity, {**track, "tint": tint, "palette": palette}, progress, artwork_only=True)
 
     def run(self):
         while True:
             self.wake.clear()
             try:
                 delay = self.poll()
-            except (requests.RequestException, OSError, ValueError, KeyError):
+                if self.recheck is not None:
+                    delay = self.recheck
+            except (requests.RequestException, OSError, ValueError, KeyError, TypeError, AttributeError):
                 self.status("Spotify indisponible. Nouvelle tentative en cours.", None)
-                delay = 20
+                delay = 4
             self.wake.wait(delay)
 
 
@@ -287,22 +342,40 @@ def cover_color(url, http):
         "image-cdn-ak.spotifycdn.com",
         "image-cdn-fa.spotifycdn.com",
     ):
-        return "#67706c"
+        return "#67706c", []
     try:
         import av
 
         with http.get(url, stream=True, allow_redirects=False, timeout=(3, 5)) as r:
             if r.status_code != 200:
-                return "#67706c"
+                return "#67706c", []
             buf = io.BytesIO()
             for chunk in r.iter_content(16384):
                 buf.write(chunk)
                 if buf.tell() > 2 * 1024 * 1024:
-                    return "#67706c"
+                    return "#67706c", []
         buf.seek(0)
         with av.open(buf, format="image2pipe") as media:
             frame = next(media.decode(video=0))
             pixels = frame.reformat(width=16, height=16, format="rgb24").to_ndarray()
-        return "#" + "".join(f"{round(float(v)):02x}" for v in pixels.mean(axis=(0, 1)))
+        return sample_palette(pixels)
     except (ImportError, OSError, ValueError, RuntimeError, StopIteration, requests.RequestException):
-        return "#67706c"
+        return "#67706c", []
+
+def sample_palette(pixels):
+    """Reuse the 16x16 tint sample. Rank distinct chromatic clusters by area and saturation."""
+    from collections import Counter
+
+    def color(rgb):
+        return "#" + "".join(f"{round(float(v)):02x}" for v in rgb)
+
+    counts = Counter(tuple(int(component) // 32 * 32 + 16 for component in rgb)
+                     for rgb in pixels.reshape(-1, 3))
+    ranked = sorted(counts, key=lambda rgb: counts[rgb] ** .5 * (24 + max(rgb) - min(rgb)), reverse=True)
+    colors = []
+    for rgb in ranked:
+        if all(sum((a-b)**2 for a, b in zip(rgb, other)) > 75**2 for other in colors):
+            colors.append(rgb)
+            if len(colors) == 4:
+                break
+    return color(pixels.mean(axis=(0, 1))), [color(rgb) for rgb in colors]
