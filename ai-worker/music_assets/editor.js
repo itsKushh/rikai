@@ -422,7 +422,7 @@ function paint(event = "", preview = false) {
       art: cfg.idleArt,
       tint: cfg.idleTint,
     };
-  if ((preview || tab === "Placement") && frame.play === "unknown") {
+  if ((preview || editingLayer || tab === "Placement") && frame.play === "unknown") {
     track = {title:"Lisière",artist:"Sillage",art:"/asset/cover1.jpg",tint:"#a48cca"};
   }
   const note = $("[data-canvas-note]");
@@ -450,6 +450,7 @@ function paint(event = "", preview = false) {
   const visual = {...cfg, positions:cfg.positions[cfg.layout] || {}, cover:currentCover(), listener: frame.account ? frame.cfg.listener : "Camille"};
   const elapsed = frame.elapsed + (frame.play === "playing" ? (performance.now() - frame.received) / 1000 : 0);
   widgetView(root, { ...frame, elapsed, track, cfg:visual, play: frame.play, visible: preview ? event !== "out" : frame.visible,
+    ...layerSample(visual),
     ...(tab === "Placement" ? {mode:"full", visible:true, next:null, history:null, qr:partId("_target")==="qr" ? (frame.qr || placementQR) : null} : {}),
     ...(document.hidden ? {visible:false,suspended:true} : {}) }, event);
   updateGuides();
@@ -472,9 +473,9 @@ function paint(event = "", preview = false) {
     ? tr(
         { in: "Entrée", out: "Sortie", change: "Changement de morceau" }[event],
       )
-    : frame.visible
-      ? ""
-      : tr("Widget masqué");
+    : editingLayer
+      ? tr("Démonstration") + " · " + tr(auxiliary[editingLayer.part])
+      : frame.visible || tab === "Placement" ? "" : tr("Widget masqué");
   const content = frame.account
     ? ""
     : tool(
@@ -508,6 +509,8 @@ function apply(frameNew) {
   if (frame && frame.selected !== frameNew.selected) {
     clearTimeout(replayTimer);
     testing = false;
+    picking = null;
+    closeBroadcast();
     undoPositions.length = redoPositions.length = 0;
     dirty.clear();
     patches.clear();
@@ -572,6 +575,11 @@ function change(key, value, rebuild = false) {
     if(motionPart() in auxiliary) localStudio._part="Pochette";
   }
   cfg[key] = value;
+  if (tab === "Diffusion") {
+    const part = Object.keys(auxiliary).find(k => key.startsWith(k));
+    if (part && key !== part && openBroadcast.has(part) && (editingLayer?.part !== part || testing))
+      focusLayer(part);
+  }
   patches.set(key, value);
   dirty.set(key, value);
   if (!saveTimer) saveTimer = setTimeout(flush, 90);
@@ -888,6 +896,11 @@ document.addEventListener("click", async (e) => {
       previewRequest++;
       clearTimeout(replayTimer);
       testing = false;
+      if (tab !== b.dataset.tab) {
+        closeBroadcast();
+        picking = null;
+        if (b.dataset.tab === "Placement") localStudio._target = partNames.widget;
+      }
       tab = b.dataset.tab;
       for (const t of $$("[data-tab]")) {
         const a = b === t;

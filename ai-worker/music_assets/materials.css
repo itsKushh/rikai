@@ -280,18 +280,8 @@
   letter-spacing: -0.03em;
   opacity: 0.93;
 }
-.music-widget[data-layout="glass"] .mw-brand i {
-  background: radial-gradient(
-      ellipse at 39% 105%,
-      transparent 38%,
-      #14251b 40% 45%,
-      transparent 47% 54%,
-      #14251b 56% 61%,
-      transparent 63% 70%,
-      #14251b 72% 78%,
-      transparent 80%
-    )
-    currentColor;
+.music-widget[data-layout="glass"] .mw-brand svg {
+  fill: currentColor;
 }
 .music-widget[data-layout="glass"] .mw-progress {
   bottom: calc(14 * var(--u));

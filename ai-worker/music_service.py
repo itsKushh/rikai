@@ -202,7 +202,10 @@ def validated(values):
             valid = studio.valid_motion(v)
         if valid and k == "covers":
             valid = all(name in LAYOUTS and mode in COVERS for name, mode in v.items())
-        if valid and k in ("color", "idleTint", "minimalText"):
+        if valid and k in (
+            "color", "idleTint", "minimalText", "progressColor",
+            "queueColor", "queueText", "historyColor", "historyText",
+        ):
             valid = re.fullmatch("#[a-fA-F0-9]{6}", v)
         if valid and k == "idleArt":
             valid = not v or (

@@ -91,7 +91,11 @@ Dans **Animations**, essayez **Dépliage** à l’entrée, **Retour en pochette*
 
 Dans **Animations → Réglages avancés**, activez **Ajuster chaque élément** et choisissez l’élément, la transition et le style. Chaque effet retrouve ses réglages quand vous le sélectionnez à nouveau. Pour une courbe **Bézier**, déplacez les poignées de début et de fin. Faites glisser le cercle central pour ajouter un point intermédiaire et ajuster ses tangentes. Les flèches du clavier déplacent la poignée sélectionnée par pas de 1 %, ou de 10 % avec Maj.
 
-Dans **Diffusion**, réglez séparément la progression, le QR, le prochain morceau et l’historique. Pour un QR extérieur, reportez dans OBS les dimensions de source recommandées près du bouton de copie. Sur une source plus petite, Rikai réduit l’ensemble pour éviter de couper le code. Vérifiez la lecture du QR à la taille de diffusion.
+Dans **Diffusion**, cliquez sur le titre d’une carte pour régler son apparence dans l’aperçu. L’interrupteur contrôle sa diffusion dans OBS. La file d’attente et l’historique ont chacun leurs réglages. Le style **Intégré** prolonge le fond derrière les coins du lecteur. L’animation **Depuis le widget** fait glisser le bandeau depuis le bord choisi, à l’entrée comme à la sortie.
+
+Dans **Placement**, faites glisser le widget entier ou choisissez un élément dans la liste. Sous **Point d’ancrage**, cliquez sur **Choisir dans l’aperçu** puis sur un point du lecteur. Vous pouvez aussi déplacer le point avec les flèches et valider avec Entrée ou annuler avec Échap. Pour garder le haut du lecteur Compact fixe quand le bandeau se déploie en dessous, choisissez 50 % à l’horizontale et 0 % à la verticale. Chaque variante conserve son propre ancrage dans le profil.
+
+Pour un bandeau ou un QR extérieur, reportez dans OBS les dimensions de source recommandées près du bouton de copie. Sur une source plus petite, Rikai réduit l’ensemble pour éviter de couper le contenu. Vérifiez la lecture du QR à la taille de diffusion.
 
 Les morceaux d’exemple sont réservés à l’éditeur. OBS masque le widget après déconnexion ou après 15 secondes sans confirmation de Spotify. Lorsque Spotify confirme qu’aucun morceau n’est joué, le widget suit vos réglages de visibilité.
 

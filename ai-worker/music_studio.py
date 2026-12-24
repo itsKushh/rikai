@@ -30,7 +30,7 @@ MOTIONS = [
     "Dissolve",
 ]
 EFFECTS = ["Fondu", "Glissement", "Échelle", "Aucune", *MOTIONS]
-CARD_STYLES = ["Bandeau", "Informations", "Carte", "Minimaliste", "Verre", "Pilule", "Affiche compacte"]
+CARD_STYLES = ["Bandeau", "Intégré", "Informations", "Carte", "Minimaliste", "Verre", "Pilule", "Affiche compacte"]
 CONSENT = ("canvasLocal", "canvasLookup", "canvasDetails")
 DEFAULTS = dict(
     islandCompact=True,
@@ -45,6 +45,15 @@ DEFAULTS = dict(
     progressStyle="Ligne",
     progressRound=True,
     progressThickness=3,
+    progressOpacity=100,
+    progressTrack=20,
+    progressCustom=False,
+    progressColor="#ffffff",
+    progressTextSize=10,
+    qrBlur=6,
+    qrDim=25,
+    qrGap=8,
+    qrSize=100,
     progressEnter="Fondu",
     progressExit="Fondu",
     queueEnter="Glissement",
@@ -105,6 +114,13 @@ for part in EXTRAS:
     CHOICES[part + "Enter"] = CHOICES[part + "Exit"] = EFFECTS
 LIMITS = dict(
     progressThickness=(1, 8),
+    progressOpacity=(0, 100),
+    progressTrack=(0, 100),
+    progressTextSize=(8, 18),
+    qrBlur=(0, 24),
+    qrDim=(0, 100),
+    qrGap=(0, 48),
+    qrSize=(50, 100),
     islandDelay=(2, 30),
     glassDepth=(0, 100),
     radioGrain=(0, 100),
@@ -119,6 +135,28 @@ LIMITS = dict(
     historyFor=(2, 20),
     grid=(1, 32),
 )
+BANNERS = ("queue", "history")
+REVEAL = "Depuis le widget"
+for part in BANNERS:
+    CHOICES[part + "Enter"] = CHOICES[part + "Exit"] = [REVEAL, *EFFECTS]
+    DEFAULTS[part + "Place"] = "En dessous"
+    CHOICES[part + "Place"] = ["En dessous", "Au-dessus", "Gauche", "Droite"]
+    DEFAULTS[part + "Custom"] = False
+    DEFAULTS[part + "Color"] = "#25252e"
+    DEFAULTS[part + "Text"] = "#ffffff"
+    for suffix in ("Artwork", "Artist", "Label"):
+        DEFAULTS[part + suffix] = True
+    for prop, default, low, high in [
+        ("Opacity", 100, 0, 100),
+        ("Blur", 0, 0, 24),
+        ("Radius", 9, 0, 64),
+        ("Gap", 5, 0, 48),
+        ("Width", 196, 128, 380),
+        ("Font", 12, 9, 18),
+    ]:
+        DEFAULTS[part + prop] = default
+        LIMITS[part + prop] = (low, high)
+
 for prefix in ("art", "film"):
     for prop, default, low, high in [
         ("Zoom", 100, 100, 300),
@@ -184,11 +222,14 @@ def valid_map(value, bounds, choices):
 
 
 def valid_positions(data, layouts):
+    placement = dict(x=(-600, 600), y=(-400, 400), scale=(25, 200))
+    widget = dict(placement, anchorX=(0, 100), anchorY=(0, 100))
     return all(
         layout in layouts
         and isinstance(parts, dict)
         and all(
-            part in PARTS and valid_map(values, dict(x=(-600, 600), y=(-400, 400), scale=(25, 200)), {})
+            valid_map(values, widget, {}) if part == "widget"
+            else part in PARTS and valid_map(values, placement, {})
             for part, values in parts.items()
         )
         for layout, parts in data.items()
@@ -205,7 +246,8 @@ def valid_motion(data):
             return False
         if part not in PARTS[:4] and not (part in EXTRAS and phase != "change"):
             return False
-        if separator and style not in [*EFFECTS, "Relève verticale", "Dépliage", "Retour en pochette"]:
+        reveal = part in BANNERS and style == REVEAL
+        if separator and not reveal and style not in [*EFFECTS, "Relève verticale", "Dépliage", "Retour en pochette"]:
             return False
         if not valid_map(settings, MOTION_BOUNDS, dict(direction=DIRECTIONS, easing=EASINGS)):
             return False

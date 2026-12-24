@@ -273,6 +273,23 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(cfg["exit"], "Flip 3D")
         self.assertFalse(cfg["progressRound"])
 
+    def test_anchor_and_broadcast_settings_survive_reopening(self):
+        placement = {"widget": dict(x=14, y=0, scale=88, anchorX=50, anchorY=0)}
+        settings = dict(
+            layout="Compact", positions={"Compact": placement}, queue=True,
+            queueStyle="Intégré", queuePlace="Au-dessus", queueOpacity=55,
+            queueBlur=8, queueRadius=7, queueCustom=True, queueColor="#345678",
+            historyPlace="Gauche", historyWidth=185, historyExit="Depuis le widget",
+            queueEnter="Depuis le widget", qrSize=72, progressTrack=18,
+            motion={"exit.history@Depuis le widget": dict(duration=760)},
+        )
+        self.m.change(settings)
+        restored = Music(self.folder)
+        cfg = restored.snapshot(-1, False, restored.read_key)["cfg"]
+        for key, value in settings.items():
+            self.assertEqual(cfg[key], placement if key == "positions" else value)
+        self.assertEqual(cfg["historyOpacity"], 100)
+
     def test_malformed_overrides(self):
         for config in [
             dict(positions={"Classique": {"title": {"scale": -1}}}),
@@ -281,6 +298,13 @@ class StudioTests(unittest.TestCase):
             dict(motion={"exit.title@Focus": {"mx": -5}}),
             dict(motion={"enter.progress@invalid": {}}),
             dict(motion={"change.qr@Glissement": {}}),
+            dict(positions={"Compact": {"widget": {"anchorX": 101}}}),
+            dict(positions={"Compact": {"panel": {"anchorY": 50}}}),
+            dict(motion={"enter.qr@Depuis le widget": {}}),
+            dict(queueColor="red"),
+            dict(historyPlace="Centre"),
+            dict(historyOpacity=110),
+            dict(qrSize=0),
             dict(progressThickness=0),
             dict(filmBlur=1000),
             dict(artX=False),

@@ -6,7 +6,8 @@
   pointer-events: none;
 }
 .mw-qr {
-  --side: var(--actual-height, calc(var(--h) * var(--u)));
+  --side: calc(var(--qr-base) * var(--qr-scale, 1));
+  --qr-base: var(--actual-height, calc(var(--h) * var(--u)));
   width: var(--side);
   aspect-ratio: 1;
   left: 50%;
@@ -15,20 +16,42 @@
   z-index: 8;
   overflow: visible;
 }
-.mw-qr img {
+.mw-qr .mw-code {
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  image-rendering: pixelated;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
   background: white;
-  border-radius: calc(6 * var(--u));
+  border-radius: var(--sleeve-radius);
+  /* Protect finder patterns on circular covers without rounding the data. */
+  /* The 33 modules plus their quiet zones need at least 41 pixels. */
+  --margin: clamp(
+    0px,
+    calc(min(var(--sleeve-radius), var(--side) * 0.5) * 0.32 - var(--side) * 0.06),
+    (var(--side) - 41px) / 2
+  );
   box-shadow: 0 2px 8px #0002;
 }
+.music-widget[data-disc="true"] .mw-qr .mw-code {
+  border-radius: 50%;
+  --margin: calc(var(--side) * 0.1);
+}
+.music-widget[data-layout="poster"]:not([data-disc="true"]) .mw-qr[data-place="Pochette"] .mw-code {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.mw-code img {
+  display: block;
+  width: calc(var(--side) - 2 * var(--margin));
+  height: calc(var(--side) - 2 * var(--margin));
+  image-rendering: pixelated;
+}
 .mw-qr[data-place="Widget entier"] {
-  --side: min(var(--actual-width), clamp(148px, calc(var(--h) * var(--u)), 216px));
+  --qr-base: min(var(--actual-width), clamp(148px, calc(var(--h) * var(--u)), 216px));
 }
 .mw-qr[data-place="Informations"] {
-  --side: min(
+  --qr-base: min(
     calc((var(--w) - var(--px) - var(--pad)) * var(--u)),
     clamp(112px, calc(var(--ph) * var(--u)), 176px)
   );
@@ -43,15 +66,15 @@
 .music-widget[data-layout="minimal"] .mw-qr[data-place="Informations"] {
   left: 50%;
   top: 50%;
-  --side: min(112px, var(--actual-width));
+  --qr-base: min(112px, var(--actual-width));
 }
 .mw-qr[data-place="Pochette"] {
-  --side: calc(var(--sleeve) * var(--u));
+  --qr-base: calc(var(--sleeve) * var(--u));
   left: calc((var(--sx) + var(--sleeve) / 2) * var(--u));
   top: calc((var(--sy) + var(--sleeve) / 2) * var(--u));
 }
 .music-widget[data-layout="vinyl"] .mw-qr[data-place="Pochette"] {
-  --side: calc(140 * var(--u));
+  --qr-base: calc(140 * var(--u));
   top: 34%;
 }
 .mw-qr[data-place="Droite"] {
@@ -61,7 +84,7 @@
   left: calc(-1 * var(--qr-gap) - var(--side) / 2);
 }
 .mw-qr:is([data-place="Au-dessus"], [data-place="En dessous"]) {
-  --side: var(--actual-width);
+  --qr-base: var(--actual-width);
 }
 .mw-qr[data-place="Au-dessus"] {
   top: calc(-1 * var(--qr-gap) - var(--side) / 2);
@@ -73,89 +96,185 @@
 .music-widget[data-mask="Widget entier"] :is(.mw-cover, .mw-info, .mw-halo, .mw-progress),
 .music-widget[data-mask="Informations"]
   :is(.mw-copy, .mw-meter, .mw-progress, .mw-brand, .mw-frequency, .mw-channel) {
-  filter: blur(calc(6 * var(--u))) brightness(0.75);
+  filter: blur(var(--qr-blur)) brightness(var(--qr-light));
 }
 .music-widget[data-economy="true"][data-mask="Widget entier"]
   :is(.mw-cover, .mw-info, .mw-halo, .mw-progress),
 .music-widget[data-economy="true"][data-mask="Informations"] :is(.mw-copy, .mw-meter, .mw-progress) {
-  filter: brightness(0.46);
+  filter: brightness(var(--qr-light));
 }
+/* Each banner owns a single background. Only that background extends
+   behind rounded edges. The text always stays in the external slot. */
 .mw-suggestion {
-  z-index: 6;
+  --banner-bg: var(--banner-base);
+  --banner-sheen: linear-gradient(transparent, transparent);
+  --join: calc(-1 * min(var(--radius), var(--actual-height) / 2));
+  --curve: var(--banner-curve);
+  position: absolute;
+  inset: 0;
   isolation: isolate;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8 * var(--u));
+  padding: 0 calc(10 * var(--u));
+  color: var(--banner-ink);
+  border-radius: var(--curve);
+}
+.mw-banner-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--banner-sheen), var(--banner-bg);
+  border-radius: inherit;
+  opacity: var(--banner-alpha);
+  overflow: hidden;
+}
+.mw-suggestion[data-blur="true"] .mw-banner-bg::before {
+  content: "";
+  position: absolute;
+  inset: calc(-2 * var(--banner-blur));
+  background:
+    linear-gradient(color-mix(in srgb, var(--banner-bg) 58%, transparent) 0 100%),
+    var(--mw-art, none) center/cover;
+  filter: blur(var(--banner-blur));
 }
 .mw-suggestion img {
   flex: none;
+  object-fit: cover;
+  border-radius: min(var(--curve), calc(6 * var(--u)));
+  height: min(76%, calc(44 * var(--u)));
+  max-width: 24%;
+  aspect-ratio: 1;
 }
 .mw-suggestion div {
-  max-width: 100%;
+  min-width: 0;
+  max-height: 100%;
+  overflow: hidden;
+  line-height: 1.16;
+}
+.mw-suggestion :is(small, strong, span) {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  font-size: var(--banner-text);
+}
+.mw-suggestion span {
+  opacity: 0.78;
+  flex: 0 2 auto;
+}
+.mw-suggestion strong {
+  flex: 1;
+}
+.mw-suggestion small {
+  font-size: calc(var(--banner-text) * 0.82);
+  opacity: 0.82;
+}
+.mw-suggestion[data-side=""] {
+  --banner-text-limit: calc(var(--ph) * var(--u) * 0.22);
+}
+.mw-suggestion[data-side=""] :is(small, strong, span) {
+  font-size: min(var(--banner-text), var(--banner-text-limit));
 }
 .mw-suggestion[data-style="Informations"] {
-  border-radius: min(var(--radius), calc(12 * var(--u)));
-  background: color-mix(in srgb, var(--mw-bg) 92%, transparent);
-}
-.mw-suggestion[data-style="Informations"] img {
-  max-height: calc(46 * var(--u));
+  inset: calc((var(--py) + var(--copy-y, 0)) * var(--u)) 0
+    calc((var(--h) - var(--py) - var(--ph) + var(--copy-bottom, 0)) * var(--u))
+    calc((var(--px) + var(--pad)) * var(--u));
 }
 .mw-suggestion[data-style="Carte"] img {
-  max-height: calc(120 * var(--u));
+  height: min(80%, calc(120 * var(--u)));
 }
-.mw-suggestion[data-style="Affiche compacte"] {
-  inset: calc(100% + 6 * var(--u)) 0 auto;
-  height: calc(56 * var(--u));
-  padding: calc(5 * var(--u));
-  justify-content: start;
-  border-radius: calc(12 * var(--u));
+.mw-suggestion[data-style="Verre"] {
+  --banner-sheen: linear-gradient(115deg, #ffffff38, transparent 58%, #ffffff18);
+  --banner-bg: color-mix(in srgb, var(--banner-base) 68%, transparent);
 }
-.mw-suggestion[data-style="Affiche compacte"] img {
-  height: 100%;
+.mw-suggestion[data-style="Verre"] .mw-banner-bg {
+  box-shadow:
+    inset 0 1px 1px #fffa,
+    inset 0 -1px 1px #fff5;
 }
-.mw-suggestion[data-style="Affiche compacte"] :is(small, span) {
-  font-size: calc(10 * var(--u));
+.mw-suggestion[data-style="Pilule"] {
+  --curve: 999px;
+}
+.mw-suggestion[data-style="Pilule"] img {
+  border-radius: 50%;
 }
 .mw-suggestion[data-style="Minimaliste"] {
-  background: transparent;
   text-shadow: 0 1px 5px #0009;
 }
-.mw-suggestion[data-style="Minimaliste"] img {
+.mw-suggestion[data-style="Minimaliste"] :is(img, .mw-banner-bg) {
   display: none;
 }
 .mw-suggestion[data-style="Minimaliste"] small {
   border-left: calc(2 * var(--u)) solid var(--swatch0);
   padding-left: calc(7 * var(--u));
 }
-.mw-suggestion[data-style="Verre"] {
-  background:
-    linear-gradient(115deg, #ffffff38, transparent 58%, #ffffff18),
-    color-mix(in srgb, var(--mw-bg) 68%, transparent);
-  box-shadow:
-    inset 0 1px 1px #fffa,
-    inset 0 -1px 1px #fff5;
+.mw-suggestion:not([data-side=""]) {
+  z-index: 0;
+  justify-content: flex-start;
 }
-.music-widget .mw-suggestion[data-style="Pilule"] {
-  border-radius: 999px;
-  padding-inline: calc(5 * var(--u)) calc(13 * var(--u));
+.mw-suggestion:is([data-side="En dessous"], [data-side="Au-dessus"]) {
+  height: var(--banner-span);
+  inset: calc(100% + var(--banner-space)) 0 auto;
 }
-.mw-suggestion[data-style="Pilule"] img {
-  border-radius: 50%;
+.mw-suggestion[data-side="Au-dessus"] {
+  inset: auto 0 calc(100% + var(--banner-space));
 }
-.mw-suggestion:not([data-style="Informations"], [data-style="Carte"], [data-style="Affiche compacte"]) div {
+.mw-suggestion:is([data-side="En dessous"], [data-side="Au-dessus"]):not([data-style="Affiche compacte"])
+  div {
+  display: flex;
+  align-items: center;
   flex: 1;
+  gap: calc(7 * var(--u));
 }
-.mw-suggestion div :is(strong, span) {
-  min-width: 0;
+.mw-suggestion:is([data-side="Gauche"], [data-side="Droite"]) {
+  width: var(--banner-span);
+  inset: 0 auto 0 calc(100% + var(--banner-space));
 }
-.mw-suggestion div strong {
-  flex: 1 1 auto;
+.mw-suggestion[data-side="Gauche"] {
+  inset: 0 calc(100% + var(--banner-space)) 0 auto;
 }
-.mw-suggestion div span {
-  flex: 0 2 auto;
-  opacity: 0.78;
+.mw-suggestion:is([data-side="Gauche"], [data-side="Droite"]) :is(strong, span) {
+  font-size: min(var(--banner-text), calc(var(--actual-height) * 0.24));
 }
-.music-widget:is([data-layout="poster"], [data-layout="polaroid"], [data-layout="vinyl"])
-  .mw-suggestion:not([data-style="Affiche compacte"], [data-style="Carte"])
-  span {
+.mw-suggestion:is([data-side="Gauche"], [data-side="Droite"]) small {
+  font-size: min(calc(var(--banner-text) * 0.82), calc(var(--actual-height) * 0.19));
+}
+.mw-suggestion[data-style="Intégré"][data-side="En dessous"] {
+  border-radius: 0 0 var(--curve) var(--curve);
+}
+.mw-suggestion[data-style="Intégré"][data-side="En dessous"] .mw-banner-bg {
+  top: var(--join);
+}
+.mw-suggestion[data-style="Intégré"][data-side="Au-dessus"] {
+  border-radius: var(--curve) var(--curve) 0 0;
+}
+.mw-suggestion[data-style="Intégré"][data-side="Au-dessus"] .mw-banner-bg {
+  bottom: var(--join);
+}
+.mw-suggestion[data-style="Intégré"][data-side="Gauche"] {
+  border-radius: var(--curve) 0 0 var(--curve);
+}
+.mw-suggestion[data-style="Intégré"][data-side="Gauche"] .mw-banner-bg {
+  right: var(--join);
+}
+.mw-suggestion[data-style="Intégré"][data-side="Droite"] {
+  border-radius: 0 var(--curve) var(--curve) 0;
+}
+.mw-suggestion[data-style="Intégré"][data-side="Droite"] .mw-banner-bg {
+  left: var(--join);
+}
+.music-widget[data-layout="minimal"]
+  .mw-suggestion:is([data-side="Au-dessus"], [data-side="En dessous"])
+  :is(small, span) {
   display: none;
+}
+.music-widget[data-layout="minimal"] .mw-suggestion {
+  --join: 0px;
 }
 
 .mw-progress {
@@ -265,6 +384,19 @@
 .music-widget[data-economy="true"] .mw-progress[data-type="Verre dépoli"] :is(div, i, div:before) {
   backdrop-filter: none;
   filter: none;
+}
+
+.music-widget .mw-progress > * {
+  opacity: var(--progress-opacity, 1);
+}
+.music-widget .mw-progress div {
+  background: color-mix(in srgb, currentColor var(--progress-track, 20%), transparent);
+}
+.music-widget .mw-outline rect:first-child {
+  opacity: var(--progress-track, 20%);
+}
+.music-widget .mw-progress b {
+  font-size: calc(var(--progress-text, 10) * var(--u));
 }
 
 @media (prefers-reduced-motion: no-preference) {

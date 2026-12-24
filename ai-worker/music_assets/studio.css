@@ -274,21 +274,11 @@
   align-items: center;
   gap: calc(5 * var(--u));
 }
-.mw-brand i {
-  width: calc(14 * var(--u));
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(
-      ellipse at 38% 110%,
-      transparent 38%,
-      #14251b 40% 45%,
-      transparent 47% 54%,
-      #14251b 56% 61%,
-      transparent 63% 70%,
-      #14251b 72% 78%,
-      transparent 80%
-    )
-    #1ed760;
+.mw-brand svg {
+  width: calc(16 * var(--u));
+  height: calc(16 * var(--u));
+  flex: none;
+  fill: #1ed760;
 }
 .music-widget[data-cover="Aucune"]:is(
     [data-layout="island"],
@@ -382,8 +372,7 @@
 .music-widget[data-layout="radio"] .mw-progress {
   bottom: 7%;
 }
-.mw-qr,
-.mw-suggestion {
+.mw-qr {
   position: absolute;
   z-index: 5;
   display: flex;
@@ -391,15 +380,10 @@
   justify-content: center;
   overflow: hidden;
 }
-.mw-suggestion[data-style="Informations"] {
-  inset: calc((var(--py) + var(--copy-y, 0)) * var(--u)) 0
-    calc((var(--h) - var(--py) - var(--ph) + var(--copy-bottom, 0)) * var(--u))
-    calc((var(--px) + var(--pad)) * var(--u));
-}
-.mw-qr[data-idle="Respiration"] img {
+.mw-qr[data-idle="Respiration"] .mw-code {
   animation: mw-breathe 3s ease-in-out infinite alternate;
 }
-.mw-qr[data-idle="Flottement"] img {
+.mw-qr[data-idle="Flottement"] .mw-code {
   animation: mw-float 2s ease-in-out infinite alternate;
 }
 @keyframes mw-breathe {
@@ -414,57 +398,6 @@
   to {
     transform: translateY(2%);
   }
-}
-.mw-suggestion {
-  inset: 0;
-  gap: calc(12 * var(--u));
-  padding: calc(6 * var(--u)) calc(12 * var(--u));
-  background: var(--mw-bg);
-  border-radius: var(--radius);
-  color: var(--mw-fg);
-}
-.mw-suggestion img {
-  height: 85%;
-  max-width: 32%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: calc(7 * var(--u));
-}
-.mw-suggestion div {
-  min-width: 0;
-}
-.mw-suggestion :is(small, strong, span) {
-  display: block;
-  font-size: calc(12 * var(--u));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mw-suggestion strong {
-  font-size: calc(16 * var(--u));
-}
-.mw-suggestion small {
-  opacity: 0.76;
-}
-.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) {
-  inset: calc(100% + 5 * var(--u)) 0 auto;
-  height: calc(36 * var(--u));
-  border-radius: calc(9 * var(--u));
-  gap: calc(6 * var(--u));
-  justify-content: start;
-  padding-block: 0;
-}
-.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) div {
-  display: flex;
-  gap: calc(7 * var(--u));
-  align-items: center;
-}
-.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) small {
-  flex: none;
-  font-size: calc(10 * var(--u));
-}
-.mw-suggestion:not([data-style="Informations"],[data-style="Carte"],[data-style="Affiche compacte"]) strong {
-  font-size: calc(12 * var(--u));
 }
 .music-widget:is([data-mode="compact"], [data-mode="paused"], [data-mode="mini"]) {
   transform-origin: center;

@@ -7,6 +7,7 @@ const partNames = {
   meter: "Indicateur",
   progress: "Progression",
   qr: "Code QR",
+  widget: "Widget entier",
 };
 const auxiliary = {
   queue: "Prochain morceau",
@@ -14,7 +15,16 @@ const auxiliary = {
   qr: "Code QR",
   progress: "Progression",
 };
-const cardStyles = ["Bandeau", "Informations", "Carte", "Minimaliste", "Verre", "Pilule", "Affiche compacte"];
+const cardStyles = [
+  "Bandeau",
+  "Intégré",
+  "Informations",
+  "Carte",
+  "Minimaliste",
+  "Verre",
+  "Pilule",
+  "Affiche compacte",
+];
 const phases = { enter: "Entrée", exit: "Sortie", change: "Changement de morceau" };
 const keyActions = {
   link: "Copier le lien Spotify",
@@ -29,7 +39,7 @@ const keyActions = {
 const studioOptions = {
   _phase: Object.values(phases),
   _part: [...Object.values(partNames).slice(0, 4), ...Object.values(auxiliary)],
-  _target: Object.values(partNames),
+  _target: [partNames.widget, ...Object.values(partNames).slice(0, -1)],
   _direction: ["Auto", "Gauche", "Droite", "Haut", "Bas"],
   _easing: ["Fluide", "Linéaire", "Accélération", "Décélération", "Bézier"],
   background: ["Automatique", "Pochette", "Canvas", "Uni"],
@@ -51,9 +61,14 @@ const studioOptions = {
   historyStyle: cardStyles,
 };
 for (const part of Object.keys(auxiliary)) {
-  studioOptions[part + "Enter"] = studioOptions[part + "Exit"] = [...widgetMotions, ...studioMotions];
+  const effects = [...widgetMotions, ...studioMotions];
+  if (part === "queue" || part === "history") {
+    studioOptions[part + "Place"] = ["En dessous", "Au-dessus", "Gauche", "Droite"];
+    effects.unshift("Depuis le widget");
+  }
+  studioOptions[part + "Enter"] = studioOptions[part + "Exit"] = effects;
 }
-const localStudio = { _phase: "Changement de morceau", _part: "Pochette", _target: "Pochette" };
+const localStudio = { _phase: "Changement de morceau", _part: "Pochette", _target: "Widget entier" };
 const studioTabs = {
   Diffusion: broadcastControls,
   Placement: placementControls,
@@ -186,105 +201,337 @@ function visibilityControls() {
 function transitionPair(part) {
   return pair(field("Entrée", part + "Enter"), field("Sortie", part + "Exit"));
 }
+const openBroadcast = new Set();
+// Pin a sample in the editor while adjusting a layer. No preview data goes to OBS.
+let editingLayer = null,
+  layerRequest = 0;
+async function focusLayer(part) {
+  const request = ++layerRequest;
+  clearTimeout(replayTimer);
+  previewRequest++;
+  testing = false;
+  if (!Object.hasOwn(auxiliary, part)) {
+    editingLayer = null;
+    paint();
+    return;
+  }
+  if (editingLayer?.part === part) {
+    paint();
+    return;
+  }
+  try {
+    const mock = part === "progress" ? {} : await post("preview", { action: part });
+    if (request !== layerRequest || tab !== "Diffusion" || !openBroadcast.has(part)) return;
+    editingLayer = { part, mock };
+    paint();
+  } catch (error) {
+    if (request === layerRequest) notify(error.message);
+  }
+}
+function closeBroadcast() {
+  layerRequest++;
+  openBroadcast.clear();
+  editingLayer = null;
+}
+function layerSample(visual) {
+  if (tab !== "Diffusion" || !editingLayer) return {};
+  const { part, mock } = editingLayer;
+  visual[part] = true;
+  const label = part === "queue" ? tr("À suivre") : tr("Précédemment");
+  return {
+    visible: true,
+    mode: "full",
+    label,
+    play: frame.play === "unknown" ? "paused" : frame.play,
+    total: frame.total || 180,
+    elapsed: frame.elapsed || 55,
+    qr: null,
+    next: null,
+    history: null,
+    ...mock,
+  };
+}
+function broadcastCard(id, title, label, body) {
+  const expanded = openBroadcast.has(id);
+  return (
+    '<section class="broadcast-card"><header><button type="button" class="broadcast-head" data-expand="' +
+    id +
+    '" aria-controls="broadcast-' +
+    id +
+    '" aria-expanded="' +
+    expanded +
+    '">' +
+    icon("chevron-down") +
+    "<strong>" +
+    esc(tr(title)) +
+    "</strong></button>" +
+    toggle(label, id) +
+    '</header><div class="broadcast-body" id="broadcast-' +
+    id +
+    '" ' +
+    (expanded ? "" : "inert") +
+    '><div><div class="prefsection">' +
+    body +
+    "</div></div></div></section>"
+  );
+}
+document.addEventListener("click", (event) => {
+  const head = event.target.closest("[data-expand]");
+  if (!head) return;
+  const id = head.dataset.expand;
+  const expanded = !openBroadcast.has(id);
+  if (expanded) openBroadcast.add(id);
+  else openBroadcast.delete(id);
+  head.setAttribute("aria-expanded", String(expanded));
+  $("#broadcast-" + id).inert = !expanded;
+  if (expanded || editingLayer?.part === id) focusLayer(expanded ? id : [...openBroadcast].at(-1));
+  if (expanded && head.getBoundingClientRect().top > innerHeight * 0.48)
+    head.scrollIntoView({
+      block: "start",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+});
 function broadcastControls() {
+  const preview = (part) => button("Aperçu OBS", "studio-" + part, "media-play");
+  const percent = (label, k) => range(label, k, 0, 100, 1, "%");
+  const custom = (part) =>
+    toggle("Couleurs personnalisées", part + "Custom") +
+    dependent(
+      part + "Custom",
+      cfg[part + "Custom"],
+      part === "progress"
+        ? colorField("progressColor")
+        : pair(colorField(part + "Color"), colorField(part + "Text")),
+    );
+  const gap = (part) => range("Espacement", part + "Gap", 0, 48, 1, "px");
+  const banner = (part) => {
+    const style = cfg[part + "Style"];
+    const overlay = overlays.includes(style);
+    const bare = style === "Minimaliste";
+    const fieldStyle = field("Apparence", part + "Style");
+    return (
+      (overlay ? fieldStyle : pair(fieldStyle, field("Emplacement", part + "Place"))) +
+      transitionPair(part) +
+      (part === "queue"
+        ? seconds("Dernières secondes", "queueFor", 3)
+        : pair(
+            seconds("Afficher après", "historyDelay", 0, 120),
+            seconds("Durée par titre", "historyFor", 2, 20),
+          )) +
+      (overlay
+        ? ""
+        : (lateralQR.includes(cfg[part + "Place"])
+            ? range("Largeur", part + "Width", 128, 380, 1, "px")
+            : "") + (style === "Intégré" ? "" : gap(part))) +
+      (!bare
+        ? pair(
+            percent("Opacité du fond", part + "Opacity"),
+            range("Flou du fond", part + "Blur", 0, 24, 1, "px"),
+          )
+        : "") +
+      pair(
+        range("Taille du texte", part + "Font", 9, 18, 1, "px"),
+        bare || style === "Pilule" ? "" : range("Rayon des coins", part + "Radius", 0, 64, 1, "px"),
+      ) +
+      (bare ? "" : toggle("Pochette", part + "Artwork")) +
+      pair(toggle("Libellé", part + "Label"), toggle("Artiste", part + "Artist")) +
+      custom(part) +
+      preview(part)
+    );
+  };
+  return (
+    '<div class="broadcast-list">' +
+    broadcastCard(
+      "progress",
+      "Progression",
+      "Barre de progression",
+      pair(field("Style", "progressStyle"), field("Durée", "timeLabel")) +
+        pair(range("Épaisseur", "progressThickness", 1, 8, 1, "px"), percent("Opacité", "progressOpacity")) +
+        percent("Opacité du rail", "progressTrack") +
+        (cfg.timeLabel === "Sans durée" ? "" : range("Taille du temps", "progressTextSize", 8, 18, 1, "px")) +
+        toggle("Extrémités arrondies", "progressRound") +
+        custom("progress") +
+        transitionPair("progress") +
+        preview("progress"),
+    ) +
+    broadcastCard(
+      "qr",
+      "Code QR",
+      "Partager le morceau",
+      pair(field("Emplacement", "qrPlace"), field("Pendant l’affichage", "qrIdle")) +
+        pair(seconds("Afficher après", "qrDelay", 0, 300), seconds("Durée d’affichage", "qrFor", 1, 120)) +
+        transitionPair("qr") +
+        (cfg.qrPlace === "Pochette" && currentCover() !== "Aucune"
+          ? ""
+          : range("Taille du code", "qrSize", 50, 100, 1, "%") +
+            ([...lateralQR, ...verticalQR].includes(cfg.qrPlace)
+              ? gap("qr")
+              : pair(range("Flou du fond", "qrBlur", 0, 24, 1, "px"), percent("Assombrissement", "qrDim")))) +
+        preview("qr"),
+    ) +
+    broadcastCard(
+      "queue",
+      "File d’attente",
+      "Prochain morceau",
+      banner("queue") +
+        noteStudio(
+          "Spotify doit autoriser la lecture de la file d’attente. Seul un titre confirmé apparaît.",
+        ) +
+        (frame.queueStatus === "scope" ? noteStudio("Autorisation manquante") : "") +
+        (frame.account && frame.queueStatus !== "ready" && frame.queueStatus !== "empty"
+          ? button("Autoriser avec Spotify", "studio-authorize", "music-note")
+          : ""),
+    ) +
+    broadcastCard(
+      "history",
+      "Historique",
+      "Trois derniers titres",
+      banner("history") + noteStudio("Les pochettes restent en mémoire pendant la session."),
+    ) +
+    broadcastCard(
+      "economy",
+      "Performances",
+      "Mode économique",
+      noteStudio("Limite les effets et privilégie un seul décodage vidéo."),
+    ) +
+    "</div>"
+  );
+}
+const undoPositions = [],
+  redoPositions = [];
+function widgetPosition() {
+  return cfg.positions[cfg.layout]?.widget || {};
+}
+function anchorControls() {
+  const pos = widgetPosition();
+  return section(
+    "Point d’ancrage",
+    button(
+      picking ? "Annuler" : "Choisir dans l’aperçu",
+      "studio-anchor",
+      picking ? "xmark" : "layout-sidebar",
+    ) +
+      pair(
+        range("Horizontal", "_anchorX", 0, 100, 1, "%", pos.anchorX ?? 50),
+        range("Vertical", "_anchorY", 0, 100, 1, "%", pos.anchorY ?? 50),
+      ) +
+      noteStudio(
+        "Placez le point en haut au centre pour déployer un bandeau vers le bas sans déplacer le lecteur.",
+      ),
+  );
+}
+function placementControls() {
+  const pos = cfg.positions[cfg.layout]?.[partId("_target")] || {};
   return (
     section(
-      "Progression",
-      toggle("Barre de progression", "progress") +
-        dependent(
-          "progress",
-          cfg.progress,
-          field("Style", "progressStyle") +
-            range("Épaisseur", "progressThickness", 1, 8, 1, "px") +
-            toggle("Extrémités arrondies", "progressRound") +
-            field("Durée", "timeLabel") +
-            transitionPair("progress"),
-        ),
+      "Placement",
+      studioField("Élément", "_target") +
+        pair(
+          range("Horizontal", "_x", -600, 600, 1, "px", pos.x ?? 0),
+          range("Vertical", "_y", -400, 400, 1, "px", pos.y ?? 0),
+        ) +
+        range("Échelle", "_scale", 25, 200, 1, "%", pos.scale ?? 100) +
+        toggle("Magnétisme", "snap") +
+        dependent("snap", cfg.snap, range("Grille", "grid", 1, 32, 1, "px")) +
+        pair(button("Annuler", "studio-undo"), button("Rétablir", "studio-redo")),
     ) +
+    anchorControls() +
     section(
-      "Code QR",
-      toggle("Partager le morceau", "qr") +
-        dependent(
-          "qr",
-          cfg.qr,
-          field("Emplacement", "qrPlace") +
-            seconds("Afficher après", "qrDelay", 0, 300) +
-            seconds("Durée d’affichage", "qrFor", 1, 120) +
-            transitionPair("qr") +
-            field("Pendant l’affichage", "qrIdle") +
-            button("Aperçu OBS", "studio-qr", "media-play"),
-        ),
-    ) +
-    section(
-      "File d’attente",
-      toggle("Prochain morceau", "queue") +
-        dependent(
-          "queue",
-          cfg.queue,
-          field("Apparence", "queueStyle") +
-            transitionPair("queue") +
-            seconds("Dernières secondes", "queueFor", 3) +
-            noteStudio(
-              "Spotify doit autoriser la lecture de la file d’attente. Seul un titre confirmé apparaît.",
-            ) +
-            (frame.queueStatus === "scope" ? noteStudio("Autorisation manquante") : "") +
-            (frame.account && frame.queueStatus !== "ready" && frame.queueStatus !== "empty"
-              ? button("Autoriser avec Spotify", "studio-authorize", "music-note")
-              : "") +
-            button("Aperçu OBS", "studio-queue", "media-play"),
-        ),
-    ) +
-    section(
-      "Historique",
-      toggle("Trois derniers titres", "history") +
-        dependent(
-          "history",
-          cfg.history,
-          field("Apparence", "historyStyle") +
-            transitionPair("history") +
-            noteStudio("Les pochettes restent en mémoire pendant la session.") +
-            seconds("Afficher après", "historyDelay", 0, 120) +
-            seconds("Durée par titre", "historyFor", 2, 20) +
-            button("Aperçu OBS", "studio-history", "media-play"),
-        ),
-    ) +
-    section(
-      "Performances",
-      toggle("Mode économique", "economy") +
-        noteStudio("Limite les effets et privilégie un seul décodage vidéo."),
+      "Variante",
+      noteStudio("Faites glisser un élément dans l’aperçu. Chaque variante conserve son placement.") +
+        button("Réinitialiser la variante", "studio-clearPositions"),
     )
   );
 }
-
-const undoPositions = [],
-  redoPositions = [];
-function placementControls() {
-  const pos = cfg.positions[cfg.layout]?.[partId("_target")] || {};
-  return section(
-    "Placement",
-    noteStudio("Faites glisser un élément dans l’aperçu. Chaque variante conserve son placement.") +
-      studioField("Élément", "_target") +
-      range("Horizontal", "_x", -600, 600, 1, "px", pos.x ?? 0) +
-      range("Vertical", "_y", -400, 400, 1, "px", pos.y ?? 0) +
-      range("Échelle", "_scale", 25, 200, 1, "%", pos.scale ?? 100) +
-      toggle("Magnétisme", "snap") +
-      dependent("snap", cfg.snap, range("Grille", "grid", 1, 32, 1, "px")) +
-      pair(button("Annuler", "studio-undo"), button("Rétablir", "studio-redo")) +
-      button("Réinitialiser la variante", "studio-clearPositions"),
-  );
+let picking = null;
+function anchorPoint(stage, root, x, y) {
+  let marker = stage.querySelector(".anchor-marker");
+  if (!marker) {
+    marker = document.createElement("i");
+    marker.className = "anchor-marker";
+    marker.setAttribute("aria-hidden", "true");
+    stage.append(marker);
+  }
+  const rect = root.getBoundingClientRect(),
+    box = stage.getBoundingClientRect();
+  const angle = cfg.layout === "Polaroïd" ? -Math.PI / 60 : 0;
+  const scale = parseFloat(getComputedStyle(root).scale) || 1;
+  const w = root.offsetWidth * scale,
+    h = root.offsetHeight * scale;
+  const cx = rect.left + rect.width / 2,
+    cy = rect.top + rect.height / 2;
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle);
+  if (x != null && w && h) {
+    const percent = (n) => {
+      const v = Math.max(0, Math.min(100, Math.round(50 + 100 * n)));
+      return cfg.snap && Math.abs(v - Math.round(v / 50) * 50) <= 3 ? Math.round(v / 50) * 50 : v;
+    };
+    picking.anchorX = percent(((x - cx) * cos + (y - cy) * sin) / w);
+    picking.anchorY = percent(((y - cy) * cos - (x - cx) * sin) / h);
+  }
+  const pos = picking || widgetPosition();
+  if (picking) syncAnchorInputs(picking);
+  const dx = ((pos.anchorX ?? 50) / 100 - 0.5) * w,
+    dy = ((pos.anchorY ?? 50) / 100 - 0.5) * h;
+  marker.style.left = cx - box.left - stage.clientLeft + dx * cos - dy * sin + "px";
+  marker.style.top = cy - box.top - stage.clientTop + dx * sin + dy * cos + "px";
 }
+function syncAnchorInputs(pos) {
+  for (const key of ["anchorX", "anchorY"]) {
+    const value = pos[key] ?? 50,
+      range = $("#range-_" + key);
+    range.value = value;
+    range.style.setProperty("--fill", value + "%");
+    $('[data-number="_' + key + '"]').value = value;
+  }
+}
+function togglePicker(commit = false) {
+  if (picking) {
+    const patch = picking;
+    picking = null;
+    if (commit) savePosition(patch, true, "widget");
+  } else {
+    const pos = widgetPosition();
+    picking = { anchorX: pos.anchorX ?? 50, anchorY: pos.anchorY ?? 50 };
+    localStudio._target = partNames.widget;
+  }
+  updateControls();
+  paint();
+  $('[data-act="studio-anchor"]').focus({ preventScroll: true });
+  if (picking) $(".music-stage").scrollIntoView({ block: "nearest" });
+}
+document.addEventListener("keydown", (e) => {
+  if (!picking || menu || e.target.matches("input")) return;
+  if (e.key === "Escape" || e.key === "Enter") {
+    e.preventDefault();
+    togglePicker(e.key === "Enter");
+    return;
+  }
+  if (!e.key.startsWith("Arrow")) return;
+  e.preventDefault();
+  const k = ["ArrowLeft", "ArrowRight"].includes(e.key) ? "anchorX" : "anchorY";
+  picking[k] = Math.max(
+    0,
+    Math.min(100, picking[k] + (["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1) * (e.shiftKey ? 10 : 1)),
+  );
+  updateGuides();
+});
 function rememberPlacement() {
   undoPositions.push(cfg.positions);
   if (undoPositions.length > 40) undoPositions.shift();
   redoPositions.length = 0;
 }
-function savePosition(patch, remember) {
+function savePosition(patch, remember, id = partId("_target")) {
   if (remember) rememberPlacement();
-  const id = partId("_target");
   const parts = cfg.positions[cfg.layout] || {};
   change("positions", { ...cfg.positions, [cfg.layout]: { ...parts, [id]: { ...parts[id], ...patch } } });
 }
 function studioChange(key, value, rebuild) {
+  if (key === "_anchorX" || key === "_anchorY") {
+    savePosition({ [key.slice(1)]: value }, true, "widget");
+    return;
+  }
   if (key in localStudio) {
     localStudio[key] = value;
     if (key === "_part" && motionPart() in auxiliary && motionPhase() === "change")
@@ -317,24 +564,56 @@ function updateGuides() {
   if (!stage) return;
   for (const n of stage.querySelectorAll(".moving-part")) n.classList.remove("moving-part");
   stage.classList.toggle("snapping", tab === "Placement" && cfg.snap);
-  if (tab !== "Placement") return;
+  stage.classList.toggle("picking", !!picking);
+  if (tab !== "Placement") {
+    stage.querySelector(".anchor-marker")?.remove();
+    return;
+  }
   const root = stage.querySelector(".music-widget");
-  const unit = root.offsetWidth / parseFloat(getComputedStyle(root).getPropertyValue("--w"));
+  const unit = placementUnit(root, partId("_target") === "widget");
   stage.style.setProperty("--snap-step", Math.max(1, cfg.grid * unit) + "px");
-  root.querySelector(studioParts[partId("_target")])?.classList.add("moving-part");
+  const target = partId("_target");
+  (target === "widget" ? root : root.querySelector(studioParts[target]))?.classList.add("moving-part");
+  anchorPoint(stage, root);
+}
+function placementUnit(root, whole) {
+  const style = getComputedStyle(root);
+  const design =
+    root.dataset.layout === "minimal"
+      ? parseFloat(style.height) / 58
+      : parseFloat(style.width) / parseFloat(style.getPropertyValue("--w"));
+  return design * (whole ? 1 : parseFloat(style.scale) || 1);
 }
 let dragging, placementQR;
 document.addEventListener("pointerdown", (e) => {
   const stage = e.target.closest(".music-stage.placing");
+  if (!stage && picking && !e.target.closest('[data-act="studio-anchor"]')) {
+    picking = null;
+    updateGuides();
+    syncAnchorInputs(widgetPosition());
+    const button = $('[data-act="studio-anchor"]');
+    if (button) button.innerHTML = icon("layout-sidebar") + esc(tr("Choisir dans l’aperçu"));
+  }
   if (!stage || e.button !== 0) return;
   const root = stage.querySelector(".music-widget");
-  const part =
-    Object.keys(studioParts).find((k) => k !== "panel" && e.target.closest(studioParts[k])) ||
-    (e.target.closest(".mw-info") ? "panel" : partId("_target"));
+  if (picking) {
+    anchorPoint(stage, root, e.clientX, e.clientY);
+    e.preventDefault();
+    togglePicker(true);
+    return;
+  }
+  if (!e.target.closest(".music-widget")) return;
+  const selected = partId("_target");
+  const whole = selected === "widget";
+  const part = whole
+    ? selected
+    : Object.keys(studioParts).find(
+        (k) => k !== "panel" && k !== "progress" && e.target.closest(studioParts[k]),
+      ) || selected;
   localStudio._target = partNames[part];
-  const unit = root.offsetWidth / parseFloat(getComputedStyle(root).getPropertyValue("--w"));
-  const rect = root.getBoundingClientRect(),
-    box = root.querySelector(studioParts[part]).getBoundingClientRect();
+  const unit = placementUnit(root, whole);
+  const rect = (whole ? root.parentElement : root).getBoundingClientRect(),
+    box = (whole ? root : root.querySelector(studioParts[part])).getBoundingClientRect();
   const pos = cfg.positions[cfg.layout]?.[part] || {};
   dragging = {
     stage,
@@ -346,7 +625,7 @@ document.addEventListener("pointerdown", (e) => {
     x: e.clientX,
     y: e.clientY,
     pos,
-    angle: cfg.layout === "Polaroïd" ? Math.PI / 60 : 0,
+    angle: !whole && cfg.layout === "Polaroïd" ? Math.PI / 60 : 0,
     centerX: (rect.left + rect.right - box.left - box.right) / 2 / unit + (pos.x || 0),
     centerY: (rect.top + rect.bottom - box.top - box.bottom) / 2 / unit + (pos.y || 0),
   };
@@ -355,6 +634,11 @@ document.addEventListener("pointerdown", (e) => {
   e.preventDefault();
 });
 document.addEventListener("pointermove", (e) => {
+  if (picking) {
+    const stage = e.target.closest(".music-stage.placing");
+    if (stage) anchorPoint(stage, stage.querySelector(".music-widget"), e.clientX, e.clientY);
+    return;
+  }
   if (!dragging) return;
   const d = dragging,
     dx = e.clientX - d.x,
@@ -374,6 +658,7 @@ document.addEventListener("pointermove", (e) => {
       if (dragging !== d) return;
       const positions = cfg.positions[d.layout] || {};
       positionStudio(d.root, { ...positions, [d.part]: { ...d.pos, ...d.patch } });
+      anchorPoint(d.stage, d.root);
     });
   for (const [k, v] of Object.entries({ x, y })) {
     const input = $("#range-_" + k);
@@ -602,6 +887,7 @@ function bindStudioKey(key) {
 async function studioClick(action) {
   const i = Number(action.match(/\d+$/)?.[0]);
   const kind = action.replace(/\d+$/, "");
+  if (kind === "anchor") return togglePicker();
   if (kind === "select") return studioPost({ action: kind, id: frame.profiles[i].id });
   if (
     ["create", "delete", "rename", "duplicate", "savePreset", "renamePreset", "deletePreset"].includes(kind)
@@ -703,9 +989,8 @@ async function studioClick(action) {
 
 async function replayTransition(key) {
   if (key in phases) return testMotion(key);
-  if (key === "qrPlace" || key === "qrIdle") return previewLayer("qr");
-  if (key === "historyStyle") return previewLayer("history");
-  if (key === "queueStyle") return previewLayer("queue");
+  // An open card already renders the selected style live. Only replay on
+  // explicit animation choices so editing a position never hides the sample.
   const part = Object.keys(auxiliary).find((k) => key === k + "Enter" || key === k + "Exit");
   if (part) return previewLayer(part, key.endsWith("Exit"));
 }
@@ -717,6 +1002,7 @@ async function previewLayer(part, exitOnly = false) {
   const root = $(".music-stage .music-widget");
   const base = {
     ...frame,
+    label: part === "queue" ? tr("À suivre") : tr("Précédemment"),
     mode: "full",
     visible: true,
     play: "playing",

@@ -1,4 +1,7 @@
-const colorLabels = { minimalText: 'Couleur du texte', color: 'Teinte personnalisée' };
+const colorLabels = {
+  progressColor: 'Couleur de la progression',
+  queueColor: 'Couleur du fond', historyColor: 'Couleur du fond',
+  queueText: 'Couleur du texte', historyText: 'Couleur du texte', minimalText: 'Couleur du texte', color: 'Teinte personnalisée' };
 const colorPresets = [
   ['Blanc', '#ffffff'], ['Gris clair', '#b6b6bf'], ['Noir', '#171719'],
   ['Lavande', '#bbadff'], ['Menthe', '#93dfbf'], ['Ambre', '#f4c38b']

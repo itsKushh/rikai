@@ -270,12 +270,36 @@ def exercise(browser, music, server):
     wait_until(second, "widgetInstances.get(document.querySelector('.music-widget')).effects.size === 0")
     assert second.locator(".mw-departing").count() == 0
     tab("Diffusion")
+
+    def expand(part):
+        head = editor.locator(f'[data-expand="{part}"]')
+        head.click()
+        expect(head).to_have_attribute("aria-expanded", "true")
+        editor.wait_for_timeout(360)
+
+    expect(editor.locator(".broadcast-body[inert]")).to_have_count(5)
+    expect(editor.locator(".mw-brand svg path")).to_have_count(1)
     check("progress")
+    expand("progress")
     choose("timeLabel", "Les deux")
     check("qr")
+    expand("qr")
     number("qrFor", 60)
     check("history")
+    expand("history")
     check("queue")
+    expand("queue")
+    choose("queueStyle", "Intégré")
+    choose("queuePlace", "Droite")
+    choose("queueEnter", "Depuis le widget")
+    number("queueOpacity", 64)
+    expect(editor.locator(".mw-suggestion")).to_have_attribute("data-side", "Droite")
+    expect(editor.locator(".mw-suggestion")).to_have_css("--banner-alpha", "0.64")
+    choose("queuePlace", "En dessous")
+    editor.locator('[data-expand="queue"]').click()
+    expect(editor.locator("#broadcast-queue")).to_have_attribute("inert", "")
+    expand("queue")
+    expect(editor.locator('[data-number="queueOpacity"]')).to_have_value("64")
     expect(second.locator(".mw-qr img")).to_be_visible()
     expect(second.locator(".mw-progress b")).to_contain_text("/")
     second.wait_for_timeout(600)
@@ -286,6 +310,27 @@ def exercise(browser, music, server):
         expect(editor.locator(".mw-qr" if kind == "qr" else ".mw-suggestion")).to_be_visible()
     tab("Placement")
     wait_until(editor, "!testing")
+    expect(editor.locator('[data-choice="_target"]')).to_have_text("Widget entier")
+    action("anchor")
+    rect = editor.locator(".music-widget").bounding_box()
+    editor.mouse.click(rect["x"] + rect["width"] / 2, rect["y"] + 1)
+    wait_until(editor, "!saving && !patches.size")
+    widget = music.settings["positions"]["Spotify Glass"]["widget"]
+    assert widget == {"anchorX": 50, "anchorY": 0}, widget
+    action("anchor")
+    editor.keyboard.press("Escape")
+    assert not editor.evaluate("!!picking")
+    # Dragging the cover with the default selection moves the entire group.
+    cover = editor.locator(".mw-cover").bounding_box()
+    editor.mouse.move(cover["x"] + 12, cover["y"] + 24)
+    editor.mouse.down()
+    editor.mouse.move(cover["x"] + 28, cover["y"] + 24, steps=4)
+    editor.mouse.up()
+    wait_until(editor, "!saving && !patches.size")
+    pos = music.settings["positions"]["Spotify Glass"]
+    assert abs(pos["widget"]["x"] - 16) <= 1 and "cover" not in pos, pos
+    number("_x", 0)
+    choose("_target", "Pochette")
     number("_x", 12)
     box = editor.locator(".mw-cover").bounding_box()
     scene = editor.locator(".music-widget").bounding_box()
@@ -319,6 +364,8 @@ def exercise(browser, music, server):
         for name in editor.evaluate("Object.keys(tabIcons)"):
             tab(name)
             assert editor.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, name)
+            assert editor.evaluate("""()=>[...document.querySelectorAll('.btn,.square,.choice')].every(
+                el=>!el.offsetWidth || el.offsetHeight<=28)"""), (width, name)
     advance(8)
     expect(obs.locator(".mw-title strong")).to_have_text("Track 8")
     # Verify all 18 compositions, both proportional scaling and oversize sources.
@@ -342,6 +389,24 @@ def exercise(browser, music, server):
             const r=root.querySelector('.mw-title').getBoundingClientRect();
             if (!(b.width>0 && b.height>0 && r.width>0 && r.height>0 && b.left>=0 && b.right<=innerWidth &&
                   b.top>=0 && b.bottom<=innerHeight)) invalid.push([layout,b.toJSON()]);
+            const sample={title:"Next",artist:"Musician",art:"/asset/cover1.jpg"};
+            for (const [queuePlace,axis,anchor] of [["Gauche","x",100],["Droite","x",0],
+                   ["En dessous","y",0],["Au-dessus","y",100]]) {
+              const draw=next=>widgetView(root,{cfg:{...cfg,economy:true,queue:true,queuePlace,queueStyle:"Intégré",
+                  positions:{widget:{anchorX:anchor,anchorY:anchor}}},track:sample,next,instant:true,play:"playing",visible:true});
+              draw(null);
+              const still=root.getBoundingClientRect()[axis];
+              draw(sample);
+              const banner=root.querySelector(".mw-suggestion");
+              const q=banner.getBoundingClientRect();
+              const player=root.getBoundingClientRect();
+              if(Math.abs(player[axis]-still)>1 || !q.width || !q.height ||
+                 q.left<0 || q.right>innerWidth || q.top<0 || q.bottom>innerHeight)
+                 invalid.push([layout,queuePlace,still,player[axis],q.toJSON()]);
+              if(layout==="Spotify Glass" && queuePlace==="En dessous" &&
+                (parseFloat(getComputedStyle(banner.querySelector(".mw-banner-bg")).top)>=0 || Math.abs(q.top-player.bottom)>1))
+                invalid.push([layout,"seam"]);
+            }
             for (const qrPlace of ["Gauche","Droite","Au-dessus","En dessous","Informations","Widget entier","Pochette"]){
               widgetView(root,{cfg:{...cfg,qrPlace,economy:true},qr,track:{title:"Title",artist:"Artist"},play:"playing",visible:true});
               widgetInstances.get(root).fit();

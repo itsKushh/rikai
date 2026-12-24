@@ -4,13 +4,118 @@
 // smaller existing sources by scaling the composed player as a single unit.
 const lateralQR = ["Gauche", "Droite"],
   verticalQR = ["Au-dessus", "En dessous"];
+const overlays = ["Informations", "Carte"];
+function bannerGeometry(cfg, part) {
+  const style = cfg[part + "Style"] || "Bandeau";
+  const place = overlays.includes(style) ? "" : cfg[part + "Place"] || "En dessous";
+  const gap = style === "Intégré" ? 0 : (cfg[part + "Gap"] ?? 5);
+  const font = cfg[part + "Font"] ?? 12;
+  const size = lateralQR.includes(place)
+    ? (cfg[part + "Width"] ?? 196)
+    : style === "Affiche compacte"
+      ? Math.max(56, font * 4 + 8)
+      : Math.max(36, font * 2 + 8);
+  return { style, place, size, gap };
+}
 function sourceDimensions(cfg) {
   let [w, h] = widgetLayouts[cfg.layout].canvas.match(/\d+/g).map(Number);
-  if (cfg.qr && lateralQR.includes(cfg.qrPlace)) w += h + 8;
-  if (cfg.qr && verticalQR.includes(cfg.qrPlace)) h += w + 8;
-  if (cfg.qr && ["Informations", "Widget entier"].includes(cfg.qrPlace)) h = Math.max(h, 180);
-  if ((cfg.history || cfg.queue) && !(cfg.qr && verticalQR.includes(cfg.qrPlace))) h += 64;
-  return w + " × " + h + " px";
+  const pos = cfg.positions?.[cfg.layout]?.widget || {};
+  const { dx, dy, extra } = reserve(
+    { ...cfg, cover: cfg.covers?.[cfg.layout] ?? defaultCovers[cfg.layout] },
+    w,
+    h,
+    1,
+  );
+  const zoom = (pos.scale ?? 100) / 100;
+  const margin = cfg.layout === "Polaroïd" ? Math.max(dx, dy) * 0.12 : 0;
+  return (
+    [
+      [w, dx, pos.x],
+      [h, dy + extra, pos.y],
+    ]
+      .map(([size, d, offset]) =>
+        Math.ceil(size * Math.max(1, zoom) + d * zoom + 2 * Math.abs(offset || 0) + margin),
+      )
+      .join(" × ") + " px"
+  );
+}
+// The history, queue and QR share one time slot. Reserve the largest span
+// on each axis, even while the layer is off screen, to prevent scale jumps.
+function reserve(cfg, w, h, unit, active = "", qr = "") {
+  let dx = 0,
+    dy = 0;
+  for (const part of ["queue", "history"]) {
+    if (!cfg[part] && active !== part) continue;
+    const { size, gap, place } = bannerGeometry(cfg, part);
+    const span = (size + gap) * unit;
+    if (lateralQR.includes(place)) dx = Math.max(dx, span);
+    if (verticalQR.includes(place)) dy = Math.max(dy, span);
+  }
+  const place =
+    qr || (cfg.qr && (cfg.cover === "Aucune" && cfg.qrPlace === "Pochette" ? "Informations" : cfg.qrPlace));
+  const gap = (cfg.qrGap ?? 8) * unit;
+  const size = (cfg.qrSize ?? 100) / 100;
+  if (lateralQR.includes(place)) dx = Math.max(dx, h * size + gap);
+  if (verticalQR.includes(place)) dy = Math.max(dy, w * size + gap);
+  const overlay = place === "Widget entier" ? 152 : place === "Informations" ? 116 : 0;
+  return { dx, dy, extra: Math.max(0, overlay * size - h) };
+}
+function setWidgetPlacement(root, pos) {
+  const view = widgetInstances.get(root);
+  if (!view) return;
+  const prev = view.widget;
+  view.widget = pos;
+  if (["x", "y", "scale", "anchorX", "anchorY"].some((k) => prev?.[k] !== pos?.[k])) view.fit?.();
+}
+function fitDock(root, view) {
+  if (!view.dock) return;
+  const { cfg, qr, part } = view.dock;
+  const area = root.parentElement;
+  const style = getComputedStyle(root);
+  const w = parseFloat(style.width),
+    h = parseFloat(style.height);
+  if (!area || !w || !h || !area.clientWidth || !area.clientHeight) return;
+  const unit =
+    root.dataset.layout === "minimal" ? h / 58 : w / (parseFloat(style.getPropertyValue("--w")) || 410);
+  root.style.setProperty("--actual-width", w + "px");
+  root.style.setProperty("--actual-height", h + "px");
+  const pos = view.widget || {};
+  const { dx, dy, extra } = reserve(cfg, w, h, unit, part, qr);
+  const tilted = root.dataset.layout === "polaroid";
+  const pad = tilted ? Math.max(28 * unit, 0.12 * Math.max(h + dy, w + dx)) : 0;
+  const scale = Math.min(
+    (pos.scale ?? 100) / 100,
+    area.clientWidth / (w + dx + pad),
+    area.clientHeight / (h + dy + extra + pad),
+  );
+  const modeScale = parseFloat(style.getPropertyValue("--mode-scale")) || 1;
+  const card = part ? bannerGeometry(cfg, part) : null;
+  const place = qr || card?.place;
+  const extent = qr
+    ? ((lateralQR.includes(qr) ? h : w) * (cfg.qrSize ?? 100)) / 100 + (cfg.qrGap ?? 8) * unit
+    : card
+      ? (card.size + card.gap) * unit
+      : 0;
+  // Keep the selected fraction of the assembled box stationary. Intersect
+  // the available margins for the resting and fully extended states.
+  function axis(available, base, span, anchor, offset, negative, positive) {
+    const a = (anchor ?? 50) / 100;
+    const free = (available - (base + pad) * scale) / 2;
+    const center = Math.min(
+      free - (1 - a) * span * scale,
+      Math.max(-free + a * span * scale, (offset || 0) * unit),
+    );
+    const pin = (a - 0.5) * base * scale * (1 - modeScale);
+    return (
+      center + pin + (place === negative ? 1 - a : place === positive ? -a : 0) * extent * scale * modeScale
+    );
+  }
+  const centered = tilted || ["compact", "paused", "mini"].includes(root.dataset.mode);
+  const x = axis(area.clientWidth, w, dx, pos.anchorX, pos.x, "Gauche", "Droite");
+  const y = axis(area.clientHeight, h + extra, dy, pos.anchorY, pos.y, "Au-dessus", "En dessous");
+  root.style.setProperty("--fit-scale", scale);
+  root.style.setProperty("--shift-x", x + (centered ? 0 : (w * (1 - scale)) / 2) + "px");
+  root.style.setProperty("--shift-y", y + "px");
 }
 function mountLayers(root, view) {
   view.slots = {};
@@ -28,38 +133,7 @@ function mountLayers(root, view) {
     "beforeend",
     '<span class="mw-outline"><svg aria-hidden="true"><rect pathLength="1"/><rect pathLength="1"/></svg></span>',
   );
-  view.fit = () => {
-    if (!view.dock) return;
-    const { place, card } = view.dock;
-    const w = root.offsetWidth,
-      h = root.offsetHeight;
-    const unit = w / (parseFloat(getComputedStyle(root).getPropertyValue("--w")) || 410);
-    const area = root.parentElement;
-    if (!area || !w || !h) return;
-    root.style.setProperty("--actual-width", w + "px");
-    root.style.setProperty("--actual-height", h + "px");
-    const horizontal = lateralQR.includes(place),
-      vertical = verticalQR.includes(place);
-    const overlay = ["Informations", "Widget entier"].includes(place);
-    const gap = (root.dataset.layout === "polaroid" ? 20 : 8) * unit;
-    const dw = horizontal ? h + gap : 0;
-    const dh = vertical ? w + gap : card ? (card === "Affiche compacte" ? 62 : 42) * unit : 0;
-    const tall = overlay ? Math.max(h, place === "Informations" ? 116 : 152) : h;
-    const padding =
-      root.dataset.layout === "polaroid" ? Math.max(28 * unit, 0.09 * Math.max(h + dh, w + dw)) : 0;
-    const scale = Math.min(
-      1,
-      area.clientWidth / (w + dw + padding),
-      area.clientHeight / (tall + dh + padding),
-    );
-    const centered = ["compact", "paused", "mini"].includes(root.dataset.mode);
-    const x = (place === "Gauche" ? 1 : -1) * dw * 0.5 * scale + (centered ? 0 : w * (1 - scale) * 0.5);
-    const y = (place === "Au-dessus" ? 1 : -1) * dh * 0.5 * scale;
-    root.style.setProperty("--fit-scale", scale);
-    root.style.setProperty("--shift-x", x + "px");
-    root.style.setProperty("--shift-y", y + "px");
-    root.style.setProperty("--qr-gap", gap + "px");
-  };
+  view.fit = () => fitDock(root, view);
   view.fitObserver = new ResizeObserver(view.fit);
   view.fitObserver.observe(root);
   view.fitObserver.observe(root.parentElement);
@@ -78,25 +152,118 @@ function disposeLayers(view) {
   }
 }
 function fitExtras(root, view) {
-  const qr = view.slots.qr,
-    card = view.slots.card;
+  const { qr, card } = view.slots;
   const place = qr.el.hidden ? "" : qr.el.dataset.place;
-  const style = card.el.hidden ? "" : card.el.dataset.style;
-  const below = style && !["Informations", "Carte"].includes(style) ? style : "";
+  const part = card.el.hidden ? "" : card.part;
   root.dataset.place = place;
-  root.dataset.suggestion = style;
+  root.dataset.suggestion = part ? card.el.dataset.style : "";
   root.dataset.qr = String(!qr.el.hidden);
-  const mode = root.dataset.mode;
-  if (view.dock?.place === place && view.dock?.card === below && view.dock?.mode === mode) return;
-  view.dock = { place, card: below, mode };
+  const cfg = view.layerConfig;
+  const key = [
+    cfg.layout,
+    root.dataset.cover,
+    root.dataset.mode,
+    place,
+    part,
+    cfg.qr,
+    cfg.qrPlace,
+    cfg.qrGap,
+    cfg.qrSize,
+    ...["queue", "history"].flatMap((p) => [cfg[p], ...Object.values(bannerGeometry(cfg, p))]),
+  ].join("|");
+  if (view.dock?.key === key) return;
+  view.dock = { cfg, qr: place, part, key };
   view.fit();
+}
+function bannerAppearanceKey(cfg, part) {
+  return ["Color", "Custom", "Text", "Font", "Artwork", "Label", "Artist", "Opacity", "Blur", "Radius"]
+    .map((k) => cfg[part + k])
+    .join("|");
+}
+function styleBanner(card, cfg, part) {
+  const { style, place, size, gap } = bannerGeometry(cfg, part);
+  const appearance = [part, style, place, size, gap, bannerAppearanceKey(cfg, part), cfg.economy].join("|");
+  if (card.appearance === appearance) return;
+  card.appearance = appearance;
+  card.dataset.style = style;
+  card.dataset.side = place;
+  card.dataset.part = part;
+  const px = (n) => "calc(" + n + " * var(--u))";
+  const custom = cfg[part + "Custom"];
+  const radius = cfg[part + "Radius"] ?? 9;
+  const shadow = cfg.economy ? 0 : (cfg[part + "Blur"] ?? 0);
+  const props = {
+    span: px(size),
+    space: px(gap),
+    curve: px(radius),
+    text: px(cfg[part + "Font"] ?? 12),
+    alpha: (cfg[part + "Opacity"] ?? 100) / 100,
+    blur: px(shadow),
+    base: custom ? cfg[part + "Color"] : "var(--mw-bg)",
+    ink: custom ? cfg[part + "Text"] : "var(--mw-fg)",
+  };
+  for (const [k, v] of Object.entries(props)) card.style.setProperty("--banner-" + k, v);
+  card.dataset.blur = String(shadow > 0);
+  for (const [key, sel] of [
+    ["Artwork", "img"],
+    ["Label", "small"],
+    ["Artist", "span"],
+  ])
+    card.querySelector(sel).hidden =
+      cfg[part + key] === false || (sel === "img" && !card.querySelector(sel).hasAttribute("src"));
 }
 function layerAnimation(el, cfg, part, phase, unit, start) {
   const style = cfg[motionSelector(phase, part)] || "Fondu";
   if (style === "Aucune") return;
   const m = motionSettings(cfg, phase, part);
   const out = phase === "exit";
-  const { frames } = motionFrames(el.closest(".music-widget"), cfg, style, m, part, 0, unit, out, false);
+  const place = el.dataset.side;
+  const side = { "En dessous": [0, 1], "Au-dessus": [0, -1], Gauche: [-1, 0], Droite: [1, 0] }[place];
+  let frames;
+  if (style === "Depuis le widget" && side) {
+    // Slide from behind the player. A clipping edge travels with the layer
+    // so the content never peeks through transparent covers and round corners.
+    const extra = bannerGeometry(cfg, part).gap * unit;
+    const span = side[0] ? el.offsetWidth : el.offsetHeight;
+    const distance = ((span + extra) * ((m.distance ?? 24) / 24) * (m.intensity ?? 100)) / 100;
+    const transform = (n) => "translate(" + side.map((v) => -v * distance * n + "px").join(",") + ")";
+    const clip = {
+      "En dessous": "100% 0 0 0",
+      "Au-dessus": "0 0 100% 0",
+      Gauche: "0 100% 0 0",
+      Droite: "0 0 0 100%",
+    }[place];
+    frames = [
+      {
+        opacity: 0,
+        transform: transform(1),
+        clipPath: "inset(" + clip + ")",
+        filter: "blur(" + (cfg.economy ? 0 : m.blur * unit) + "px)",
+      },
+      {
+        opacity: 1,
+        transform: transform(0),
+        clipPath: "inset(-100% -100% -100% -100%)",
+        filter: "blur(0px)",
+      },
+    ];
+    if (m.bounce)
+      frames.splice(1, 0, { ...frames[1], offset: 0.78, transform: transform(-m.bounce * 0.001) });
+  } else {
+    if (side && (!m.direction || m.direction === "Auto"))
+      m.direction = { "En dessous": "Bas", "Au-dessus": "Haut", Gauche: "Gauche", Droite: "Droite" }[place];
+    frames = motionFrames(
+      el.closest(".music-widget"),
+      cfg,
+      style === "Depuis le widget" ? "Fondu" : style,
+      m,
+      part,
+      0,
+      unit,
+      out,
+      false,
+    ).frames;
+  }
   if (start) frames[out ? frames.length - 1 : 0] = start;
   return el.animate(out ? exitFrames(frames) : frames, {
     duration: m.duration,
@@ -155,8 +322,8 @@ function present(root, view, slot, part, key, frame, reduced, update) {
         el.querySelector("img").replaceWith(new Image());
         for (const item of el.querySelectorAll("small,strong,span")) item.textContent = "";
       }
-      if (el.matches(".mw-qr")) el.firstElementChild.removeAttribute("src");
-      fitExtras(root, view);
+      if (el.matches(".mw-qr")) el.querySelector("img").removeAttribute("src");
+      if (slot.part !== "progress") fitExtras(root, view);
     }
   };
   const effect =
@@ -180,12 +347,12 @@ function drawExtras(root, view, frame, reduced) {
   const qr = visible && frame.qr;
   const suggestion = visible && !qr && (frame.next || frame.history);
   const part = frame.next ? "queue" : "history";
-  const style = cfg[part + "Style"] || "Bandeau";
+  const { style, place: side } = bannerGeometry(cfg, part);
   const key = suggestion
-    ? JSON.stringify([part, style, suggestion.title, suggestion.artist, suggestion.art, frame.label])
+    ? JSON.stringify([part, style, side, suggestion.title, suggestion.artist, suggestion.art, frame.label])
     : "";
+  const unchanged = key && view.slots.card.key === key;
   present(root, view, view.slots.card, part, key, frame, reduced, (card) => {
-    card.dataset.style = style;
     const art = widgetArt(suggestion.art);
     const cached = view.historyImages.get(art);
     const img = cached || new Image();
@@ -196,7 +363,10 @@ function drawExtras(root, view, frame, reduced) {
     card.querySelector("small").textContent = frame.label || (part === "queue" ? "À suivre" : "Précédemment");
     card.querySelector("strong").textContent = suggestion.title;
     card.querySelector("span").textContent = suggestion.artist;
+    card.appearance = null;
+    styleBanner(card, cfg, part);
   });
+  if (unchanged) styleBanner(view.slots.card.el, cfg, part);
   const place =
     cfg.qrPlace === "Pochette" && root.dataset.cover === "Aucune"
       ? "Informations"
@@ -204,8 +374,12 @@ function drawExtras(root, view, frame, reduced) {
   const slot = view.slots.qr;
   present(root, view, slot, "qr", qr ? place + qr : "", frame, reduced, (box) => {
     box.dataset.place = place;
-    box.firstElementChild.src = qr;
+    box.querySelector("img").src = qr;
   });
+  root.style.setProperty("--qr-gap", "calc(" + (cfg.qrGap ?? 8) + " * var(--u))");
+  root.style.setProperty("--qr-scale", place === "Pochette" ? 1 : (cfg.qrSize ?? 100) / 100);
+  root.style.setProperty("--qr-blur", "calc(" + (cfg.qrBlur ?? 6) + " * var(--u))");
+  root.style.setProperty("--qr-light", 1 - (cfg.qrDim ?? 25) / 100);
   slot.el.dataset.idle = cfg.economy || reduced ? "Fixe" : cfg.qrIdle;
   const mask = qr ? place : "";
   if (root.dataset.mask !== mask) {
@@ -249,6 +423,10 @@ function drawProgress(root, view, frame, reduced) {
   view.playhead = null;
   if (!key) return;
   bar.style.setProperty("--weight", cfg.progressThickness ?? 3);
+  bar.style.setProperty("--progress-opacity", (cfg.progressOpacity ?? 100) / 100);
+  bar.style.setProperty("--progress-track", (cfg.progressTrack ?? 20) + "%");
+  bar.style.setProperty("--progress-text", cfg.progressTextSize ?? 10);
+  bar.style.color = cfg.progressCustom ? cfg.progressColor : "";
   bar.dataset.round = String(cfg.progressRound !== false);
   const ring = type.startsWith("Contour");
   const vertical = type === "Verticale";

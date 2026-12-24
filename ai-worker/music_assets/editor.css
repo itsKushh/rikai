@@ -123,8 +123,8 @@ select {
     opacity 0.18s var(--ease);
 }
 .ic {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
   display: inline-block;
   background: currentcolor;
   mask: var(--art) center/contain no-repeat;
@@ -139,7 +139,7 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   line-height: 1.3;
   font-weight: 510;
   border: 0px;
@@ -152,9 +152,10 @@ select {
     linear-gradient(var(--control), var(--control)) padding-box,
     linear-gradient(#ffffff29, #ffffff09) border-box;
   box-shadow: var(--shadow);
-  border-radius: 12px;
-  padding: 0px 13px;
-  min-height: 35px;
+  border-radius: 11px;
+  padding: 3px 9px;
+  min-height: 28px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .btn:hover:not(:disabled) {
@@ -198,8 +199,8 @@ select {
   color: var(--text);
 }
 .square {
-  width: 35px;
-  height: 35px;
+  width: 28px;
+  height: 28px;
   padding: 0px;
 }
 .hidden,
@@ -313,16 +314,16 @@ select,
   border-radius: 10px;
   background: var(--base);
   width: 100%;
-  min-height: 37px;
-  padding: 7px 10px;
-  font-size: 13px;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
   color: var(--text);
 }
 .choice {
   background: var(--control);
   justify-content: space-between;
   box-shadow: var(--shadow);
-  font-size: 13px;
+  border-radius: 11px;
 }
 .choice .ic {
   width: 13px;
@@ -354,10 +355,11 @@ select,
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 8px 9px;
+  padding: 3px 9px;
+  min-height: 28px;
   color: var(--text);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 12px;
 }
 .popover button:hover,
 .popover button:focus-visible {
@@ -732,10 +734,6 @@ textarea::placeholder {
 .music-preview-foot small {
   display: block;
 }
-.music-preview-foot .quiet {
-  height: 31px;
-  width: 31px;
-}
 .music-source {
   margin-top: 12px;
   padding: 15px 16px;
@@ -746,10 +744,6 @@ textarea::placeholder {
 }
 .music-source h3 {
   font-size: 13px;
-}
-.music-source .btn {
-  min-height: 32px;
-  font-size: 12px;
 }
 .music-bg-picker {
   display: flex;
@@ -786,12 +780,9 @@ textarea::placeholder {
 }
 .motion-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 35px;
+  grid-template-columns: minmax(0, 1fr) 28px;
   align-items: end;
   gap: 7px;
-}
-.music-controls .motion-row .square {
-  height: 37px;
 }
 .music-sample {
   display: flex;
