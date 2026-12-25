@@ -274,6 +274,7 @@ class Profile:
     sequence: int = 0
     last_preset: str = ""
     canvas_switch: dict = field(default_factory=dict)
+    source_until: float = 0
     manual: bool | None = None
     recalled: float = -1e9
     qr: bool = False
@@ -284,7 +285,7 @@ class Profile:
         c = self.settings
         return self.visible and (c["background"] == "Canvas" or c["covers"].get(c["layout"]) == "Canvas")
 
-    def plan(self, now, play, elapsed, total, paused, resumed, event):
+    def plan(self, now, play, elapsed, total, paused, resumed, event, *, queue_ready, history_count, can_share):
         c = self.settings
         deadlines = []
         running = play == "playing"
@@ -331,19 +332,28 @@ class Profile:
                 visible, mode = True, "mini"
             if self.manual is True or recalled:
                 visible, mode = True, "full"
-            if visible and running and (mode != "mini" or (c["adaptive"] and not c["keepMini"])):
-                self.next_up = bool(c["queue"] and total and not before(total - c["queueFor"]))
-                self.qr = c["qr"] and not before(c["qrDelay"]) and before(c["qrDelay"] + c["qrFor"])
-                history_start = c["historyDelay"]
-                if c["qr"] and c["qrDelay"] < history_start + 3 * c["historyFor"]:
-                    history_start = max(history_start, c["qrDelay"] + c["qrFor"])
-                if c["history"] and not before(history_start):
-                    index = int((elapsed - history_start) // c["historyFor"])
-                    if index < 3:
-                        self.history_index = index
-                        before(history_start + (index + 1) * c["historyFor"])
-                if self.qr or self.next_up or self.history_index >= 0:
-                    mode = "full"
+            # Schedule confirmed items even while the base widget is between
+            # appearances. The final announcement owns the last seconds.
+            if running and self.manual is not False and (not total or elapsed < total):
+                self.next_up = bool(c["queue"] and queue_ready and total and not before(total - c["queueFor"]))
+                share = c["qr"] and can_share
+                # A QR alone still follows the profile's normal visibility.
+                can_show_qr = visible and (mode != "mini" or (c["adaptive"] and not c["keepMini"]))
+                self.qr = (not self.next_up and share and can_show_qr and not before(c["qrDelay"])
+                           and before(c["qrDelay"] + c["qrFor"]))
+                if c["history"] and history_count and not self.next_up:
+                    start = c["historyDelay"]
+                    if share and c["qrDelay"] < start + history_count * c["historyFor"]:
+                        start = max(start, c["qrDelay"] + c["qrFor"])
+                    if not before(start):
+                        index = int((elapsed - start) // c["historyFor"])
+                        if index < history_count:
+                            self.history_index = index
+                            before(start + (index + 1) * c["historyFor"])
+                if self.next_up or self.history_index >= 0 or self.qr:
+                    visible, mode = True, "full"
+                    if total:
+                        before(total)
         if self.manual is False:
             visible = False
         if visible != self.visible:

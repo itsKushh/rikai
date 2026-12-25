@@ -208,6 +208,106 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(m.snapshot(-1, False).get("next"))
         self.assertEqual(m.queue_status, "scope")
 
+    def test_source_activity_is_private_temporary_and_per_profile(self):
+        m = self.m
+        first = m.read_key
+        self.assertFalse(m.snapshot(-1, True)["sourceConnected"])
+        self.assertIsNone(m.snapshot(-1, False, "invalid"))
+        obs = m.snapshot(-1, False, first)
+        self.assertNotIn("sourceConnected", obs)
+        self.assertNotIn("historyCount", obs)
+        self.assertTrue(m.snapshot(-1, True)["sourceConnected"])
+        self.now += 12
+        self.assertEqual(m.snapshot(-1, False, first)["rev"], obs["rev"])
+        self.now += 7
+        self.assertTrue(m.snapshot(-1, True)["sourceConnected"])
+        self.action("duplicate", name="Live")
+        self.assertFalse(m.snapshot(-1, True)["sourceConnected"])
+        self.assertNotIn("source_until", (self.folder / "widget.json").read_text())
+        m.snapshot(-1, False, m.read_key)
+        self.now += 19
+        self.assertFalse(m.snapshot(-1, True)["sourceConnected"])
+
+    def test_last_ten_seconds_own_the_slot_even_over_qr(self):
+        m = self.m
+        m.change(dict(queue=True, queueFor=10, qr=True, qrDelay=225, qrFor=30))
+        self.play(1, 229)
+        token = m.update_queue(m.identity)
+        m.update_queue(m.identity, token, dict(title="Next"), "ready")
+        self.assertNotIn("next", m.snapshot(-1, False))
+        self.assertIn("qr", m.snapshot(-1, False))
+        self.now += 1
+        frame = m.snapshot(-1, False)
+        self.assertNotIn("qr", frame)
+        self.assertTrue(frame["visible"])
+        self.assertEqual(frame["mode"], "full")
+        self.assertEqual(frame["next"]["title"], "Next")
+        m.change(dict(onlyChange=True, keepMini=True))
+        self.assertEqual(m.snapshot(-1, False)["mode"], "full")
+        self.assertIn("next", m.snapshot(-1, False))
+        self.now += 10
+        self.assertNotIn("next", m.snapshot(-1, False))
+        self.assertEqual(m.snapshot(-1, False)["mode"], "mini")
+
+    def test_late_queue_and_history_wake_only_with_data(self):
+        m = self.m
+        m.change(dict(queue=True, queueFor=10, history=True, historyDelay=10, historyFor=3,
+                      onlyChange=True, showFor=5))
+        self.play(1, 11)
+        self.assertFalse(m.visible)
+        self.play(2, 9)
+        self.assertFalse(m.visible)
+        self.now += 1
+        self.assertEqual(m.snapshot(-1, False)["history"]["title"], "Title 1")
+        self.assertTrue(m.visible)
+        self.now += 3
+        self.assertFalse(m.snapshot(-1, False)["visible"])
+        self.play(2, 231)
+        self.assertFalse(m.visible)
+        token = m.update_queue(m.identity)
+        m.update_queue(m.identity, token, None, "empty")
+        self.assertFalse(m.visible)
+        m.update_queue(m.identity, token, dict(title="Late"), "ready")
+        self.assertEqual(m.snapshot(-1, False)["next"]["title"], "Late")
+        self.play(2, 233, "paused")
+        self.assertNotIn("next", m.snapshot(-1, False))
+        self.play(2, 233)
+        self.assertTrue(m.visible)
+        self.play(2, 100)
+        self.assertFalse(m.visible)
+        self.play(2, 231)
+        m.shortcut("toggle")
+        self.assertFalse(m.visible)
+        self.assertNotIn("next", m.snapshot(-1, False))
+        self.play(3, 232)
+        self.assertIsNone(m.next_track)
+        self.assertNotEqual(m.queue_status, "ready")
+
+    def test_queue_requires_the_current_recording_and_survives_relinking(self):
+        m = self.m
+        self.play(1, 235)
+        m.change(dict(queue=True))
+        sp = m.spotify
+        response = Mock(status_code=200, ok=True)
+        sp.http = Mock()
+        sp.http.get.return_value.__enter__ = Mock(return_value=response)
+        sp.http.get.return_value.__exit__ = Mock(return_value=False)
+        token = m.update_queue(m.identity)
+        for current, valid in [
+            (dict(id="1"*22), True),
+            (dict(uri="spotify:track:"+"2"*22), False),
+            (dict(uri="spotify:track:"+"2"*22, linked_from=dict(id="1"*22)), True),
+            (None, False),
+        ]:
+            response.json.return_value = dict(currently_playing=current, queue=[dict(type="track", name="Next")])
+            sp.read_queue(sp.generation, "access", m.identity, token)
+            self.assertEqual("next" in m.snapshot(-1, False), valid)
+        response.status_code = 403
+        sp.read_queue(sp.generation, "access", m.identity, token)
+        m.change(dict(queue=False))
+        m.change(dict(queue=True))
+        self.assertEqual(m.snapshot(-1, True)["queueStatus"], "scope")
+
     def test_adaptive_periodic_and_manual(self):
         m = self.m
         m.change(dict(adaptive=True, compactAt=8, miniAt=30))

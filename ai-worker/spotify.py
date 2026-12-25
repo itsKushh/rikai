@@ -16,6 +16,12 @@ TOKEN = "https://accounts.spotify.com/api/token"
 PLAYER = "https://api.spotify.com/v1/me/player/currently-playing"
 PROFILE = "https://api.spotify.com/v1/me"
 SCOPE = "user-read-currently-playing user-read-private"
+QUEUE_SCOPE = "user-read-playback-state"
+AUTH_TIMEOUT = 600
+
+
+def track_uri(item):
+    return item.get("uri") or ("spotify:track:" + (item.get("id") or ""))
 
 
 class Spotify:
@@ -28,6 +34,8 @@ class Spotify:
         self.generation = 0
         self.art_colors = {}
         self.queue = self.queue_token = self.new_session = None
+        self.queue_access = None
+        self.login_attempt = 0
         self.queue_due = self.queue_backoff = 0
         self.queue_busy = False
         self.recheck = None
@@ -44,12 +52,15 @@ class Spotify:
         digest = hashlib.sha256(verifier.encode()).digest()
         challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
         with self.lock:
-            self.pending = (state, verifier, client, redirect, time.monotonic() + 600)
+            self.login_attempt += 1
+            self.pending = (state, verifier, client, redirect, time.monotonic() + AUTH_TIMEOUT, queue)
+            if queue and self.queue_access:
+                self.queue_access("pending")
         return "https://accounts.spotify.com/authorize?" + urlencode(
             dict(
                 client_id=client,
                 response_type="code",
-                scope=SCOPE + (" user-read-playback-state" if queue else ""),
+                scope=SCOPE + (" " + QUEUE_SCOPE if queue else ""),
                 redirect_uri=redirect,
                 code_challenge_method="S256",
                 code_challenge=challenge,
@@ -57,18 +68,37 @@ class Spotify:
             )
         )
 
+    def cancel_login(self, attempt):
+        with self.lock:
+            if attempt != self.login_attempt:
+                return
+            if self.pending and self.pending[5] and self.queue_access:
+                self.queue_access("failed")
+            self.pending = None
+
     def callback(self, query):
         with self.lock:
             pending = self.pending
             nonce = query.get("state", "")
             if (
                 not pending
-                or pending[4] < time.monotonic()
                 or not hmac.compare_digest(nonce.encode(), pending[0].encode())
             ):
                 raise ValueError("Retour Spotify expiré ou non reconnu")
             self.pending = None
-            generation = self.generation
+            generation, attempt = self.generation, self.login_attempt
+        try:
+            if pending[4] < time.monotonic():
+                raise ValueError("Retour Spotify expiré ou non reconnu")
+            return self.exchange(query, pending, generation, attempt)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            with self.lock:
+                if (pending[5] and self.queue_access and generation == self.generation
+                        and attempt == self.login_attempt):
+                    self.queue_access("failed")
+            raise
+
+    def exchange(self, query, pending, generation, attempt):
         if not query.get("code") or query.get("error"):
             self.status("Connexion Spotify annulée", None)
             raise ValueError("Connexion Spotify annulée")
@@ -88,8 +118,16 @@ class Spotify:
                 raise ValueError("Connexion Spotify refusée")
             data = r.json()
         with self.lock:
-            if generation != self.generation:
+            if generation != self.generation or attempt != self.login_attempt:
                 raise ValueError("Connexion Spotify annulée")
+            # A browser redirect alone is not evidence that the extra scope
+            # was granted. Some token responses omit scope, so check the API.
+            permission = ""
+            if pending[5]:
+                scope = data.get("scope")
+                if scope is not None and QUEUE_SCOPE not in scope.split():
+                    raise ValueError("Autorisation manquante")
+                permission = "granted" if scope else "verifying"
             access, refresh = data["access_token"], data["refresh_token"]
             self.vault(pending[2], refresh)
             self.client, self.refresh, self.access = pending[2], refresh, access
@@ -102,7 +140,10 @@ class Spotify:
             if self.new_session:
                 self.new_session()
             self.status("", True)
+            if self.queue_access:
+                self.queue_access(permission)
             self.wake.set()
+            return permission
 
     def disconnect(self, message=""):
         with self.lock:
@@ -136,26 +177,34 @@ class Spotify:
                 self.profile_due = retry
                 self.profile(name)
 
-    def read_queue(self, generation, access, identity, token):
+    def read_queue(self, generation, access, identity, token, linked=None):
         # Queue is a hint. Never announce a track for a different playback or account.
-        next_track, status, delay = None, "error", 15
+        next_track, status, delay = None, "error", 4
         try:
             with self.http.get(PROFILE + "/player/queue", headers={"Authorization": "Bearer " + access},
                                timeout=(3, 5)) as r:
-                if r.status_code == 403:
+                if r.status_code == 401:
+                    status, delay = "expired", 2
+                elif r.status_code == 403:
                     status, delay = "scope", float("inf")
                 elif r.status_code == 429:
                     status, delay = "limited", retry_after(r, 60)
                 elif r.ok:
                     payload = r.json()
-                    if (payload.get("currently_playing") or {}).get("uri") == identity:
-                        status = "empty"
+                    current = payload.get("currently_playing") or {}
+                    # Accept only exact Spotify IDs or Spotify's regional alias.
+                    playing = {identity}
+                    if linked:
+                        playing.add("spotify:track:" + linked)
+                    if playing.intersection((track_uri(current), track_uri(current.get("linked_from") or {}))):
+                        status, delay = "empty", 5
                         item = (payload.get("queue") or [None])[0]
                         if item and item.get("type") == "track" and item.get("name"):
                             images = (item.get("album") or {}).get("images") or []
-                            next_track = dict(title=item["name"], artist=", ".join(a["name"] for a in item["artists"]),
-                                              art=images[-1]["url"] if images else "")
-                            status = "ready"
+                            artists = ", ".join(a["name"] for a in item.get("artists") or [] if a.get("name"))
+                            next_track = dict(title=item["name"], artist=artists,
+                                              art=images[-1].get("url", "") if images else "")
+                            status, delay = "ready", 8
                     else:
                         delay = 2
         except (requests.RequestException, OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -164,9 +213,11 @@ class Spotify:
             self.queue_busy = False
             if generation != self.generation:
                 return
+            if status == "expired" and self.access == access:
+                self.access = ""
             self.queue_due = time.monotonic() + delay
-            if status in ("scope", "limited"):
-                self.queue_backoff = self.queue_due
+            # Bound traffic on rapid skips, and respect Spotify's longer limits.
+            self.queue_backoff = self.queue_due if status in ("scope", "limited") else time.monotonic() + 2
             self.queue(identity, token, next_track, status)
 
     def poll(self):
@@ -205,6 +256,9 @@ class Spotify:
                         self.refresh = data["refresh_token"]
                     self.access = access = data["access_token"]
                     self.expires = time.monotonic() + data["expires_in"] - 30
+                    if self.queue_access and isinstance(data.get("scope"), str):
+                        self.queue_access("granted" if QUEUE_SCOPE in data["scope"].split() else "missing",
+                                          refreshed=True)
         with self.http.get(
             PLAYER,
             headers={"Authorization": "Bearer " + access},
@@ -253,12 +307,13 @@ class Spotify:
                 identity = item.get("uri") or item.get("id") or item.get("name", "")
                 artists = [a["name"] for a in item.get("artists", [])]
                 artist = ", ".join(artists)
-                if not item.get("uri") and item.get("type") == "track" and item.get("id"):
-                    identity = "spotify:track:" + item["id"]
+                if item.get("type") == "track" and item.get("id"):
+                    identity = track_uri(item)
                 art_url = art.get("url") or ""
                 play = "playing" if result.get("is_playing") else "paused"
                 progress = max(0, (result.get("progress_ms") or 0) / 1000)
                 tint, palette = self.art_colors.get(art_url, ("#67706c", []))
+                linked = (item.get("linked_from") or {}).get("id")
                 track = {
                     "title": item.get("name") or "",
                     "artist": artist or (item.get("show") or {}).get("name", ""),
@@ -271,7 +326,7 @@ class Spotify:
                         artists[0] if artists else "",
                         (item.get("album") or {}).get("name", ""),
                         item.get("duration_ms"),
-                        (item.get("linked_from") or {}).get("id"),
+                        linked,
                     ),
                 }
                 self.current = (generation, play, identity, track, progress)
@@ -285,7 +340,10 @@ class Spotify:
                     elif token != self.queue_token or time.monotonic() >= self.queue_due:
                         self.queue_token = token
                         self.queue_busy = True
-                        threading.Thread(target=self.read_queue, args=(generation, access, identity, token), daemon=True).start()
+                        threading.Thread(
+                            target=self.read_queue, args=(generation, access, identity, token, linked),
+                            daemon=True,
+                        ).start()
                 if art_url and art_url not in self.art_colors:
                     self.pending_color = art_url
                     if not self.color_running:

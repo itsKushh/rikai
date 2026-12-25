@@ -293,7 +293,7 @@ function createLens(root) {
     gl.uniform2f(locations.focus, (config[name + "X"] ?? 50) / 100, (config[name + "Y"] ?? 50) / 100);
     gl.uniform1f(locations.zoom, (config[name + "Zoom"] ?? 100) / 100);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (animating && !document.hidden) timer = setTimeout(render, 1000 / 24);
+    if (animating && (root.closest(".obs") || !document.hidden)) timer = setTimeout(render, 1000 / 24);
   }
   return {
     update(art, cfg, moving, skin) {

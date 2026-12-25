@@ -472,6 +472,15 @@
   font-weight: 560;
   font-size: 13px;
 }
+.broadcast-head small {
+  margin-left: auto;
+  text-align: right;
+  font-size: 11px;
+  color: var(--muted);
+}
+.broadcast-head small:empty {
+  display: none;
+}
 .broadcast-head .ic {
   color: var(--muted);
   height: 14px;
@@ -517,6 +526,13 @@
   padding-top: 12px;
   border-top: 1px solid var(--edge);
   gap: 10px;
+}
+[data-act="studio-authorize"] {
+  justify-self: start;
+}
+[data-act="studio-authorize"]:disabled {
+  color: var(--muted);
+  opacity: 0.5;
 }
 .broadcast-card .choice,
 .broadcast-card .btn {

@@ -133,8 +133,8 @@ function artControls() {
   return section(
     "Image",
     field("Arrière-plan", "background") +
-      fold("Pochette fixe", "art", filters("art")) +
-      fold("Image du Canvas", "film", filters("film")),
+      fold("Fond avec pochette", "art", filters("art")) +
+      fold("Fond avec Canvas", "film", filters("film")),
   );
 }
 function motionControls() {
@@ -233,8 +233,13 @@ function closeBroadcast() {
   openBroadcast.clear();
   editingLayer = null;
 }
+function showingSample() {
+  if (tab !== "Diffusion" || !editingLayer) return false;
+  const key = editingLayer.part === "queue" ? "next" : editingLayer.part;
+  return !frame[key];
+}
 function layerSample(visual) {
-  if (tab !== "Diffusion" || !editingLayer) return {};
+  if (!showingSample()) return {};
   const { part, mock } = editingLayer;
   visual[part] = true;
   const label = part === "queue" ? tr("À suivre") : tr("Précédemment");
@@ -251,6 +256,51 @@ function layerSample(visual) {
     ...mock,
   };
 }
+const authorizationLabels = {
+  pending: "Autorisation en cours…",
+  verifying: "Vérification de l’accès…",
+  granted: "Accès autorisé",
+  failed: "Échec de l’autorisation · Réessayer",
+  denied: "Accès refusé · Réessayer",
+  missing: "Autoriser avec Spotify",
+};
+let openingAuthorization = false;
+function updateAuthorization() {
+  const button = $('[data-act="studio-authorize"]');
+  if (!button) return;
+  const state = openingAuthorization ? "pending" : frame.queueAccess || "missing";
+  const busy = state === "pending" || state === "verifying";
+  button.hidden = !frame.account || !cfg.queue;
+  button.disabled = busy || state === "granted";
+  button.setAttribute("aria-busy", String(busy));
+  button.setAttribute("aria-live", "polite");
+  const label = tr(authorizationLabels[state]);
+  if (button.textContent !== label) button.textContent = label;
+}
+// Keep the cards mounted when a Spotify request completes, including during
+// slider and keyboard edits. Samples in the stage do not affect these labels.
+function updateBroadcastStatus() {
+  const queue = $('[data-status="queue"]');
+  if (!queue) return;
+  const live = frame.account && ["playing", "paused"].includes(frame.play);
+  const status = {
+    scope: "Autorisation manquante",
+    limited: "Quota Spotify atteint",
+    error: "Nouvelle tentative en cours",
+    expired: "Nouvelle tentative en cours",
+    ready: "Prochain titre confirmé",
+    empty: "Aucun titre à suivre",
+  }[frame.queueStatus];
+  const waiting = !frame.account ? "Connecter Spotify" : "En attente de Spotify";
+  const access = frame.queueAccess;
+  const feedback = access === "missing" ? "Autorisation manquante"
+    : access === "failed" || access === "denied" ? "Autorisation à renouveler"
+    : access === "pending" || access === "verifying" ? authorizationLabels[access] : "";
+  queue.textContent = !cfg.queue ? "" : tr(feedback || (live && status) || waiting);
+  const history = $('[data-status="history"]');
+  history.textContent = !cfg.history ? "" : frame.account ? frame.historyCount + " / 3" : tr(waiting);
+  updateAuthorization();
+}
 function broadcastCard(id, title, label, body) {
   const expanded = openBroadcast.has(id);
   return (
@@ -264,7 +314,9 @@ function broadcastCard(id, title, label, body) {
     icon("chevron-down") +
     "<strong>" +
     esc(tr(title)) +
-    "</strong></button>" +
+    "</strong>" +
+    (["queue", "history"].includes(id) ? '<small data-status="' + id + '" role="status"></small>' : "") +
+    "</button>" +
     toggle(label, id) +
     '</header><div class="broadcast-body" id="broadcast-' +
     id +
@@ -373,14 +425,11 @@ function broadcastControls() {
       "queue",
       "File d’attente",
       "Prochain morceau",
-      banner("queue") +
+      button("Autoriser avec Spotify", "studio-authorize") +
+        banner("queue") +
         noteStudio(
           "Spotify doit autoriser la lecture de la file d’attente. Seul un titre confirmé apparaît.",
-        ) +
-        (frame.queueStatus === "scope" ? noteStudio("Autorisation manquante") : "") +
-        (frame.account && frame.queueStatus !== "ready" && frame.queueStatus !== "empty"
-          ? button("Autoriser avec Spotify", "studio-authorize", "music-note")
-          : ""),
+        ),
     ) +
     broadcastCard(
       "history",
@@ -981,8 +1030,16 @@ async function studioClick(action) {
     return studioPost({ action: "variants", variants: [...variants] });
   }
   if (kind === "authorize") {
-    await finishSettings();
-    return post("login", {});
+    if (openingAuthorization) return;
+    openingAuthorization = true;
+    updateAuthorization();
+    try {
+      await finishSettings();
+      apply(await post("login", { queue: true }));
+    } finally {
+      openingAuthorization = false;
+      updateBroadcastStatus();
+    }
   }
   if (kind in auxiliary) return previewLayer(kind);
 }

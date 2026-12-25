@@ -437,6 +437,96 @@ class MusicTests(unittest.TestCase):
         m.set_play("playing", "old", {"title": "Déjà en lecture"}, 35)
         self.assertFalse(m.visible)
 
+    def test_queue_consent_and_access_are_session_scoped(self):
+        m = self.music
+        m.configure_client("a" * 32)
+        m.status("", True)
+        m.change(dict(queue=True))
+        sp = m.spotify
+
+        def state():
+            return m.snapshot(-1, True)["queueAccess"]
+
+        def begin():
+            url = sp.begin(m.client, "http://127.0.0.1/", queue=True)
+            self.assertEqual(state(), "pending")
+            return dict(code="test", state=parse_qs(urlsplit(url).query)["state"][0])
+
+        self.assertNotIn("queueAccess", m.snapshot(-1, False))
+        old = begin()
+        current = begin()
+        with self.assertRaises(ValueError):
+            sp.callback(old)
+        self.assertEqual(state(), "pending")
+        with self.assertRaises(ValueError):
+            sp.callback(dict(state=current["state"], error="access_denied"))
+        self.assertEqual(state(), "failed")
+        begin()
+        self.now += 601
+        self.assertEqual(state(), "failed")
+        begin()
+        sp.cancel_login(sp.login_attempt)
+        self.assertEqual(state(), "failed")
+        data = dict(access_token="access", refresh_token="refresh", expires_in=3600)
+        with patch.object(sp.http, "post") as post:
+            post.return_value = Response({**data, "scope": "user-read-currently-playing"})
+            with self.assertRaises(ValueError):
+                sp.callback(begin())
+            self.assertEqual(state(), "failed")
+            self.assertFalse(m.connection.exists())
+            post.return_value = Response(data)
+            sp.callback(begin())
+            self.assertEqual(state(), "verifying")
+            m.set_play("playing", "spotify:track:" + "a" * 22, dict(title="Current"))
+            token = m.update_queue(m.identity)
+            m.update_queue(m.identity, token, None, "empty")
+            self.assertEqual(state(), "granted")
+            m.update_queue(m.identity, token, None, "limited")
+            self.assertEqual(state(), "granted")
+            m.update_queue(m.identity, token, None, "scope")
+            self.assertEqual(state(), "denied")
+            post.return_value = Response({**data, "scope": "user-read-playback-state"})
+            sp.callback(begin())
+            self.assertEqual(state(), "granted")
+            m.set_play("idle", "", None)
+            self.assertEqual(state(), "granted")
+            sp.disconnect()
+            self.assertEqual(state(), "")
+
+    def test_spotify_poll_to_obs_without_canvas(self):
+        class Http:
+            def get(self, url, **kwargs):
+                if url == PLAYER:
+                    return Response(dict(
+                        is_playing=True, progress_ms=229000,
+                        item=dict(id="a" * 22, type="track", name="Current", duration_ms=240000,
+                                  linked_from=dict(id="b" * 22)),
+                    ))
+                if url == "https://api.spotify.com/v1/me/player/queue":
+                    return Response(dict(
+                        currently_playing=dict(uri="spotify:track:" + "b" * 22),
+                        queue=[dict(type="track", name="Upcoming", artists=[dict(name="Artist")])],
+                    ))
+                raise AssertionError("Unexpected Spotify request")
+
+        m = self.music
+        m.status("", True)
+        m.change(dict(queue=True, queueFor=10, history=True, historyDelay=0))
+        m.set_play("playing", "spotify:track:" + "c" * 22, dict(title="Previous"))
+        sp = m.spotify
+        sp.http, sp.refresh, sp.access = Http(), "refresh", "access"
+        sp.expires = sp.profile_due = float("inf")
+        self.assertEqual(sp.poll(), 2)
+        with m.cv:
+            self.assertTrue(m.cv.wait_for(lambda: m.queue_status == "ready", timeout=2))
+        self.assertNotIn("next", m.snapshot(-1, False, m.read_key))
+        self.now += 1
+        frame = m.snapshot(-1, False, m.read_key)
+        self.assertEqual(frame["next"]["title"], "Upcoming")
+        self.assertEqual(frame["total"] - frame["elapsed"], 10)
+        self.assertEqual([entry["title"] for entry in m.journal[True]], ["Previous", "Current"])
+        self.assertEqual([item["title"] for item in m.recent], ["Previous"])
+
     def test_pkce_account_refresh_and_quota(self):
         class Http:
             def post(self, url, data, timeout):

@@ -10,6 +10,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+import requests
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -39,6 +43,36 @@ def verify_materials(editor):
           track:{title:"Title",artist:"Artist",art:"/asset/cover1.jpg"}},event);
       }};
     }""")
+    # Apply extreme framing and filters to the background while reusing
+    # exactly the same artwork/video in the foreground.
+    editor.evaluate("""() => {
+      const {render, root} = materialTest;
+      materialTest.draw = (cover, background) => render("Compact", {
+        cover, background, artZoom:230, artX:0, artY:80, artOpacity:0, artBlur:10,
+        filmZoom:250, filmX:90, filmY:20, filmOpacity:25, filmBlur:8,
+      });
+      materialTest.css = (selector) => {
+        const s = getComputedStyle(root.querySelector(selector));
+        return [s.scale, s.filter, s.objectPosition, s.opacity];
+      };
+      materialTest.draw("Pochette","Pochette");
+    }""")
+    normal = ["none", "none", "50% 50%", "1"]
+    assert editor.evaluate('materialTest.css(".mw-label img")') == normal
+    assert editor.evaluate('materialTest.css(".mw-image")[0]') == "2.3"
+    assert editor.evaluate('getComputedStyle(materialTest.root.querySelector(".mw-image")).backgroundSize') == "cover"
+    editor.evaluate('materialTest.draw("Vinyle","Pochette")')
+    wait_until(editor, 'materialTest.css(".mw-turn")[3] === "1"')
+    assert editor.evaluate('materialTest.css(".mw-turn")') == normal
+    editor.evaluate('materialTest.draw("Canvas","Canvas")')
+    wait_until(editor, 'materialTest.css(".mw-label video")[3] === "1"')
+    wait_until(editor, 'materialTest.css(".mw-back video")[3] === "0.25"')
+    assert editor.evaluate('materialTest.css(".mw-label video")') == normal
+    assert editor.evaluate('materialTest.css(".mw-back video")')[:3] == ["2.5", "blur(8px)", "90% 20%"]
+    editor.evaluate('materialTest.draw("Pochette","Canvas")')
+    wait_until(editor, 'materialTest.css(".mw-back video")[3] === "0.25"')
+    wait_until(editor, 'materialTest.css(".mw-label img")[3] === "1"')
+    assert editor.evaluate('materialTest.css(".mw-label img")') == normal
     editor.evaluate("""() => materialTest.render("Dynamic Island", {islandDelay:2})""")
     wait_until(editor, 'materialTest.root.dataset.rest === "true"')
     wait_until(editor, "materialTest.root.clientWidth === 142")
@@ -153,7 +187,12 @@ def exercise(browser, music, server):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_default_timeout(4000)
     editor.goto(origin + "/edit/" + music.edit_key)
-    obs.goto(origin + "/obs/" + music.read_key)
+    expect(editor.locator("#source-status")).to_contain_text("Source non détectée")
+    # Off-screen CEF can report a hidden document even in a visible scene.
+    obs.add_init_script("""window.obsstudio = {};
+        Object.defineProperty(document, 'hidden', {get: () => true});""")
+    obs.goto(origin + "/obs/" + music.read_key + "/")
+    expect(editor.locator("#source-status")).to_contain_text("Source connectée")
     expect(editor.locator(".mw-title strong")).to_have_text("Lisière")
     expect(obs.locator(".music-widget")).to_have_css("opacity", "0")
 
@@ -190,12 +229,14 @@ def exercise(browser, music, server):
     expect(editor.locator(".profile-link")).to_contain_text("Deuxième scène")
     second = browser.new_page()
     second.on("pageerror", lambda e: errors.append(str(e)))
-    second.goto(origin + "/obs/" + music.read_key)
+    expect(editor.locator("#source-status")).to_contain_text("Source non détectée")
+    second.goto(origin + editor.evaluate("frame.source"))
+    expect(editor.locator("#source-status")).to_contain_text("Source connectée")
     action("apply8")
     expect(editor.locator(".music-widget")).to_have_attribute("data-layout", "glass")
     music.status("", True)
 
-    def advance(i):
+    def advance(i, offset=None):
         music.set_play(
             "playing",
             "spotify:track:" + str(i) * 22,
@@ -207,7 +248,7 @@ def exercise(browser, music, server):
                 tint="#544647",
                 _canvas=("Artist", "", 180000, None),
             ),
-            i,
+            i if offset is None else offset,
         )
 
     advance(1)
@@ -305,6 +346,58 @@ def exercise(browser, music, server):
     second.wait_for_timeout(600)
     if os.environ.get("TEST_QR"):
         second.locator(".mw-qr img").screenshot(path=os.environ["TEST_QR"])
+    # Close all samples and exercise the real HTTP source of the selected
+    # profile. Only confirmed data can appear on that page.
+    wait_until(editor, "!saving && !patches.size")
+    for head in reversed(editor.locator('[data-expand][aria-expanded="true"]').all()):
+        head.click()
+    music.change(dict(queueFor=10, onlyChange=True, showFor=4))
+    advance(7, 66)
+    expect(second.locator('.mw-suggestion[data-part="history"] strong')).to_have_text("Track 9")
+    expect(editor.locator('[data-status="history"]')).to_have_text("3 / 3")
+    advance(7, 171)
+    token = music.update_queue(music.identity)
+    music.update_queue(music.identity, token, None, "scope")
+    expect(editor.locator('[data-status="queue"]')).to_have_text("Autorisation manquante")
+    expect(second.locator(".music-widget")).to_have_css("opacity", "0")
+    expand("queue")
+    authorize = editor.locator('[data-act="studio-authorize"]')
+    expect(authorize).to_have_text("Autoriser avec Spotify")
+    with patch("music_service.webbrowser.open", return_value=True) as launch:
+        def request_access():
+            authorize.click()
+            expect(authorize).to_be_disabled()
+            expect(authorize).to_have_text("Autorisation en cours…")
+            query = parse_qs(urlsplit(launch.call_args.args[0]).query)
+            assert "user-read-playback-state" in query["scope"][0].split()
+            return query["state"][0]
+
+        state = request_access()
+        requests.get(origin, params=dict(state=state, error="access_denied"), timeout=3).raise_for_status()
+        expect(authorize).to_have_text("Échec de l’autorisation · Réessayer")
+        expect(authorize).to_be_enabled()
+        state = request_access()
+        with patch.object(music.spotify.http, "post") as token_request, patch.object(music.spotify, "vault"):
+            token_request.return_value.__enter__.return_value.json.return_value = dict(
+                access_token="test", refresh_token="test", expires_in=3600, scope="user-read-playback-state",
+            )
+            requests.get(origin, params=dict(state=state, code="test"), timeout=3).raise_for_status()
+        expect(authorize).to_have_text("Accès autorisé")
+        expect(authorize).to_be_disabled()
+        assert launch.call_count == 2
+    editor.locator('[data-expand="queue"]').click()
+    advance(7, 171)
+    token = music.update_queue(music.identity)
+    music.update_queue(music.identity, token, dict(title="Next", artist="Artist", art=""), "ready")
+    expect(editor.locator('[data-status="queue"]')).to_have_text("Prochain titre confirmé")
+    expect(second.locator(".music-widget")).to_have_css("opacity", "1")
+    expect(second.locator('.mw-suggestion[data-part="queue"] strong')).to_have_text("Next")
+    expect(obs.locator(".mw-suggestion")).not_to_be_visible()
+    music.change(dict(onlyChange=False))
+    advance(9)
+    expect(second.locator(".mw-suggestion")).not_to_be_visible()
+    for part in ("history", "queue", "qr"):
+        expand(part)
     for kind in ("history", "queue", "qr"):
         action(kind)
         expect(editor.locator(".mw-qr" if kind == "qr" else ".mw-suggestion")).to_be_visible()
@@ -448,6 +541,7 @@ def exercise(browser, music, server):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         music = Music(Path(folder))
+        music.configure_client("a" * 32)
         server = Server(music, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))

@@ -341,10 +341,6 @@
   --mw-bg: #060609;
   --sleeve-radius: calc(5 * var(--u));
 }
-.music-widget[data-layout="cinema"] .mw-image {
-  background-size: cover;
-  background-repeat: no-repeat;
-}
 .music-widget[data-layout="cinema"] .mw-info {
   box-shadow: none;
   background: #050508;

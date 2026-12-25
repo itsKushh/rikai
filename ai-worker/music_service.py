@@ -23,7 +23,7 @@ import music_studio as studio
 import music_keys
 
 from parent_pipe import command_lines
-from spotify import Spotify
+from spotify import AUTH_TIMEOUT, Spotify
 
 ASSETS = Path(__file__).with_name("music_assets")
 APP_ASSETS = (
@@ -300,6 +300,7 @@ class Music:
         self.anchor = self.last_sync = clock()
         self.offset = 0
         self.next_track, self.queue_status = None, ""
+        self.queue_access, self.access_until = "", None
         self.queue_generation = 0
         self.queue_requested = False
         language = os.environ.get("RIKAI_MUSIC_LOCALE", "fr")
@@ -379,6 +380,7 @@ class Music:
             self.client, refresh, self.vault, self.set_play, self.status, profile=self.set_profile
         )
         self.spotify.queue = self.update_queue
+        self.spotify.queue_access = self.set_queue_access
         self.spotify.new_session = self.reset_listener
         if refresh:
             self.status("", True)
@@ -472,6 +474,8 @@ class Music:
                 self.queue_status = ""
                 self.recent.clear()
                 self.account = account
+                if not account:
+                    self.queue_access, self.access_until = "", None
                 self.fresh_until = None
                 if account:
                     self.set_play("unknown", "", None)
@@ -537,8 +541,7 @@ class Music:
             if changed or loop:
                 self.started = now - progress
                 self.resumed = -1e9
-                self.next_track = None
-                self.queue_generation += 1
+                self.invalidate_queue()
                 for p in self.profiles:
                     p.recalled = -1e9
             elif self.play == "paused" and play == "playing":
@@ -565,13 +568,17 @@ class Music:
     def schedule(self, event="", target=None):
         now, elapsed = self.clock(), self.elapsed()
         deadlines = []
+        can_share = not self.account or bool(TRACK_URI.fullmatch(self.identity))
         for p in self.profiles:
-            deadlines.extend(p.plan(now, self.play, elapsed, self.total(), self.paused, self.resumed,
-                                    event if target is None or p is target else ""))
+            deadlines.extend(p.plan(
+                now, self.play, elapsed, self.total(), self.paused, self.resumed,
+                event if target is None or p is target else "",
+                queue_ready=not self.account or self.next_track is not None,
+                history_count=len(self.recent), can_share=can_share,
+            ))
         self.deadline = min(deadlines, default=None)
         if self.queue_requested and not self.queue_enabled():
-            self.next_track, self.queue_status = None, ""
-            self.queue_generation += 1
+            self.invalidate_queue()
         self.queue_requested = self.queue_enabled()
         self.sync_canvas()
         self.touch()
@@ -579,19 +586,49 @@ class Music:
     def queue_enabled(self):
         return any(p.settings["queue"] for p in self.profiles)
 
+    def set_queue_access(self, state, *, refreshed=False):
+        with self.cv:
+            # Refreshes from an older token must not finish an open consent flow.
+            if refreshed and self.queue_access in ("pending", "failed", "denied"):
+                return
+            timeout = {"pending": AUTH_TIMEOUT, "verifying": 35}.get(state)
+            self.access_until = self.clock() + timeout if timeout else None
+            if self.queue_access != state:
+                self.queue_access = state
+                self.touch()
+
+    def invalidate_queue(self):
+        self.next_track = None
+        if self.queue_status not in ("scope", "limited"):
+            self.queue_status = ""
+        self.queue_generation += 1
+
     def update_queue(self, identity, token=None, result=None, status=""):
         with self.cv:
+            # Permission and rate limits apply to the session, even if a skip
+            # occurred during the request. Track data remains generation-bound.
+            if status in ("scope", "limited"):
+                if status == "scope" and self.queue_access not in ("pending", "failed"):
+                    self.set_queue_access("denied" if self.queue_access in ("granted", "verifying", "denied")
+                                          else "missing")
+                if self.queue_status != status:
+                    self.next_track, self.queue_status = None, status
+                    self.schedule()
+                return None
             if not self.queue_enabled() or identity != self.identity or not TRACK_URI.fullmatch(identity):
                 return None
             if token is None:
                 # One opt-in permission check, then refresh near the announcement.
                 window = max(p.settings["queueFor"] for p in self.profiles if p.settings["queue"])
-                if self.queue_status and self.total() - self.elapsed() > window + 8:
+                if self.queue_status in ("ready", "empty") and self.total() - self.elapsed() > window + 8:
                     return None
                 return self.queue_generation
+            if token == self.queue_generation and status in ("ready", "empty") and self.queue_access != "pending":
+                self.set_queue_access("granted")
             if token == self.queue_generation and (result, status) != (self.next_track, self.queue_status):
                 self.next_track, self.queue_status = result, status
-                self.touch()
+                # A late response can land inside the announcement window.
+                self.schedule()
 
     def canvas_track_id(self):
         if (
@@ -845,8 +882,22 @@ class Music:
     def snapshot(self, after, editor, source=None):
         limit = self.clock() + 12
         with self.cv:
+            # One lease per profile, renewed by the existing source poll. No
+            # extra heartbeat and no revision churn on every viewer request.
+            if source and not editor:
+                profile = self.source(source)
+                if profile is None:
+                    return None
+                if not profile.source_until:
+                    self.touch()
+                profile.source_until = self.clock() + 18
             while True:
                 now = self.clock()
+                if self.access_until is not None and now >= self.access_until:
+                    self.set_queue_access("failed")
+                if editor and 0 < self.active.source_until <= now:
+                    self.active.source_until = 0
+                    self.touch()
                 if self.fresh_until is not None and now >= self.fresh_until:
                     self.fresh_until = None
                     self.set_play("unknown", "", None)
@@ -854,7 +905,9 @@ class Music:
                     self.schedule()
                 if after != self.rev or now >= limit:
                     break
-                wake_at = min(limit, self.deadline or limit, self.fresh_until or limit)
+                wake_at = min(limit, self.deadline or limit, self.fresh_until or limit, self.access_until or limit)
+                if editor and self.active.source_until:
+                    wake_at = min(wake_at, self.active.source_until)
                 self.cv.wait(max(0.01, wake_at - now))
             p = self.source(source) if source else self.active
             if p is None:
@@ -905,7 +958,8 @@ class Music:
                     profiles=[dict(name=a.name, id=a.id) for a in self.profiles], selected=p.id,
                     presets=list(self.presets), gallery={k: v["layout"] for k, v in studio.PRESETS.items()},
                     keys=self.keys, variants=self.variants, conflicts=self.conflicts, queueStatus=self.queue_status,
-                    settings=cfg,
+                    settings=cfg, sourceConnected=p.source_until > now, queueAccess=self.queue_access,
+                    historyCount=len(self.recent),
                     canvasState=self.canvas_state,
                     account=self.account,
                     journalRevision=self.journal_revision,
@@ -996,13 +1050,17 @@ class Handler(BaseHTTPRequestHandler):
         args = dict((k, v[0]) for k, v in parse_qs(target.query).items())
         if path == "/" and ("code" in args or "error" in args):
             try:
-                music.spotify.callback(args)
-                msg = "Spotify est connecté. Vous pouvez revenir dans Rikai."
-            except (ValueError, KeyError, OSError):
+                permission = music.spotify.callback(args)
+                msg = {
+                    "granted": "Accès à la file d’attente autorisé. Vous pouvez revenir dans Rikai.",
+                    "verifying": "Spotify est connecté. Revenez dans Rikai pour vérifier l’accès à la file d’attente.",
+                }.get(permission, "Spotify est connecté. Vous pouvez revenir dans Rikai.")
+            except (ValueError, KeyError, TypeError, AttributeError, OSError):
                 msg = "Connexion interrompue. Revenez dans Rikai pour réessayer."
             return self.output(200, msg.encode())
         source = path.split("/")[2] if path.startswith("/obs/") else ""
-        if path == "/edit/" + music.edit_key or (path == "/obs/" + source and music.source(source)):
+        overlay = "/obs/" + source
+        if path == "/edit/" + music.edit_key or (path in (overlay, overlay + "/") and music.source(source)):
             page = "editor.html" if path.startswith("/edit/") else "overlay.html"
             return self.output(
                 200, (ASSETS / page).read_bytes().replace(b"__MUSIC_BUILD__", music_build().encode()),
@@ -1128,9 +1186,20 @@ class Handler(BaseHTTPRequestHandler):
                 music.demo(data["action"])
             elif self.path == "/api/login":
                 with music.spotify.lock:
-                    url = music.spotify.begin(music.client, origin + "/", queue=music.queue_enabled())
-                if not webbrowser.open(url):
-                    raise ValueError("Impossible d’ouvrir le navigateur")
+                    with music.cv:
+                        if data.get("queue") and (not music.account or selected != music.active.id
+                                                  or not music.settings["queue"]):
+                            raise ValueError("Réglage invalide")
+                        url = music.spotify.begin(music.client, origin + "/", queue=music.queue_enabled())
+                        attempt = music.spotify.login_attempt
+                try:
+                    if not webbrowser.open(url):
+                        raise ValueError("Impossible d’ouvrir le navigateur")
+                except (ValueError, OSError, webbrowser.Error):
+                    music.spotify.cancel_login(attempt)
+                    raise ValueError("Impossible d’ouvrir le navigateur") from None
+                if data.get("queue"):
+                    return self.send_json(music.snapshot(-1, True))
             elif self.path == "/api/application":
                 music.configure_client(data["client"])
                 return self.send_json(music.snapshot(-1, True))

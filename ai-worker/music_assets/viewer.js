@@ -23,7 +23,11 @@ async function followFrames(endpoint, headers, update, offline, active = () => t
         location.reload();
         return;
       }
-      if (active() && frame.rev !== revision) update(frame, revision < 0);
+      if (controller.signal.aborted || !active()) {
+        revision = -1;
+        continue;
+      }
+      if (frame.rev !== revision) update(frame, revision < 0);
       revision = frame.rev;
     } catch {
       revision = -1;
@@ -37,8 +41,10 @@ if (document.body.classList.contains("obs")) {
   const root = document.querySelector(".music-widget");
   let sequence,
     latest,
-    obsVisible = true;
-  const active = () => obsVisible && !document.hidden;
+    obsVisible;
+  // OBS renders off screen. Its source event takes precedence over CEF's
+  // document visibility, which can remain hidden even in a live scene.
+  const active = () => obsVisible ?? (!!window.obsstudio || !document.hidden);
   function suspend() {
     if (latest) widgetView(root, { ...latest, suspended: true, track: {}, play: "unknown", visible: false });
     latest = null;
@@ -53,7 +59,7 @@ if (document.body.classList.contains("obs")) {
     } else window.dispatchEvent(new Event("music-resume"));
   }
   followFrames(
-    location.pathname + "/state",
+    location.pathname.replace(/\/$/, "") + "/state",
     {},
     (frame, first) => {
       const event = first ? (frame.visible ? "in" : "") : sequence !== frame.sequence ? frame.event : "";
@@ -66,7 +72,9 @@ if (document.body.classList.contains("obs")) {
   );
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("obsSourceVisibleChanged", (event) => {
-    obsVisible = event.detail?.visible !== false;
+    const visible = typeof event.detail === "boolean" ? event.detail : event.detail?.visible;
+    if (typeof visible !== "boolean") return;
+    obsVisible = visible;
     visibility();
   });
 }

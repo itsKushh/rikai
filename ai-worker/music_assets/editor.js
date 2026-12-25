@@ -281,6 +281,7 @@ function controls() {
 function updateControls() {
   const expanded = $$("details[open][data-fold]").map(el=>el.dataset.fold);
   $("#controls").innerHTML = controls();
+  updateBroadcastStatus();
   drawCurve();
   for (const fold of $$("details[data-fold]")) fold.open = expanded.includes(fold.dataset.fold);
   $(".music-stage").classList.toggle("placing",tab === "Placement");
@@ -369,7 +370,7 @@ function layout() {
     esc(tr("Source navigateur OBS")) +
     "</h3><small>" +
     '<button class="link profile-link" data-act="profiles">' + esc(frame.profiles.find(p=>p.id===frame.selected).name) + " " + icon("chevron-down") + "</button>" +
-    "</small></div>" +
+    '</small><small id="source-status" role="status"></small></div>' +
     '<div class="copy-action"><span class="copy-size" aria-hidden="true"></span>' +
     button("Copier l’adresse", "copy", "duplicate") +
     "</div></section></aside></div></section>";
@@ -455,6 +456,13 @@ function paint(event = "", preview = false) {
     ...(document.hidden ? {visible:false,suspended:true} : {}) }, event);
   updateGuides();
   $(".copy-size").textContent = sourceDimensions(cfg);
+  const output = !frame.account ? "Connecter Spotify" : frame.play === "unknown"
+    ? "En attente de Spotify" : !frame.visible ? "Widget masqué" : "";
+  $("#source-status").textContent = [
+    tr(frame.sourceConnected ? "Source connectée" : "Source non détectée"),
+    tr(output),
+  ].filter(Boolean).join(" · ");
+  updateBroadcastStatus();
   const status = tr(
     { playing: "En lecture", paused: "En pause", idle: "Aucune lecture", unknown: "En attente de Spotify" }[
       frame.play
@@ -473,7 +481,7 @@ function paint(event = "", preview = false) {
     ? tr(
         { in: "Entrée", out: "Sortie", change: "Changement de morceau" }[event],
       )
-    : editingLayer
+    : showingSample()
       ? tr("Démonstration") + " · " + tr(auxiliary[editingLayer.part])
       : frame.visible || tab === "Placement" ? "" : tr("Widget masqué");
   const content = frame.account
@@ -505,7 +513,7 @@ document.addEventListener("visibilitychange",()=>{
 function apply(frameNew) {
   if (frameNew.rev <= revision && frame) return;
   frameNew.received = performance.now();
-  const studioChanged = !frame || ["profiles","selected","presets","keys","variants","conflicts","queueStatus"].some(k=>JSON.stringify(frameNew[k])!==JSON.stringify(frame[k]));
+  const studioChanged = !frame || ["profiles","selected","presets","keys","variants","conflicts"].some(k=>JSON.stringify(frameNew[k])!==JSON.stringify(frame[k]));
   if (frame && frame.selected !== frameNew.selected) {
     clearTimeout(replayTimer);
     testing = false;

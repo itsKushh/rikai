@@ -1,23 +1,14 @@
 /* Each composition uses the same design unit in the stage and the browser source. */
-.music-widget .mw-label :is(img, .mw-turn),
+/* The artwork and Canvas controls belong to the background only.
+   The sleeve can display the same asset, including a spinning disc. */
 .music-widget .mw-image {
-  object-position: var(--art-pos);
   background-position: var(--art-pos);
   scale: var(--art-size);
   transform-origin: var(--art-pos);
-  filter: var(--art-fx);
-}
-.music-widget .mw-label img {
-  opacity: var(--art-alpha);
-}
-.music-widget[data-disc="true"] .mw-turn {
-  opacity: var(--art-alpha);
+  filter: var(--art-fx) blur(calc(7 * var(--u)));
 }
 .music-widget[data-disc="true"] .mw-label img:not(.mw-departing) {
   visibility: hidden;
-}
-.music-widget .mw-image {
-  filter: var(--art-fx) blur(calc(7 * var(--u)));
 }
 .music-widget[data-blur="true"] .mw-image {
   opacity: calc(var(--art-alpha) * var(--art-opacity));
@@ -34,6 +25,8 @@
   .mw-image {
   inset: 0;
   background-image: var(--mw-art);
+  background-size: cover;
+  background-repeat: no-repeat;
   filter: var(--art-fx);
   opacity: calc(0.74 * var(--art-alpha));
 }
@@ -51,14 +44,19 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0;
+  transition: opacity 450ms ease;
+}
+.mw-back video {
   object-position: var(--film-pos);
   transform-origin: var(--film-pos);
   scale: var(--film-size);
   filter: var(--film-fx);
-  opacity: 0;
-  transition: opacity 450ms ease;
 }
-.music-widget[data-film="true"] video.mw-film,
+.music-widget[data-film="true"] .mw-label video.mw-film {
+  opacity: 1;
+}
+.music-widget[data-film="true"] .mw-back video.mw-film,
 .mw-back[data-ready="true"] video {
   opacity: var(--film-alpha);
 }
