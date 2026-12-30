@@ -150,6 +150,19 @@ class Studio(ThreadingHTTPServer):
             if upload:
                 upload.unlink(missing_ok=True)
 
+    def reframe(self, key, progress):
+        """Re-run local inference on the normalized clip without re-downloading its source."""
+        folder = self.root / key
+        old = self.library[key]
+        framing = clip_camera.analyze(folder / "video.mp4", old["frames"], progress)
+        progress(1)
+        if framing and framing.get("webcam"):
+            result = dict(old, framing=framing)
+            with self.lock:
+                write_json(folder / "info.json", result)
+                self.library[key] = result
+        return {"framing": framing}
+
     def destination(self):
         self.exports.mkdir(parents=True, exist_ok=True)
         return self.exports / (datetime.now().strftime("Rikai-%Y%m%d-%H%M%S-") + secrets.token_hex(3))
@@ -316,6 +329,11 @@ class Handler(BaseHTTPRequestHandler):
             write_json(s.root / "session.json", value)
         elif op == "cancel":
             s.cancel.set()
+        elif op == "reframe":
+            key = args["id"]
+            if not re.fullmatch(ID, key) or s.library.get(key, {}).get("kind") != "video":
+                raise ValueError("format")
+            s.start_job(lambda cb: s.reframe(key, cb))
         elif op == "transcribe":
             key = args["id"]
             if not s.library[key].get("audio"):

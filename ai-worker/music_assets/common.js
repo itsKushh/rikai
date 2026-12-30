@@ -40,12 +40,12 @@ function field(label, k, value = cfg[k]) {
     "</button></div>"
   );
 }
-function toggle(label, k) {
+function toggle(label, k, checked = cfg[k]) {
   return (
     '<label class="graphics"><input type="checkbox" role="switch" data-check="' +
     k +
     '" ' +
-    (cfg[k] ? "checked " : "") +
+    (checked ? "checked " : "") +
     "><span>" +
     esc(tr(label)) +
     "</span></label>"

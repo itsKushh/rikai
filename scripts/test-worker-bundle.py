@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as folder:
             url = json.loads(proc.stdout.readline())["editor"]
             assert url.startswith("http://127.0.0.1:") and "/clips/" in url
             for name in ("", "common.js", "clips.js", "engine.js", "render.js", "framing.js",
-                         "tools.js", "clips.css", "locales.json", "session",
+                         "tools.js", "crop-editor.js", "clips.css", "locales.json", "session",
                          "media/score_oops/audio.wav", "media/fx_record_scratch/audio.wav"):
                 with urlopen(url + name, timeout=5) as resource:
                     assert resource.status == 200 and resource.read(), name

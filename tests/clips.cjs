@@ -215,3 +215,68 @@ test("All layouts cover the output without spill, including animated insets and 
     assert.ok(Math.abs(mid.x + mid.w / 2 - w / 2) < 0.01);
   }
 });
+
+test("The source box matches the output aspect and leaves the facecam and its label out of the game", () => {
+  const { visibleSource, exclusionsFor, autoCrop } = sandbox.module.exports;
+  const media = {
+    width: 1920,
+    height: 1080,
+    framing: { webcam: true, panel: true, rect: [0.05, 0.39, 0.22, 0.22], avoid: [[0.05, 0.31, 0.25, 0.08]] },
+  };
+  const c = videoClip("in", 120),
+    v = { videoWidth: 1920, videoHeight: 1080 };
+  frameDefaults(c, media);
+  const original = structuredClone(c.camRect);
+  const regions = frameSlots(c, 0, 720, 1280);
+  const [x, y, w, h] = visibleSource(v, c, 0, regions[0]);
+  assert.ok(x > 0.3 && y > 0, "leave the stream alert out, including the space after the text");
+  assert.ok(Math.abs(x + w / 2 - 0.5) < 0.001 && Math.abs(y + h / 2 - 0.5) < 0.001);
+  assert.ok(Math.abs(((w / h) * 1920) / 1080 - regions[0].w / regions[0].h) < 1e-6);
+  const camera = visibleSource(v, c, 0, regions[1]);
+  assert.ok(
+    camera[0] > 0.05 && camera[1] > 0.39 && camera[0] + camera[2] < 0.27 && camera[1] + camera[3] < 0.61,
+  );
+  c.camRect = [0.1, 0.4, 0.12, 0.12];
+  assert.deepEqual([...visibleSource(v, c, 0, regions[0])], [x, y, w, h]);
+  c.camRect = original;
+  put(c, "z", 0, 100);
+  put(c, "z", 60, 200);
+  const zoomed = visibleSource(v, c, 60, regions[0]);
+  assert.ok(Math.abs(zoomed[2] * 2 - w) < 1e-6);
+  assert.ok(Math.abs(zoomed[3] * 2 - h) < 1e-6);
+  for (const ratio of [0.16, 0.315, 0.46, 0.6, 1, 1.77, 3.2]) {
+    for (const rect of [
+      [0, 0, 0.24, 0.33],
+      [0.72, 0.4, 0.27, 0.25],
+      [0.38, 0.76, 0.21, 0.23],
+      [0, 0.21, 0.15, 0.25],
+    ]) {
+      const avoid = exclusionsFor({ webcam: true, rect });
+      const [l, t, w, h] = autoCrop(ratio, avoid);
+      assert.ok(l >= -1e-6 && t >= -1e-6 && l + w <= 1.00001 && t + h <= 1.00001);
+      assert.ok(Math.abs(w / h - ratio) < 1e-6);
+      const [x, y, rw, rh] = rect;
+      assert.ok(l + w <= x || l >= x + rw || t + h <= y || t >= y + rh);
+    }
+  }
+});
+
+test("Changing a layout does not overwrite manual source regions or inspector keys", () => {
+  const { visibleSource } = sandbox.module.exports;
+  const v = { videoWidth: 1280, videoHeight: 720 },
+    c = videoClip("in", 60);
+  frameDefaults(c, {});
+  c.videoRect = [0.22, 0.1, 0.38, 0.77];
+  c.camRect = [0.04, 0.23, 0.13, 0.14];
+  put(c, "camZ", 0, 100);
+  put(c, "camZ", 30, 220);
+  for (const layout of Object.keys(layouts)) {
+    c.layout = layout;
+    for (const slot of frameSlots(c, 15, 1080, 1920)) {
+      const [x, y, w, h] = visibleSource(v, c, 15, slot);
+      const [l, t, rw, rh] = slot.cam ? c.camRect : c.videoRect;
+      assert.ok(x >= l - 1e-6 && y >= t - 1e-6 && x + w <= l + rw + 1e-6 && y + h <= t + rh + 1e-6);
+    }
+  }
+  assert.equal(c.keys.camZ.length, 2);
+});

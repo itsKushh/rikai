@@ -843,18 +843,6 @@ dialog::backdrop {
 #library .widgets canvas {
   background: radial-gradient(ellipse at 50% 25%, #3b3b48, #18181e);
 }
-.regions .btn {
-  flex: 1;
-}
-#sourceCrop {
-  width: 100%;
-  height: auto;
-  flex-shrink: 0;
-  align-self: center;
-  border-radius: 8px;
-  cursor: move;
-  touch-action: none;
-}
 @container (max-width:195px) {
   .tile-grid {
     grid-template-columns: 1fr;
@@ -1089,5 +1077,277 @@ dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
   #progress.waiting i {
     animation: none;
+  }
+}
+
+/* Format uses the full monitor width for the source and final composition. */
+.framing:not(.large) #desk {
+  grid-template-columns: clamp(182px, 23%, 362px) minmax(0, 1fr);
+}
+.framing:not(.frame-settings) #inspector {
+  display: none;
+}
+.framing.frame-settings:not(.large) #desk {
+  grid-template-columns: clamp(182px, 22%, 350px) minmax(0, 1fr) clamp(222px, 21%, 344px);
+}
+.framing #screen {
+  container-type: size;
+}
+.framing #monitor {
+  padding: 0 2px;
+}
+#cropControls {
+  gap: 6px;
+  min-width: 0;
+}
+#cropControls .graphics {
+  font-size: 12px;
+  gap: 6px;
+  margin-inline: 7px;
+  min-width: 0;
+}
+#cropControls .graphics input {
+  flex-shrink: 0;
+}
+#cropControls .graphics span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#cropControls .btn {
+  font-size: 12px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.gameplay {
+  --marker: #48bdff;
+}
+.facecam {
+  --marker: #ffae63;
+}
+#cropControls .btn::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--marker);
+  border-radius: 50%;
+}
+#cropControls [aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--marker) 60%, transparent);
+  background: color-mix(in srgb, var(--marker) 11%, var(--control));
+}
+#cropDimensions {
+  font-size: 11px;
+  margin: 0 4px;
+  white-space: nowrap;
+}
+#sourceView {
+  position: absolute;
+  isolation: isolate;
+  box-shadow: 0 6px 18px #0005;
+}
+#sourceCrop {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: move;
+  touch-action: none;
+}
+#sourceCrop:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 3px;
+}
+.framing #mat::before,
+#sourceView::before {
+  content: attr(data-title);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+  pointer-events: none;
+}
+.crop-box {
+  position: absolute;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1.5px var(--marker),
+    0 0 0 1px #0003;
+}
+.crop-box.current {
+  z-index: 2;
+  box-shadow:
+    inset 0 0 0 2px var(--marker),
+    0 0 0 1px #0004;
+}
+.crop-box span {
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  transform: translate(-50%, -100%);
+  color: #171717;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 18px;
+  border-radius: 5px;
+  padding: 0 6px;
+  background: var(--marker);
+  white-space: nowrap;
+  box-shadow: 0 1px 5px #0004;
+}
+.crop-box.inside span {
+  top: 6px;
+  transform: translate(-50%, 0);
+}
+.crop-box.tiny span {
+  display: none;
+}
+.crop-box i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 2.5px;
+  box-shadow: 0 0 0 1px #10101666;
+  background: var(--marker);
+  top: 50%;
+  left: 50%;
+  opacity: 0;
+  transition: opacity 0.15s var(--ease);
+}
+.crop-box.current i {
+  opacity: 1;
+}
+.crop-box.tiny :is(.w, .e, .n, .s) {
+  opacity: 0;
+}
+.crop-box :is(.nw, .ne, .n) {
+  top: 0;
+}
+.crop-box :is(.sw, .se, .s) {
+  top: 100%;
+}
+.crop-box :is(.nw, .w, .sw) {
+  left: 0;
+}
+.crop-box :is(.ne, .e, .se) {
+  left: 100%;
+}
+#snapX,
+#snapY {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: 4;
+}
+#snapX {
+  width: 1px;
+  border-left: 1px dashed #fff9;
+}
+#snapY {
+  height: 1px;
+  border-top: 1px dashed #fff9;
+}
+#library .layouts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+#library .layouts .tile {
+  position: relative;
+  padding: 3px;
+  gap: 0;
+  overflow: hidden;
+}
+#library .layouts .tile canvas {
+  border-radius: 9px;
+  max-height: clamp(115px, calc(23vh - 74px), 230px);
+  object-fit: contain;
+}
+#library .layouts .tile span {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  right: 3px;
+  background: linear-gradient(transparent, #030305e6);
+  color: #fff;
+  padding: 19px 2px 6px;
+  border-radius: 0 0 9px 9px;
+  font-weight: 550;
+  font-size: 10.5px;
+  white-space: normal;
+  line-height: 1.2;
+}
+#library .layouts .tile[aria-pressed="true"] {
+  border-color: var(--prime);
+  box-shadow: inset 0 0 0 1px var(--prime);
+}
+#library .layouts .tile[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  width: 10px;
+  height: 10px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #27272c;
+  box-shadow: 0 1px 4px #0008;
+}
+#library .region-tools button:first-child {
+  flex: 1;
+}
+@container (max-width:254px) {
+  #library .layouts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:220px) {
+  #library .region-tools button:first-child .ic {
+    display: none;
+  }
+  #library .space {
+    gap: 3px;
+  }
+}
+@container (max-height:214px) {
+  .framing #mat::before,
+  #sourceView::before {
+    display: none;
+  }
+}
+@media (max-width: 1110px) {
+  #cropDimensions {
+    display: none;
+  }
+  .framing.frame-settings:not(.large) #desk {
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 28%, 290px);
+  }
+  .framing.frame-settings #bin {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  #cropControls .graphics span {
+    display: none;
+  }
+  #cropControls .graphics {
+    margin: 0;
+  }
+  #cropControls,
+  #monitor {
+    gap: 3px;
+  }
+  #cropControls .btn {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+  .framing #monitor .gap {
+    flex: 1;
+  }
+}
+@media (max-width: 710px) {
+  .framing #monitor [data-act="guide"] {
+    display: none;
   }
 }

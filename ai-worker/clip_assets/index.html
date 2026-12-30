@@ -20,6 +20,12 @@
       <section class="panel" id="viewer">
         <nav id="monitor"></nav>
         <div id="screen">
+          <div id="sourceView" hidden>
+            <canvas id="sourceCrop" tabindex="0"></canvas>
+            <div class="crop-box gameplay" hidden></div>
+            <div class="crop-box facecam" hidden></div>
+            <i id="snapX" hidden></i><i id="snapY" hidden></i>
+          </div>
           <div id="mat">
             <canvas id="preview"></canvas>
             <div id="handles" hidden><i></i></div>
@@ -51,6 +57,7 @@
     <script src="framing.js"></script>
     <script src="render.js"></script>
     <script src="clips.js"></script>
+    <script src="crop-editor.js"></script>
     <script src="tools.js"></script>
   </body>
 </html>

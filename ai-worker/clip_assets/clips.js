@@ -426,9 +426,9 @@ function header() {
     b("Montage auto", "auto", "sliders-3-vertical") +
     b("Exporter", "export", "download", "btn primary");
   $("#monitor").innerHTML =
-    "<strong>" +
+    '<strong id="monitorTitle">' +
     tr("Aperçu") +
-    '</strong><div class="gap"></div><button class="btn" data-choice="aspect">' +
+    '</strong><nav id="cropControls" hidden></nav><div class="gap"></div><button class="btn" data-choice="aspect">' +
     p.aspect +
     icon("chevron-down") +
     "</button>" +
@@ -469,6 +469,8 @@ function header() {
   hints();
 }
 function resize() {
+  if (document.body.classList.contains("framing") && liveClip()) return sizeStage();
+  $("#mat").style.removeProperty("left");
   const box = $("#screen"),
     scale = Math.min((box.clientWidth - 24) / preview.width, (box.clientHeight - 20) / preview.height);
   $("#mat").style.width = Math.max(1, preview.width * scale) + "px";
@@ -600,10 +602,7 @@ function library() {
   if (!same) panel.scrollTop = 0;
   if (tab === "fx") filterSounds();
   if (tab === "layers") previewWidgets();
-  if (tab === "format") {
-    const crop = $("#sourceCrop");
-    if (crop) crop.onpointerdown = cropDown;
-  }
+  syncStage();
   hints();
 }
 let audition;
@@ -1095,12 +1094,20 @@ async function action(code) {
     return;
   }
   if (busy) return;
+  if (a === "reframe") return reanalyze();
+  if (a === "frameSettings") {
+    document.body.classList.toggle("frame-settings");
+    setInspectorButton();
+    resize();
+    draw();
+    return;
+  }
   if (a === "times") return toggleTimes(arg);
   if (a === "play") return play();
   if (a === "close") return modal.close();
   if (a === "undo") return restore(undo, redo);
   if (a === "redo") return restore(redo, undo);
-  if (["format", "region", "cropFocus", "resetRegion", "allFormats"].includes(a)) return chooseFormat(a, arg);
+  if (["format", "region", "resetRegion", "allFormats"].includes(a)) return chooseFormat(a, arg);
   if (a === "quickMute") return toggleMute(liveClip());
   if (a === "quickSplit") return cutVideo(pos);
   if (a === "quickMark") return action("mark");
@@ -1493,6 +1500,11 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const el = e.target,
     d = el.dataset;
+  if (d.check === "frameSnap") {
+    session.frameSnap = el.checked;
+    dirty();
+    return;
+  }
   if (d.check) {
     remember();
     change(d.check, el.checked);
@@ -1748,6 +1760,9 @@ document.addEventListener("pointermove", (e) => {
         const projection = slotProjection(v, src, t, slot);
         w = slot.w - projection.dw;
         h = slot.h - projection.dh;
+        if (tab === "format" && Math.abs(w) < 0.1 && Math.abs(h) < 0.1) {
+          moveOutput(o, src, t, slot, x - d.x, y - d.y, v);
+        }
         middleX = projection.middleX;
         middleY = projection.middleY;
       }
@@ -1816,7 +1831,10 @@ $("#mat").addEventListener(
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     $("#options").hidden = true;
-    if (!modal.open) document.body.classList.remove("large");
+    if (!modal.open) {
+      document.body.classList.remove("large", "frame-settings");
+      setInspectorButton();
+    }
   }
   if (modal.open || busy || e.target.matches("input,textarea")) return;
   const act = e.ctrlKey
