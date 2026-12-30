@@ -144,8 +144,11 @@ impl Surface {
         let mut init = format!(
             "window.rikaiLocale='{language}';window.rikaiLight={light};window.rikaiKeys={bindings};"
         );
+        use appearance::*;
+        init.push_str(&format!(
+            "window.rikaiProgress={{height:{BAR_HEIGHT},duration:{BAR_DURATION_MS}}};"
+        ));
         if tournament {
-            use appearance::*;
             init.push_str(&format!("window.rikaiNativeForms=true;window.rikaiControls={{height:{CONTROL_HEIGHT},x:{CONTROL_PAD_X},y:{CONTROL_PAD_Y},radius:{CONTROL_RADIUS},text:{CONTROL_TEXT},icon:{CONTROL_ICON},gap:{CONTROL_GAP}}};"));
         }
         let events = tx.clone();
@@ -156,6 +159,7 @@ impl Surface {
             .with_background_color(web_background(light))
             .with_focused(false)
             .with_devtools(false)
+            .with_default_context_menus(false)
             .with_browser_accelerator_keys(false)
             .with_initialization_script(init)
             .with_ipc_handler(move |req| {

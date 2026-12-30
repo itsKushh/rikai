@@ -83,21 +83,13 @@ function scene(ctx, v, c, f, W, H) {
       "%) saturate(" +
       get("saturation") +
       "%)";
-  const z = get("z");
   if (c.layout === "Fit") {
     ctx.save();
     ctx.filter = "blur(" + W * 0.024 + "px) brightness(50%)";
     fill(ctx, v, -0.07 * W, -0.07 * H, W * 1.14, H * 1.14, 50, 50, 100);
     ctx.restore();
-    const r = (Math.min(W / v.videoWidth, H / v.videoHeight) * z) / 100,
-      w = v.videoWidth * r,
-      h = v.videoHeight * r;
-    ctx.drawImage(v, ((W - w) * get("x")) / 100, ((H - h) * get("y")) / 100, w, h);
-  } else {
-    const h = c.layout === "Split" ? Math.round((H * get("split")) / 100) : 0;
-    if (h) fill(ctx, v, 0, 0, W, h, get("camX"), get("camY"), get("camZ"));
-    fill(ctx, v, 0, h, W, H - h, get("x"), get("y"), z);
   }
+  for (const slot of frameSlots(c, f, W, H)) drawSlot(ctx, v, c, f, slot);
   ctx.restore();
 }
 const themes = {
@@ -266,7 +258,7 @@ let audioContext = null,
   playToken = 0;
 function audioItems() {
   return [...spans(p).map(({ c, t }) => ({ ...c, t })), ...p.layers.filter((o) => o.kind === "audio")].filter(
-    (o) => lib[o.src].audio && (o.volume > 0 || o.keys.volume?.length),
+    (o) => lib[o.src].audio,
   );
 }
 async function decodeAudio(context, items) {
@@ -300,10 +292,15 @@ function schedule(context, items, from, start) {
     node.buffer = buffers.get(o.src);
     node.playbackRate.value = o.rate;
     node.connect(gain);
-    gain.connect(context.destination);
+    const level = context.createGain();
+    gain.connect(level);
+    level.connect(context.destination);
+    node.rikaiClip = o.id;
+    node.rikaiLevel = level.gain;
+    level.gain.value = o.muted ? 0 : o.keys.volume?.length ? 1 : o.volume / 100;
     const fade = Math.min((o.fade / 1000) * FPS, o.n / 2);
     const amp = (f) =>
-      ((clamp(value(o, "volume", f), 0, 180) * p.master) / 10000) *
+      (((o.keys.volume?.length ? clamp(value(o, "volume", f), 0, 180) : 100) * p.master) / 10000) *
       (o.duck ? 1 - 0.72 * (speech[o.t + f] || 0) : 1) *
       (fade ? clamp(Math.min(f, o.n - f) / fade, 0, 1) : 1);
     gain.gain.setValueAtTime(amp(skip), when);

@@ -140,3 +140,78 @@ test("A silence inside a sticker preserves the animation without a second entran
     assert.ok(Math.abs(value(p.layers[0], "z", i) - value(o, "z", i < 20 ? i : i + 40)) < 0.01);
   }
 });
+
+// Load the two classic scripts in their browser order using a DOM-free context.
+const { readFileSync } = require("node:fs");
+const sandbox = { module: {}, crypto: require("node:crypto").webcrypto };
+for (const name of ["engine", "framing"])
+  require("node:vm").runInNewContext(
+    readFileSync(require.resolve("../ai-worker/clip_assets/" + name + ".js"), "utf8"),
+    sandbox,
+  );
+const { frameSlots, hitCamera, frameDefaults, cropFor, layouts, centeredPan, draggedPan } =
+  sandbox.module.exports;
+
+test("A detected webcam is absent from gameplay, with independent manual crops and a full-source fit", () => {
+  for (const rect of [
+    [0.01, 0.015, 0.32, 0.29],
+    [0.71, 0.66, 0.28, 0.33],
+    [0.4, 0, 0.2, 0.29],
+  ]) {
+    const c = videoClip("in", 120);
+    frameDefaults(c, { framing: { webcam: true, rect }, width: 1280, height: 720 });
+    assert.equal(c.layout, "Split");
+    const [x, y, w, h] = cropFor(c, false);
+    assert.ok(w * h > 0.5);
+    assert.ok(x + w < rect[0] || y + h < rect[1] || x > rect[0] + rect[2] || y > rect[1] + rect[3]);
+    c.layout = "Fit";
+    assert.deepEqual([...cropFor(c, false)], [0, 0, 1, 1]);
+    c.videoRect = [0.05, 0.05, 0.8, 0.85];
+    c.layout = "Inset";
+    assert.deepEqual(cropFor(c, false), c.videoRect);
+    assert.deepEqual(cropFor(c, true), rect);
+  }
+  for (const bias of [0.04, 0.21, 0.5, 0.75, 0.96]) {
+    const after = draggedPan(50, -1, -100, bias);
+    assert.ok(Math.abs(centeredPan(after / 100, bias) - bias - 0.01) < 1e-6);
+  }
+  const plain = videoClip("in", 120);
+  frameDefaults(plain, {});
+  assert.equal(plain.layout, "Fill");
+  assert.deepEqual([...cropFor(plain, false)], [0, 0, 1, 1]);
+});
+
+test("All layouts cover the output without spill, including animated insets and legacy shots", () => {
+  for (const [w, h] of [
+    [720, 1280],
+    [1080, 1350],
+    [720, 720],
+    [1920, 1080],
+  ]) {
+    const c = videoClip("in", 90);
+    for (c.layout of Object.keys(layouts)) {
+      const slots = frameSlots(c, 0, w, h);
+      for (const box of slots) {
+        assert.ok(
+          box.w > 0 &&
+            box.h > 0 &&
+            box.x >= 0 &&
+            box.y >= 0 &&
+            box.x + box.w <= w + 1e-6 &&
+            box.y + box.h <= h + 1e-6,
+        );
+        if (box.cam) assert.ok(hitCamera(c, 0, box.x + box.w / 2, box.y + box.h / 2, w, h));
+      }
+      if (c.layout !== "Inset")
+        assert.equal(
+          slots.reduce((a, b) => a + b.w * b.h, 0),
+          w * h,
+        );
+    }
+    c.layout = "Inset";
+    put(c, "insetX", 0, 0, "linear");
+    put(c, "insetX", 60, 100);
+    const mid = frameSlots(c, 30, w, h)[1];
+    assert.ok(Math.abs(mid.x + mid.w / 2 - w / 2) < 0.01);
+  }
+});

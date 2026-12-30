@@ -54,6 +54,8 @@ Pour distinguer plusieurs personnes sur un même micro, installez **Identificati
 
 Ouvrez **Modules → Clips** pour monter en plein écran un extrait de trois minutes maximum. Déposez une vidéo ou collez un lien public Twitch, YouTube ou Kick que vous êtes autorisé à importer. Certaines plateformes limitent l’accès. Dans ce cas, utilisez votre propre fichier local.
 
+**Format** s’ouvre à l’import et propose huit dispositions. Ajustez séparément les cadrages de la webcam et du jeu. Un clic droit sur la timeline permet de couper à la souris ou à la tête de lecture. **Sons** propose la préécoute de 152 bruitages et quatre jingles hors ligne.
+
 **Montage auto** retire les silences, applique un zoom discret et génère les sous-titres si un modèle de transcription est installé. Ajustez le cadrage et les calques dans l’aperçu. Exportez le MP4 et les sous-titres SRT dans `%USERPROFILE%\Videos\Rikai`. Voir le [guide, le cahier des charges et la feuille de route de Clips](docs/CLIPS.md).
 
 ## Afficher Spotify dans OBS

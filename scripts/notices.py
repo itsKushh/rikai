@@ -9,6 +9,9 @@ import subprocess
 dest = Path("dist/notices")
 dest.mkdir(parents=True, exist_ok=True)
 shutil.copyfile("assets/inter/OFL.txt", dest / "Inter-OFL.txt")
+shutil.copyfile("ai-worker/clip_models/LICENSE-YuNet.txt", dest / "YuNet-MIT.txt")
+shutil.copyfile("ai-worker/clip_sounds/CREDITS.txt", dest / "Clips-Credits.txt")
+shutil.copyfile("ai-worker/clip_sounds/CC0-1.0.txt", dest / "CC0-1.0.txt")
 shutil.copyfile("assets/scripts-ui/NOTICE.txt", dest / "RikaiScriptUI-Noto.txt")
 shutil.copyfile("assets/tournament/pdf-lib.LICENSE", dest / "pdf-lib.txt")
 meta = json.loads(

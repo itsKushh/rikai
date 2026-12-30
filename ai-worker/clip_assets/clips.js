@@ -43,7 +43,7 @@ const preview = $("#preview"),
   modal = $("#modal"),
   tracks = $("#tracks");
 const fields = {
-  layout: ["Fill", "Fit", "Split"],
+  layout: Object.keys(layouts),
   aspect: ["9:16", "4:5", "1:1", "16:9"],
   transition: ["None", "Fade", "Punch", "Iris"],
   style: ["Auto", "Focus", "Karaoké", "Studio", "Impact", "Cinéma", "Minimal", "Twitch", "Live"],
@@ -55,9 +55,7 @@ const labels = {
   Punch: "Coup de zoom",
   Iris: "Iris",
   Auto: "Automatique",
-  Fill: "Plein cadre",
-  Fit: "Fond flouté",
-  Split: "Webcam + jeu",
+  ...layouts,
   Slide: "Glissement",
   Fade: "Fondu",
   Pulse: "Pulsation",
@@ -143,8 +141,8 @@ function dirty() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 320);
 }
-function remember() {
-  pause();
+function remember(keepPlaying = false) {
+  if (!keepPlaying) pause();
   undo.push({ snapshot: structuredClone(p), selected, pos, property });
   if (undo.length > 60) undo.shift();
   redo = [];
@@ -205,6 +203,9 @@ function progress(v) {
   const el = $("#progress");
   if (el) {
     el.value = v;
+    el.setAttribute("aria-valuenow", Math.round(100 * v));
+    el.classList.remove("waiting");
+    el.firstElementChild.style.width = 100 * v + "%";
     $("#percent").textContent = Math.round(100 * v) + " %";
   }
 }
@@ -215,7 +216,7 @@ async function task(title, fn) {
   pause();
   dialog(
     title,
-    '<progress id="progress" max="1"></progress><nav><small id="percent">…</small>' +
+    '<div id="progress" class="waiting" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><nav><small id="percent">…</small>' +
       b("Annuler", "cancel") +
       "</nav>",
   );
@@ -234,7 +235,7 @@ async function job(op, body, args) {
     const j = await fetch("job").then((r) => r.json());
     if (j.error) throw Error(j.error);
     if (!j.running) return j.result;
-    progress(j.progress);
+    if (j.progress > 0) progress(j.progress);
   }
 }
 function importBox(file) {
@@ -269,20 +270,28 @@ function importBox(file) {
     "Importer",
   );
 }
-async function ingest(file, start = 0, duration = 180, url = "") {
+async function ingest(file, start = 0, duration = 180, url = "", batch = false) {
   const result = await task("Import du média", () =>
     job(file ? "upload" : "link", file || { url }, { start, duration, name: file?.name || "Clip" }),
   );
   if (!result) return;
   const { id, ...rest } = result;
   lib[id] = rest;
+  if (rest.kind === "video" && (!p.clips.length || (!batch && lengthOf(p) + rest.frames <= MAX))) {
+    tab = "format";
+    add(id);
+    return;
+  }
   tab = "media";
   library();
-  if (!p.clips.length && rest.kind === "video") add(id);
+  if (rest.kind === "video" && !batch)
+    notice("Extrait conservé dans Médias. La séquence dépasserait trois minutes.");
 }
 async function files(list) {
   if (list.length === 1 && /\.(mp4|mov|webm|mkv|m4v)$/i.test(list[0].name)) return importBox(list[0]);
-  for (const file of list) await ingest(file);
+  const before = p.clips.length;
+  for (const file of list) await ingest(file, 0, 180, "", list.length > 1);
+  if (list.length > 1 && p.clips.length > before) await action("tab:format");
 }
 function add(src, kind = "text", text = "", at = null) {
   const asset = lib[src],
@@ -293,6 +302,7 @@ function add(src, kind = "text", text = "", at = null) {
     if (!n) return notice("Durée maximale de 3 min.");
     remember();
     o = videoClip(src, n);
+    frameDefaults(o, asset);
     pos = at ?? duration;
     insertShot(p, pos, o);
     if (n < asset.frames) notice("Extrait limité à trois minutes au total.");
@@ -425,13 +435,14 @@ function header() {
     btn("Zones sûres", "guide", "shape-square") +
     btn("Agrandir", "expand", "layout-sidebar");
   $("#transport").innerHTML =
-    '<output id="time"></output>' +
+    quickTools() +
+    '<div id="clock"><output id="time"></output>' +
     btn("Image précédente", "prev", "chevron-left") +
     '<span id="play"></span>' +
     btn("Image suivante", "next", "chevron-right") +
     "<small>" +
     tc(lengthOf(p)) +
-    "</small>";
+    "</small></div>";
   playIcon();
   $("#empty").innerHTML =
     icon("media-play") +
@@ -470,38 +481,42 @@ function hints() {
   for (const el of $$("[data-tip]")) el.title = el.dataset.tip;
 }
 function library() {
-  $("#tabs").innerHTML = [
-    ["media", "Médias"],
-    ["captions", "Sous-titres"],
-    ["fx", "Sons"],
-    ["layers", "Calques"],
-  ]
-    .map(
-      ([id, title]) =>
-        '<button class="quiet" data-act="tab:' +
-        id +
-        '" aria-pressed="' +
-        (tab === id) +
-        '">' +
-        tr(title) +
-        "</button>",
-    )
-    .join("");
+  syncTabs();
   let html = "";
-  if (tab === "media" || tab === "fx") {
+  $("#library").dataset.clip = liveClip()?.id || "";
+  if (tab === "format") {
+    html = formatPanel();
+  } else if (tab === "media" || tab === "fx") {
     html =
       "<nav>" +
       b("Importer", "import", "import") +
-      (tab === "media" ? b("Lien", "link", "cloud-upload") : "") +
+      (tab === "media" ? b("Lien", "link", "cloud-upload") : soundFilters()) +
       "</nav>";
+    if (tab === "fx")
+      html +=
+        '<input id="soundSearch" type="search" placeholder="' +
+        tr("Rechercher un son") +
+        '" aria-label="' +
+        tr("Rechercher un son") +
+        '" value="' +
+        esc(fxSearch) +
+        '">';
     const entries = Object.entries(lib).filter(([, v]) =>
       tab === "fx" ? ["fx", "audio"].includes(v.kind) : v.kind !== "fx",
     );
+    if (tab === "fx")
+      entries.sort(([, a], [, b]) =>
+        a.kind === "audio" && b.kind !== "audio"
+          ? -1
+          : b.kind === "audio" && a.kind !== "audio"
+            ? 1
+            : assetName(a).localeCompare(assetName(b), locale),
+      );
     for (const [id, v] of entries) {
       const cover =
         v.kind === "image" || v.kind === "video"
           ? '<img alt="" draggable="false" loading="lazy" src="' + mediaUrl(id, "image.png") + '">'
-          : icon("waveform-lines");
+          : icon("media-play");
       html +=
         '<div class="asset" draggable="true" data-asset="' +
         id +
@@ -514,14 +529,19 @@ function library() {
         '</button><button class="name" data-act="add:' +
         id +
         '">' +
-        esc(v.name) +
+        esc(assetName(v)) +
         "<small>" +
-        (v.frames ? tc(v.frames) : "PNG") +
+        (v.kind === "fx"
+          ? tr(soundGroups[v.category]) + " · " + (v.duration || v.frames / FPS).toFixed(2) + " s"
+          : v.frames
+            ? tc(v.frames)
+            : "PNG") +
         "</small></button>" +
         btn("Ajouter", "add:" + id, "plus") +
         (v.kind !== "fx" ? btn("Retirer de la bibliothèque", "forget:" + id, "trash") : "") +
         "</div>";
     }
+    if (tab === "fx") html += '<small id="noSounds" hidden>' + tr("Aucun son trouvé.") + "</small>";
     if (!entries.length) html += '<p class="hint">' + tr("Vos fichiers restent sur cet ordinateur.") + "</p>";
   } else if (tab === "layers") {
     html =
@@ -531,8 +551,23 @@ function library() {
       "</nav><h3>" +
       tr("Widgets animés") +
       "</h3>";
-    for (const [i, t] of widgets.entries())
-      html += '<button class="preset w' + i + '" data-act="widget:' + i + '">' + tr(t) + "</button>";
+    html +=
+      '<div class="tile-grid widgets">' +
+      widgets
+        .map(
+          (t, i) =>
+            '<button class="btn tile" data-act="widget:' +
+            i +
+            '" aria-label="' +
+            esc(tr(t)) +
+            '"><canvas width="340" height="180" data-widget="' +
+            i +
+            '"></canvas><span>' +
+            tr(widgetLabels[i]) +
+            "</span></button>",
+        )
+        .join("") +
+      "</div>";
     html +=
       "<h3>" +
       tr("Calques") +
@@ -543,7 +578,7 @@ function library() {
             '<button class="btn" data-act="select:' +
             o.id +
             '">' +
-            esc(o.text && o.kind !== "audio" && o.kind !== "image" ? o.text : lib[o.src]?.name) +
+            esc(o.text && o.kind !== "audio" && o.kind !== "image" ? o.text : assetName(lib[o.src])) +
             "</button>",
         )
         .join("");
@@ -556,41 +591,19 @@ function library() {
       b("Style des sous-titres", "caption", "sliders-3-vertical");
     if (!model) html += "<small>" + tr(msg.model) + "</small>";
     html += b("Ajouter une ligne", "newLine", "plus");
-    html += lines
-      .map(
-        (l, i) =>
-          '<div class="phrase" data-i="' +
-          i +
-          '"><nav><button class="link" data-act="seekLine:' +
-          i +
-          '">' +
-          tc(l.a) +
-          "</button>" +
-          btn("Supprimer", "removeLine:" + i, "trash") +
-          '</nav><textarea rows="2" data-line="' +
-          i +
-          '">' +
-          esc(l.line.text) +
-          '</textarea><div class="two">' +
-          ["a", "b"]
-            .map(
-              (k) =>
-                '<input aria-label="' +
-                tr(k === "a" ? "Début" : "Fin") +
-                '" type="number" step="0.01" min="0" data-i="' +
-                i +
-                '" data-time="' +
-                k +
-                '" value="' +
-                (l[k] / FPS).toFixed(2) +
-                '">',
-            )
-            .join("") +
-          "</div></div>",
-      )
-      .join("");
+    html += lines.map(captionCard).join("");
   }
-  $("#library").innerHTML = html;
+  const panel = $("#library"),
+    same = panel.dataset.tab === tab;
+  panel.dataset.tab = tab;
+  panel.innerHTML = html;
+  if (!same) panel.scrollTop = 0;
+  if (tab === "fx") filterSounds();
+  if (tab === "layers") previewWidgets();
+  if (tab === "format") {
+    const crop = $("#sourceCrop");
+    if (crop) crop.onpointerdown = cropDown;
+  }
   hints();
 }
 let audition;
@@ -654,9 +667,21 @@ function inspector() {
       html += section(
         "Cadrage",
         choice("Disposition", "layout") +
-          (o.layout === "Split"
-            ? animated("Hauteur webcam", "split", 15, 65) +
-              b(camera ? "Ajuster le jeu" : "Ajuster la webcam", "camera")
+          (isSplit(o.layout)
+            ? animated(
+                ["Left", "Right"].includes(o.layout) ? "Largeur webcam" : "Hauteur webcam",
+                "split",
+                15,
+                65,
+              )
+            : "") +
+          (o.layout === "Inset"
+            ? animated("Position du cadre X", "insetX", 0, 100) +
+              animated("Position du cadre Y", "insetY", 0, 100) +
+              animated("Taille du cadre", "insetSize", 15, 85)
+            : "") +
+          (hasCamera(o.layout) && o.layout !== "Camera"
+            ? b(camera ? "Ajuster le jeu" : "Ajuster la webcam", "camera")
             : ""),
       );
     }
@@ -701,7 +726,7 @@ function inspector() {
               : ""),
         );
       } else if (o.kind === "image") html += range("Taille", "size", 4, 100, 1, "%");
-      const cam = video && o.layout === "Split" && camera;
+      const cam = video && (o.layout === "Camera" || (hasCamera(o.layout) && camera));
       html += section(
         cam ? "Webcam" : "Transformation",
         animated("Position X", cam ? "camX" : "x", 0, 100) +
@@ -928,7 +953,7 @@ function timeline() {
         rows.push(row);
       }
       row.end = o.t + o.n;
-      row.body += block(o, o.t, o.n, lib[o.src]?.name || o.text, o.kind, o.id);
+      row.body += block(o, o.t, o.n, assetName(lib[o.src]) || o.text, o.kind, o.id);
     }
     if (!rows.length) rows.push({ body: "" });
     html += rows.map((r) => lane(sound ? "Audio" : "Calques", r.body)).join("");
@@ -955,6 +980,7 @@ function draw() {
   }
   const { c, t } = active,
     v = resource(c.src);
+  syncQuick(c, pos - t);
   for (const other of elements.values()) if (other !== v && !other.paused) other.pause?.();
   const time = (sourceAt(c, pos - t) + 0.3) / FPS;
   if (playing) {
@@ -969,6 +995,7 @@ function draw() {
     return;
   }
   boxes = compose(preview, pos, lines, guide);
+  paintFormat(c, v, pos - t);
   const handle = $("#handles"),
     box = boxes.find((b) => b.o.id === selected);
   handle.hidden = !box || playing;
@@ -1025,8 +1052,7 @@ function change(k, v) {
     update(o, k, v);
     if (k === "offset") o.n = Math.min(maxFrames(o), editingSource?.n ?? o.n);
     if (k === "layout") {
-      camera = false;
-      if (v !== "Fit" && o.z < 100) o.z = 100;
+      setLayout(o, v);
     }
   }
   if (o.kind === "video" && ["offset", "rate", "n"].includes(k)) {
@@ -1069,13 +1095,21 @@ async function action(code) {
     return;
   }
   if (busy) return;
+  if (a === "times") return toggleTimes(arg);
   if (a === "play") return play();
   if (a === "close") return modal.close();
   if (a === "undo") return restore(undo, redo);
   if (a === "redo") return restore(redo, undo);
+  if (["format", "region", "cropFocus", "resetRegion", "allFormats"].includes(a)) return chooseFormat(a, arg);
+  if (a === "quickMute") return toggleMute(liveClip());
+  if (a === "quickSplit") return cutVideo(pos);
+  if (a === "quickMark") return action("mark");
   if (a === "tab") {
+    if (tab === "fx" && arg !== "fx") audition?.pause();
     tab = arg;
+    if (arg === "format" && liveClip()) select(liveClip());
     library();
+    draw();
     if (arg === "captions") await checkModel();
     return;
   }
@@ -1101,10 +1135,7 @@ async function action(code) {
     );
   }
   if (a === "listen") {
-    pause();
-    audition = new Audio(mediaUrl(arg, "audio.wav"));
-    await audition.play();
-    return;
+    return auditionSound(arg);
   }
   if (a === "text") return add(null, "text");
   if (a === "widget") {
@@ -1120,7 +1151,9 @@ async function action(code) {
   if (a === "caption") return select(p.caption);
   if (a === "camera") {
     camera = !camera;
+    if (tab === "format") library();
     inspector();
+    draw();
     return;
   }
   if (a === "prev" || a === "next" || a === "goto")
@@ -1270,6 +1303,7 @@ async function action(code) {
       Object.assign(p.caption, session.styles[arg].values);
       break;
     case "newLine": {
+      tab = "captions";
       const { c, t } = active,
         s = sourceAt(c, pos - t);
       const list = (p.lines[c.src] ??= []);
@@ -1369,6 +1403,11 @@ document.addEventListener("click", (e) => {
   if (target.dataset.choice) return menu(target);
   if (target.dataset.option != null) {
     const key = list.dataset.key;
+    if (key === "soundGroup") {
+      fxGroup = fields.soundGroup[+target.dataset.option];
+      library();
+      return;
+    }
     remember();
     change(key, fields[key][+target.dataset.option]);
     refresh();
@@ -1470,7 +1509,28 @@ document.addEventListener("change", (e) => {
         d.time === "a" ? clamp(v, 0, l.line.b - 1) : clamp(v, l.line.a + 1, lib[l.c.src].frames);
     } else l.line.text = el.value;
     delete l.line.words;
-    refresh();
+    const updated = captions(p);
+    if (
+      updated.length !== lines.length ||
+      updated.some((row, i) => row.line !== lines[i].line || row.c !== lines[i].c)
+    )
+      refresh();
+    else {
+      // Keep the next timing field and the delete button clickable through blur.
+      lines = updated;
+      for (const [i, row] of lines.entries()) {
+        const card = $('.phrase[data-i="' + i + '"]');
+        if (!card) continue;
+        card.querySelector(".cue").textContent = tc(row.a) + " – " + tc(row.b);
+        for (const k of ["a", "b"])
+          card.querySelector('[data-time="' + k + '"]').value = (row[k] / FPS).toFixed(2);
+        card.querySelector("textarea").value = row.line.text;
+      }
+      $('[data-act="undo"]').disabled = false;
+      $('[data-act="redo"]').disabled = true;
+      timeline();
+      draw();
+    }
     return;
   }
   if (editing === el) {
@@ -1494,6 +1554,20 @@ function coords(e) {
     ((e.clientY - r.top) / r.height) * preview.height,
   ];
 }
+function overlayAt(x, y) {
+  return boxes
+    .slice()
+    .reverse()
+    .find((b) => {
+      const a = (value(b.o, "rotation", local(b.o)) * Math.PI) / 180,
+        dx = x - b.x,
+        dy = y - b.y;
+      return (
+        Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= b.w / 2 &&
+        Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2
+      );
+    });
+}
 function near(v, points, d) {
   if (!snap) return v;
   const nearest = points.sort((a, b) => Math.abs(a - v) - Math.abs(b - v))[0];
@@ -1508,25 +1582,27 @@ document.addEventListener("pointerdown", (e) => {
   const [x, y] = coords(e);
   if (e.target.closest("#mat")) {
     pause();
-    const box = boxes
-      .slice()
-      .reverse()
-      .find((b) => {
-        const a = (value(b.o, "rotation", local(b.o)) * Math.PI) / 180,
-          dx = x - b.x,
-          dy = y - b.y;
-        return (
-          Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= b.w / 2 &&
-          Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2
-        );
-      });
+    const box = overlayAt(x, y);
     const o = (e.target.closest("#handles") ? current() : box?.o) || frameAt(p, pos)?.c;
     if (!o) return;
     if (selected !== o.id) select(o);
-    camera =
-      o.kind === "video" && o.layout === "Split" && y < (preview.height * value(o, "split", local(o))) / 100;
-    if (o.kind === "video") inspector();
-    drag = { o, x, y, src: structuredClone(o), size: e.target.matches("#handles i"), cam: camera };
+    camera = o.kind === "video" && hitCamera(o, local(o), x, y, preview.width, preview.height);
+    if (o.kind === "video") {
+      inspector();
+      if (tab === "format") {
+        library();
+        draw();
+      }
+    }
+    drag = {
+      o,
+      x,
+      y,
+      src: structuredClone(o),
+      size: e.target.matches("#handles i"),
+      cam: camera,
+      pip: camera && o.layout === "Inset" && !e.altKey,
+    };
   } else if (e.target.id === "curve") {
     const r = e.target.getBoundingClientRect(),
       a = selectedKey(),
@@ -1644,7 +1720,11 @@ document.addEventListener("pointermove", (e) => {
     const [x, y] = coords(e),
       t = local(o),
       get = (k) => value(src, k, t);
-    if (d.size) {
+    if (d.pip) {
+      const box = frameSlots(src, t, preview.width, preview.height)[1];
+      update(o, "insetX", clamp(get("insetX") + ((x - d.x) * 100) / (preview.width - box.w), 0, 100));
+      update(o, "insetY", clamp(get("insetY") + ((y - d.y) * 100) / (preview.height - box.h), 0, 100));
+    } else if (d.size) {
       const w = (get("x") * preview.width) / 100,
         h = (get("y") * preview.height) / 100;
       update(
@@ -1660,26 +1740,25 @@ document.addEventListener("pointermove", (e) => {
       const keys = d.cam ? ["camX", "camY"] : ["x", "y"];
       const v = resourceForVideo(o);
       let w = preview.width,
-        h = preview.height;
+        h = preview.height,
+        middleX = 0.5,
+        middleY = 0.5;
       if (v) {
-        if (src.layout === "Split") h *= d.cam ? get("split") / 100 : 1 - get("split") / 100;
-        const factor =
-          ((src.layout === "Fit" ? Math.min : Math.max)(w / v.videoWidth, h / v.videoHeight) *
-            get(d.cam ? "camZ" : "z")) /
-          100;
-        w = w - v.videoWidth * factor;
-        h = h - v.videoHeight * factor;
+        const slot = frameSlots(src, t, w, h).find((r) => r.cam === d.cam);
+        const projection = slotProjection(v, src, t, slot);
+        w = slot.w - projection.dw;
+        h = slot.h - projection.dh;
+        middleX = projection.middleX;
+        middleY = projection.middleY;
       }
-      for (const [key, delta, size] of [
-        [keys[0], x - d.x, w],
-        [keys[1], y - d.y, h],
+      for (const [key, delta, size, middle] of [
+        [keys[0], x - d.x, w, middleX],
+        [keys[1], y - d.y, h, middleY],
       ]) {
-        if (Math.abs(size) > 0.1)
-          update(
-            o,
-            key,
-            clamp(near(Math.round(100 * (get(key) + (delta / size) * 100)) / 100, [50], 1.2), 0, 100),
-          );
+        if (Math.abs(size) > 0.1) {
+          const next = draggedPan(get(key), delta, size, middle);
+          update(o, key, near(Math.round(100 * next) / 100, [50], 1.2));
+        }
       }
     }
   }
@@ -1706,11 +1785,18 @@ $("#mat").addEventListener(
   (e) => {
     if (!p || busy || !p.clips.length || !e.deltaY) return;
     e.preventDefault();
-    const o = current() === p ? frameAt(p, pos).c : current();
+    const o = current() === p || current().kind === "video" ? liveClip() : current();
+    if (o.kind === "video" && o !== current()) select(o);
     if (o.kind === "audio") return;
     if (Date.now() - lastWheel > 350) remember();
     lastWheel = Date.now();
-    const key = o.kind === "video" && camera && o.layout === "Split" ? "camZ" : "z";
+    const [x, y] = coords(e);
+    const key =
+      o.kind === "video" && hitCamera(o, local(o), x, y, preview.width, preview.height) ? "camZ" : "z";
+    if (o.kind === "video" && camera !== (key === "camZ")) {
+      camera = key === "camZ";
+      if (tab === "format") library();
+    }
     update(
       o,
       key,
@@ -1805,13 +1891,9 @@ async function init() {
   await document.fonts.load("700 16px Inter");
   refresh();
   new ResizeObserver(() => {
+    syncPill($("#tabs"));
     resize();
     timeline();
   }).observe($("#screen"));
   window.ipc?.postMessage("clips-ready");
 }
-init().catch((e) => {
-  window.ipc?.postMessage("clips-ready");
-  failure(e);
-  console.error(e);
-});

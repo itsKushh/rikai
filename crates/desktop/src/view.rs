@@ -218,7 +218,7 @@ fn row() -> Div {
 fn bar(fraction: f32, color: u32, p: Palette) -> Div {
     div()
         .w_full()
-        .h(px(5.))
+        .h(px(BAR_HEIGHT))
         .flex_shrink_0()
         .overflow_hidden()
         .rounded_full()
@@ -228,7 +228,7 @@ fn bar(fraction: f32, color: u32, p: Palette) -> Div {
                 .id("bar-fill")
                 .h_full()
                 .w(relative(fraction.clamp(0., 1.)))
-                .transitions(|t| t.w(millis(90)))
+                .transitions(|t| t.w(millis(BAR_DURATION_MS)))
                 .rounded_full()
                 .bg(rgb(color)),
         )

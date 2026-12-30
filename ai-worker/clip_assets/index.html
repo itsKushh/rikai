@@ -14,8 +14,8 @@
     <header id="top"></header>
     <div id="desk">
       <aside class="panel" id="bin">
-        <nav id="tabs"></nav>
-        <div id="library"></div>
+        <nav id="tabs" class="tabs strip" role="tablist"></nav>
+        <div id="library" role="tabpanel"></div>
       </aside>
       <section class="panel" id="viewer">
         <nav id="monitor"></nav>
@@ -48,7 +48,9 @@
     <input type="file" id="srt" hidden accept=".srt" />
     <script src="common.js"></script>
     <script src="engine.js"></script>
+    <script src="framing.js"></script>
     <script src="render.js"></script>
     <script src="clips.js"></script>
+    <script src="tools.js"></script>
   </body>
 </html>

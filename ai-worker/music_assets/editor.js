@@ -197,14 +197,6 @@ function updateControls() {
     if (b) b.dataset.tip = b.ariaLabel = tr("Rejouer") + " · " + tr(l);
   }
 }
-function syncPill() {
-  const t = $(".tab[aria-selected=true]"),
-    p = $(".strip-pill");
-  if (t && p) {
-    p.style.transform = "translateX(" + t.offsetLeft + "px)";
-    p.style.width = t.offsetWidth + "px";
-  }
-}
 function layout() {
   widgetDispose($(".music-stage .music-widget"));
   closeMenu(false);
@@ -812,13 +804,7 @@ document.addEventListener("click", async (e) => {
         if (b.dataset.tab === "Placement") localStudio._target = partNames.widget;
       }
       tab = b.dataset.tab;
-      for (const t of $$("[data-tab]")) {
-        const a = b === t;
-        t.tabIndex = a ? 0 : -1;
-        t.setAttribute("aria-selected", String(a));
-      }
-      $("#controls").setAttribute("aria-labelledby", b.id);
-      syncPill();
+      activateTab(b, $("#controls"));
       updateControls();
       paint();
       return;
@@ -986,7 +972,7 @@ window.musicAppearance = (light, language) => {
   followFrames("/api/state", headers, apply, () =>
     notify("Service musical indisponible"),
   );
-  document.fonts.ready.then(syncPill);
+  document.fonts.ready.then(() => syncPill());
 })();
 
 window.musicFontsReady = (fonts) => {

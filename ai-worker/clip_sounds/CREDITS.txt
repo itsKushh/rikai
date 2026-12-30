@@ -1,0 +1,41 @@
+Rikai Clips · Bruitages
+
+Le champ « source » de chaque entrée de manifest.json renvoie à sa notice
+dans « sources ». Le champ « file » indique le fichier de l’archive ou le
+nom du bruitage synthétisé. L’empreinte SHA-256 concerne l’archive d’origine.
+
+Les auteurs ont publié les sept collections suivantes sous CC0 1.0.
+Le texte de la licence figure dans CC0-1.0.txt.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Kenney — www.kenney.nl
+• Interface Sounds
+  https://opengameart.org/content/interface-sounds
+• Sci-Fi Sounds
+  https://opengameart.org/content/sci-fi-sounds
+• 50 RPG sound effects
+  https://opengameart.org/content/50-rpg-sound-effects
+• 51 UI sound effects (buttons, switches and clicks)
+  https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks
+
+rubberduck
+• 100 CC0 SFX
+  https://opengameart.org/content/100-cc0-sfx
+
+artisticdude
+• RPG Sound Pack
+  https://opengameart.org/content/rpg-sound-pack
+
+Juhani Junkala (SubspaceAudio)
+• The Essential Retro Video Game Sound Effects Collection
+  https://opengameart.org/content/512-sound-effects-8-bit-style
+
+Les entrées « synth » sont des bruitages créés pour Rikai par synthèse
+de bruit, impulsions, filtrage et modulation. Ces créations originales
+ne proviennent d’aucune des collections tierces ci-dessus.
+
+Les effets ont été convertis en PCM mono 16 bits à 48 kHz, filtrés,
+recoupés, ajustés en niveau et adoucis aux extrémités. L’effet Crash Zoom
+utilise une lecture inversée de sa source. Le catalogue et les fichiers
+sont fournis localement. Leur utilisation dans Clips ne requiert aucun
+accès aux sites des auteurs.

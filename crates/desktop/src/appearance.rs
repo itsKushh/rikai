@@ -1,6 +1,8 @@
 use gpui::{prelude::*, *};
 
-// The native controls and the embedded tournament editor share their geometry.
+// The native controls and the embedded editors share their geometry.
+pub(super) const BAR_HEIGHT: f32 = 5.;
+pub(super) const BAR_DURATION_MS: u64 = 90;
 pub(super) const CONTROL_HEIGHT: f32 = 28.;
 pub(super) const CONTROL_PAD_X: f32 = 9.;
 pub(super) const CONTROL_PAD_Y: f32 = 3.;

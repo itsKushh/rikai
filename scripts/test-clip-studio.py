@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import av
 import numpy as np
@@ -99,6 +100,44 @@ def exercise(page, server, root):
     submit()
     settled()
     assert run("lengthOf(p)") == 120
+    assert run('tab==="format" && liveClip().layout==="Fill"')
+    expect(page.locator("[data-layout]")).to_have_count(8)
+    act("format:Inset")
+    act("region:cam")
+    act("cropFocus")
+    crop = page.locator("#sourceCrop")
+    crop.scroll_into_view_if_needed()
+    page.keyboard.down("Shift")
+    drag("#sourceCrop", 52, 29)
+    page.keyboard.up("Shift")
+    assert run("liveClip().camRect[0]>.46 && !liveClip().videoRect")
+    act("region:video")
+    assert run("liveClip().camRect[1]>.46 && !camera")
+    act("format:Fill")
+    act("quickMute")
+    assert run("liveClip().muted")
+    assert run("mix(lengthOf(p)).then(pcm => !pcm.some(sample => sample !== 0))")
+    act("quickMute")
+    gain = page.locator('[data-range="fastGain"]')
+    gain.focus()
+    gain.press("ArrowRight")
+    assert run("!liveClip().muted && liveClip().volume===101")
+    act("undo")
+    run('seek(12);window.pill=document.querySelector("#tabs .strip-pill")')
+    act("tab:media")
+    assert run('window.pill===document.querySelector("#tabs .strip-pill")')
+    page.locator(".asset").first.click(button="right")
+    page.locator("#contextMenu button").filter(has_text="Cadrer cette vidéo").click()
+    assert run('tab==="format"')
+    for title, expected in (("Couper ici", 60), ("Couper à la tête de lecture", 12)):
+        run("seek(12)")
+        page.locator(".block.video").first.click(button="right")
+        assert run("pos") == 12
+        page.locator("#contextMenu button").filter(has_text=title).click()
+        assert run("p.clips.length") == 2
+        assert abs(run("p.clips[0].n") - expected) <= 1
+        act("undo")
+    run("seek(0)")
     for i, size in enumerate([[720, 1280], [720, 900], [720, 720], [1280, 720]]):
         menu("aspect", i)
         assert run("[preview.width,preview.height]") == size
@@ -137,6 +176,7 @@ def exercise(page, server, root):
     act("camera")
     assert run("camera")
     act("tab:layers")
+    expect(page.locator("[data-widget]")).to_have_count(4)
     act("widget:0")
     drag("#handles", 14, 29)
     drag("#handles i", 18, 12)
@@ -165,11 +205,30 @@ def exercise(page, server, root):
     )
     submit()
     assert run("lines[0].text") == "BONJOUR LE MONDE"
+    run("seek(10);select(p.caption)")
+    page.locator("#handles").click(button="right")
+    page.locator("#contextMenu button").filter(has_text="Modifier la ligne").click()
+    expect(page.locator('[data-line="0"]')).to_be_focused()
+    act("times:0")
+    page.locator('[data-time="b"]').first.fill("1.8")
+    page.locator('[data-time="a"]').first.click()
+    assert run("lines[0].b") == 54
+    expect(page.locator(".timing").first).to_be_visible()
     act("styleSave")
     page.locator("#name").fill("Test")
     submit()
     page.locator('[data-check="customBg"]').check(force=True)
     act("tab:fx")
+    menu("soundGroup", 1)
+    expect(page.locator("#library .asset:visible")).to_have_count(4)
+    act("listen:score_oops")
+    wait("audition && !audition.paused")
+    act("listen:score_oops")
+    wait("!audition || audition.paused")
+    menu("soundGroup", 0)
+    page.locator("#soundSearch").fill("scratch")
+    expect(page.locator('[data-asset="fx_record_scratch"]')).to_be_visible()
+    page.locator("#soundSearch").fill("")
     act("add:Pop")
     assert run("current().kind") == "audio"
     run("seek(11)")
@@ -223,6 +282,44 @@ def exercise(page, server, root):
     page.locator("#name").fill("Second")
     submit()
     expect(page.locator("#empty")).to_be_visible()
+
+    # Exercise link progress and the actual decoder with a controlled extractor.
+    # No platform cookies or internet access are needed.
+    def local_link(url):
+        assert url == "https://clips.twitch.tv/Example"
+        time.sleep(0.35)
+        return "Test", [root / "capture.mp4"], False, 0, None
+
+    with patch("clip_media.resolve_link", local_link):
+        act("tab:media")
+        act("link")
+        page.locator("#url").fill("https://clips.twitch.tv/Example")
+        page.locator("#modal [type=checkbox]").check(force=True)
+        submit()
+        expect(page.get_by_role("progressbar")).to_be_visible()
+        assert run('getComputedStyle(document.getElementById("progress")).height') == "5px"
+        settled()
+        assert run('tab==="format" && liveClip().layout==="Fill"')
+        for layout in ("Split", "Bottom", "Left", "Right", "Inset", "Camera", "Fit", "Fill"):
+            act("format:" + layout)
+            assert run("liveClip().layout") == layout
+        act("format:Inset")
+        box = page.locator("#preview").bounding_box()
+        x, y = run("""()=>{const r=frameSlots(liveClip(),0,1,16/9)[1];return [r.x+r.w/2,(r.y+r.h/2)*9/16]}""")
+        page.mouse.move(box["x"] + x * box["width"], box["y"] + y * box["height"])
+        page.mouse.down()
+        page.mouse.move(box["x"] + 0.38 * box["width"], box["y"] + 0.45 * box["height"], steps=6)
+        page.mouse.up()
+        assert run("liveClip().insetX<55 && liveClip().insetY>30")
+        act("tab:fx")
+        page.locator("#soundSearch").fill("mème")
+        expect(page.locator("#library .asset:visible")).to_have_count(24)
+        page.locator("#soundSearch").fill("censure")
+        act("add:fx_censor_beep")
+        assert run('current().kind==="audio"')
+        act("tab:format")
+        act("format:Bottom")
+        assert run('p.layers.length===1 && liveClip().layout==="Bottom"')
     act("projects")
     act("open:0")
     settled()

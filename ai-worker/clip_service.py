@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import av
+import clip_bank
+import clip_camera
 import clip_media as media
 from parent_pipe import command_lines
 
@@ -52,12 +54,15 @@ class Studio(ThreadingHTTPServer):
         for file in self.root.glob("*/info.json"):
             if re.fullmatch(ID, file.parent.name):
                 self.library[file.parent.name] = read_json(file)
+        self.library.update(clip_bank.library())
+        self.library.update(clip_bank.library(music=True))
         for name, pcm in media.sound_bank():
             folder = self.root / name
             folder.mkdir(exist_ok=True)
             peaks = media.save_audio(folder / "audio.wav", pcm)
             self.library[name] = {
                 "name": name,
+                "category": {"Impact": "impact", "Whoosh": "transition"}.get(name, "interface"),
                 "kind": "fx",
                 "audio": True,
                 "peaks": peaks,
@@ -80,7 +85,7 @@ class Studio(ThreadingHTTPServer):
         def progress(fraction):
             if self.cancel.is_set():
                 raise ValueError("cancel")
-            self.job["progress"] = min(1, fraction)
+            self.job["progress"] = max(self.job["progress"], min(1, fraction))
 
         def work():
             try:
@@ -126,7 +131,12 @@ class Studio(ThreadingHTTPServer):
                         duration = min(duration, end - start)
                 else:
                     paths, live = [upload], False
-                result = media.prepare(paths, folder, start, duration, live, progress)
+                result = media.prepare(paths, folder, start, duration, live, lambda v: progress(v * 0.90))
+                if result["kind"] == "video":
+                    progress(0.90)
+                    result["framing"] = clip_camera.analyze(
+                        folder / "video.mp4", result["frames"], lambda v: progress(0.90 + 0.10 * v)
+                    )
             progress(1)
             result["name"] = name[:130]
             write_json(folder / "info.json", result)
@@ -243,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(s.job)
         match = re.fullmatch(r"media/(\w+)/(video[.]mp4|audio[.]wav|image[.]png)", key)
         if match and match[1] in s.library:
+            if match[2] == "audio.wav":
+                path = clip_bank.audio_path(match[1])
+                if path:
+                    return self.file(path)
             return self.file(s.root / match[1] / match[2])
         file = ASSETS / key
         if key in ("common.js", "editor.css", "controls.css", "widget.css", "music-locales.json"):

@@ -98,3 +98,25 @@ function section(title, body) {
     "</section>"
   );
 }
+
+function syncPill(root = document) {
+  const t = root.querySelector(".tab[aria-selected=true]"),
+    p = root.querySelector(".strip-pill");
+  if (t && p) {
+    p.style.transform = "translateX(" + t.offsetLeft + "px)";
+    p.style.width = t.offsetWidth + "px";
+  }
+}
+
+function activateTab(button, panel) {
+  const strip = button.closest(".tabs");
+  for (const t of strip.querySelectorAll("[role=tab]")) {
+    const active = t === button;
+    t.tabIndex = active ? 0 : -1;
+    t.setAttribute("aria-selected", String(active));
+  }
+  panel.setAttribute("aria-labelledby", button.id);
+  syncPill(strip);
+}
+
+document.addEventListener("contextmenu", (e) => e.preventDefault());
