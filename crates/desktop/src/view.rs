@@ -1360,6 +1360,7 @@ impl Desk {
                 Page::Follow=>("Suivi entre échanges".into(),self.follow_page(cx)),
                 Page::Tournament=>("Tournois".into(),col()),
                 Page::Remote=>("Contrôle à distance".into(),self.remote_page(cx)),
+                Page::Clips=>("Clips".into(),col()),
                 Page::Music=>("Musique en direct".into(),col()),
                 Page::Live=>("Traduction en direct".into(),col()),
                 Page::Library => ("Bibliothèque".into(),self.archive_page(cx)),

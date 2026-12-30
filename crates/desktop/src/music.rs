@@ -1,7 +1,7 @@
 use super::*;
 use raw_window_handle::{HasWindowHandle, WindowHandle};
 use std::cell::{Cell, RefCell};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Stdio};
 use std::rc::Rc;
@@ -30,12 +30,24 @@ impl Drop for Service {
 }
 
 impl Service {
-    fn start() -> Result<Self> {
+    fn start(clip_model: Option<String>) -> Result<Self> {
         let mut command = crate::worker::command()?;
+        let clips = clip_model.is_some();
+        if let Some(model) = clip_model {
+            command.env("RIKAI_CLIP_MODEL", model);
+        }
         let child = command
             .env("RIKAI_MUSIC_LOCALE", crate::i18n::code())
-            .arg("--music-service")
-            .arg(folder()?)
+            .arg(if clips {
+                "--clip-service"
+            } else {
+                "--music-service"
+            })
+            .arg(if clips {
+                folder()?.with_file_name("clips")
+            } else {
+                folder()?
+            })
             .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -68,9 +80,17 @@ impl Service {
         let url = info["editor"]
             .as_str()
             .context("Adresse de l’éditeur absente")?;
-        let key = url
-            .strip_prefix("http://127.0.0.1:43821/edit/")
-            .context("Adresse locale invalide")?;
+        let key = if clips {
+            let (port, key) = url
+                .strip_prefix("http://127.0.0.1:")
+                .and_then(|u| u.split_once("/clips/"))
+                .context("Adresse locale invalide")?;
+            ensure!(port.parse::<u16>().is_ok());
+            key.strip_suffix('/').context("Adresse locale invalide")?
+        } else {
+            url.strip_prefix("http://127.0.0.1:43821/edit/")
+                .context("Adresse locale invalide")?
+        };
         ensure!(
             key.len() >= 32
                 && key
@@ -107,7 +127,10 @@ impl Surface {
         parent: &WindowHandle<'_>,
     ) -> Result<Self> {
         let tournament = url == tournament::URL;
-        let profile = if tournament {
+        let clips = url.contains("/clips/");
+        let profile = if clips {
+            folder()?.with_file_name("clips")
+        } else if tournament {
             PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Profil Windows introuvable")?)
                 .join("Rikai/tournaments")
         } else {
@@ -189,6 +212,13 @@ impl Surface {
                     let _ = tx.try_send(event);
                     return;
                 }
+                if clips {
+                    if req.body() == "clips-ready" {
+                        content_ready.set(true);
+                        let _ = tx.try_send(Event::EditorReady);
+                    }
+                    return;
+                }
                 if req.body() == "music-ready" {
                     content_ready.set(true);
                     let _ = tx.try_send(Event::EditorReady);
@@ -262,6 +292,7 @@ impl Surface {
 
     pub(super) fn hide(&self) {
         if self.shown.replace(false) {
+            let _ = self.web.evaluate_script("window.clipHidden?.()");
             let _ = self.web.set_visible(false);
             let _ = self.web.focus_parent();
         }
@@ -469,6 +500,18 @@ pub(super) struct Journal {
 }
 
 #[derive(Default)]
+pub(super) struct ClipEditor {
+    pub(super) service: Option<Service>,
+    pub(super) surface: Option<Rc<Surface>>,
+    pub(super) starting: bool,
+    pub(super) active: bool,
+    pub(super) restore: bool,
+    model: String,
+    pub(super) error: String,
+    opening: bool,
+}
+
+#[derive(Default)]
 pub(super) struct Music {
     pub(super) service: Option<Service>,
     pub(super) surface: Option<Rc<Surface>>,
@@ -500,6 +543,7 @@ impl Desk {
         match self.workspace_page() {
             Page::Tournament => self.tournament.surface.as_ref(),
             Page::Music => self.music.surface.as_ref(),
+            Page::Clips => self.clips.surface.as_ref(),
             _ => None,
         }
     }
@@ -613,6 +657,23 @@ impl Desk {
         });
     }
 
+    pub(super) fn start_clips(&mut self) {
+        if self.clips.starting || self.clips.service.is_some() {
+            return;
+        }
+        self.clips.starting = true;
+        self.clips.error.clear();
+        let tx = self.tx.clone();
+        let model = self.settings["whisper"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        self.clips.model = model.clone();
+        thread::spawn(move || {
+            let _ = tx.send(Event::ClipService(Service::start(Some(model))));
+        });
+    }
+
     pub(super) fn start_music(&mut self) {
         if self.music.starting || self.music.service.is_some() {
             return;
@@ -621,11 +682,33 @@ impl Desk {
         self.music.error.clear();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let _ = tx.send(Event::MusicService(Service::start()));
+            let _ = tx.send(Event::MusicService(Service::start(None)));
         });
     }
 
     pub(super) fn check_music(&mut self, cx: &mut Context<Self>) {
+        if self
+            .clips
+            .service
+            .as_mut()
+            .is_some_and(|s| s.child.try_wait().is_ok_and(|status| status.is_some()))
+        {
+            self.clips.surface = None;
+            self.clips.service = None;
+            self.clips.error = tr("Éditeur indisponible").to_owned();
+            cx.notify();
+        }
+        let model = self.settings["whisper"].as_str().unwrap_or_default();
+        if self.clips.model != model
+            && let Some(input) = self
+                .clips
+                .service
+                .as_mut()
+                .and_then(|s| s.child.stdin.as_mut())
+            && writeln!(input, "{}", serde_json::json!({"model":model})).is_ok()
+        {
+            self.clips.model = model.to_owned();
+        }
         if self
             .music
             .service
@@ -659,7 +742,14 @@ impl Desk {
         ];
         let light = cx.global::<Palette>().base == Palette::new(true).base;
         let tournament = page == Page::Tournament;
-        let (start_url, opening, error) = if tournament {
+        let clips = page == Page::Clips;
+        let (start_url, opening, error) = if clips {
+            (
+                self.clips.service.as_ref().map(|svc| svc.editor.clone()),
+                self.clips.opening,
+                &self.clips.error,
+            )
+        } else if tournament {
             (
                 Some(tournament::URL.to_owned()),
                 self.tournament.opening,
@@ -700,7 +790,9 @@ impl Desk {
                     })
                     .detach();
                     let bindings = keys.clone();
-                    if tournament {
+                    if clips {
+                        self.clips.opening = true;
+                    } else if tournament {
                         self.tournament.opening = true;
                     } else {
                         self.music.opening = true;
@@ -716,6 +808,21 @@ impl Desk {
                         let parent = unsafe { WindowHandle::borrow_raw(raw) };
                         let result = Surface::new(&url, light, bindings, tx, &parent);
                         let _ = desk.update(cx, move |s, cx| {
+                            if clips {
+                                s.clips.opening = false;
+                                if s.clips
+                                    .service
+                                    .as_ref()
+                                    .is_some_and(|svc| svc.editor == url)
+                                {
+                                    match result {
+                                        Ok(view) => s.clips.surface = Some(Rc::new(view)),
+                                        Err(e) => s.clips.error = e.to_string(),
+                                    }
+                                }
+                                cx.notify();
+                                return;
+                            }
                             if tournament {
                                 s.tournament.opening = false;
                                 match result {
@@ -742,7 +849,9 @@ impl Desk {
                     .detach();
                 }
                 Err(error) => {
-                    if tournament {
+                    if clips {
+                        self.clips.error = error.to_string()
+                    } else if tournament {
                         self.tournament.error = error.to_string()
                     } else {
                         self.music.error = error.to_string()
@@ -768,12 +877,16 @@ impl Desk {
             .items_center()
             .justify_center()
             .gap_3()
-            .child(tr(if tournament {
+            .child(tr(if clips {
+                "Clips"
+            } else if tournament {
                 "Tournois"
             } else {
                 "Musique en direct"
             }));
-        let error = if tournament {
+        let error = if clips {
+            &self.clips.error
+        } else if tournament {
             &self.tournament.error
         } else {
             &self.music.error
@@ -784,7 +897,10 @@ impl Desk {
             box_ = box_
                 .child(error.clone())
                 .child(super::view::action("Réessayer", false, cx, move |s, _| {
-                    if tournament {
+                    if clips {
+                        s.clips.error.clear();
+                        s.start_clips();
+                    } else if tournament {
                         s.tournament.error.clear();
                     } else {
                         s.music.error.clear();

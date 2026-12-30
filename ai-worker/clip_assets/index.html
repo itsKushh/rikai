@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rikai · Clips</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="widget.css" />
+    <link rel="stylesheet" href="editor.css" />
+    <link rel="stylesheet" href="controls.css" />
+    <link rel="stylesheet" href="clips.css" />
+  </head>
+  <body>
+    <header id="top"></header>
+    <div id="desk">
+      <aside class="panel" id="bin">
+        <nav id="tabs"></nav>
+        <div id="library"></div>
+      </aside>
+      <section class="panel" id="viewer">
+        <nav id="monitor"></nav>
+        <div id="screen">
+          <div id="mat">
+            <canvas id="preview"></canvas>
+            <div id="handles" hidden><i></i></div>
+          </div>
+          <div id="empty"></div>
+        </div>
+        <nav id="transport"></nav>
+      </section>
+      <aside id="inspector" class="panel music-controls"></aside>
+    </div>
+    <section id="timeline" class="panel">
+      <div id="divider"></div>
+      <nav id="tools"></nav>
+      <div id="tracks"><div id="lanes"></div></div>
+    </section>
+    <dialog id="modal"></dialog>
+    <div class="popover" id="options" hidden></div>
+    <div class="notice" role="status" id="notice" hidden></div>
+    <input
+      type="file"
+      id="files"
+      multiple
+      hidden
+      accept=".mp4,.mov,.webm,.mkv,.m4v,.mp3,.wav,.ogg,.flac,.m4a,.aac,.png,.jpg,.jpeg,.webp"
+    />
+    <input type="file" id="srt" hidden accept=".srt" />
+    <script src="common.js"></script>
+    <script src="engine.js"></script>
+    <script src="render.js"></script>
+    <script src="clips.js"></script>
+  </body>
+</html>

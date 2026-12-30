@@ -12,6 +12,10 @@ if __name__ == "__main__":
     from multiprocessing import freeze_support
 
     freeze_support()
+    if len(sys.argv) == 3 and sys.argv[1] == "--clip-service":
+        from clip_service import run
+
+        sys.exit(run(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == "--music-service":
         from music_service import run
 

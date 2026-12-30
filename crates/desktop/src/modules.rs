@@ -72,6 +72,12 @@ impl Desk {
                 AUDIO,
             ),
             (
+                Page::Clips,
+                "Clips",
+                "Monter un extrait vertical, le sous-titrer et exporter en MP4.",
+                include_str!("../../../assets/nucleo/media-play.svg"),
+            ),
+            (
                 Page::Tournament,
                 "Tournois",
                 "Préparer les équipes, planifier les rencontres et suivre les scores.",
@@ -124,6 +130,22 @@ impl Desk {
                                             .child(glyph(SESSION, 20., p.text))
                                             .child("TXT"),
                                     )
+                            } else if page == Page::Clips {
+                                row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .w(px(32.))
+                                            .h(px(55.))
+                                            .rounded(px(7.))
+                                            .bg(rgb(p.control))
+                                            .flex()
+                                            .justify_center()
+                                            .items_center()
+                                            .child(glyph(icon, 14., p.text)),
+                                    )
+                                    .child(glyph(WAVE, 22., p.muted))
                             } else if page == Page::Music {
                                 row()
                                     .gap_1()

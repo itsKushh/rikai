@@ -493,6 +493,7 @@ impl Desk {
                 | Page::Remote
                 | Page::Tournament
                 | Page::Music
+                | Page::Clips
                 | Page::Live
                 | Page::Media
                 | Page::Follow => 1,
@@ -519,6 +520,7 @@ impl Desk {
                             | Page::Follow
                             | Page::Remote
                             | Page::Music
+                            | Page::Clips
                             | Page::Tournament
                     ));
             if locked {
@@ -614,6 +616,7 @@ impl Desk {
             | Page::Remote
             | Page::Tournament
             | Page::Music
+            | Page::Clips
             | Page::Media
             | Page::Follow
             | Page::Live => {
@@ -626,6 +629,7 @@ impl Desk {
                             Page::Follow => "Suivi entre échanges",
                             Page::Tournament => "Tournois",
                             Page::Music => "Musique en direct",
+                            Page::Clips => "Clips",
                             Page::Remote => "Contrôle à distance",
                             _ => "Traduction en direct",
                         })
@@ -1144,12 +1148,22 @@ impl Render for Desk {
                     }),
             );
         }
+        if self.clips.active != (page == Page::Clips) {
+            self.clips.active = page == Page::Clips;
+            if self.clips.active {
+                self.clips.restore = !window.is_fullscreen();
+            }
+            if self.clips.restore && window.is_fullscreen() != self.clips.active {
+                window.toggle_fullscreen();
+            }
+        }
         let inspector = self.inspector_panel(page, drawer, cx);
         let standalone = matches!(
             page,
             Page::Modules
                 | Page::Remote
                 | Page::Music
+                | Page::Clips
                 | Page::Tournament
                 | Page::Media
                 | Page::Follow
@@ -1226,7 +1240,7 @@ impl Render for Desk {
             }
             self.tournament.focus_panel = false;
         }
-        let covered = matches!(page, Page::Music | Page::Tournament)
+        let covered = matches!(page, Page::Music | Page::Tournament | Page::Clips)
             && (tournament_panel.is_some()
                 || tour_leaving
                 || music_overlay.is_some()
@@ -1241,6 +1255,11 @@ impl Render for Desk {
         } else {
             None
         };
+        if (page != Page::Clips || self.busy())
+            && let Some(view) = &self.clips.surface
+        {
+            view.hide();
+        }
         if page != Page::Music
             && let Some(view) = &self.music.surface
         {
@@ -1274,7 +1293,7 @@ impl Render for Desk {
                     d.child(img(image).size_full().object_fit(ObjectFit::Fill))
                 })
                 .into_any_element()
-        } else if matches!(page, Page::Music | Page::Tournament) && !self.busy() {
+        } else if matches!(page, Page::Music | Page::Tournament | Page::Clips) && !self.busy() {
             self.editor_layout(page, window, cx)
         } else if page == Page::Live
             && let Some(l) = self.live_view.clone()

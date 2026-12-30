@@ -986,7 +986,7 @@ FILES = {
     "canvas2.mp4",
     "widget.css",
     "widget.js",
-    "editor.js",
+    "editor.js", "common.js",
     "viewer.js",
     "music-locales.json",
     "cover0.jpg",

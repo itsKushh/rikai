@@ -115,6 +115,7 @@ mod taskbar;
 mod tournament;
 enum Event {
     MusicService(Result<music::Service>),
+    ClipService(Result<music::Service>),
     MusicFonts,
     MusicFontCatalog(Arc<[String]>),
     EditorReady,
@@ -184,6 +185,7 @@ struct Desk {
     remote: view::remote::Panel,
     remote_name: Field,
     music: music::Music,
+    clips: music::ClipEditor,
     tournament: tournament::TournamentEditor,
     taskbar: Option<taskbar::DownloadButton>,
     live_view: Option<Entity<live::Live>>,
@@ -402,6 +404,7 @@ impl Desk {
             remote: Default::default(),
             remote_name: field(cx),
             music: music::Music::default(),
+            clips: music::ClipEditor::default(),
             tournament: tournament::TournamentEditor::default(),
             taskbar,
             live_view: None,
@@ -587,7 +590,10 @@ impl Desk {
             s.start_music();
         } else {
             s.resume_music();
-            if std::env::args_os().any(|arg| arg == "--module=tournament") {
+            if std::env::args_os().any(|arg| arg == "--module=clips") {
+                s.page = Page::Clips;
+                s.start_clips();
+            } else if std::env::args_os().any(|arg| arg == "--module=tournament") {
                 s.page = Page::Tournament;
             }
         }
@@ -914,6 +920,13 @@ impl Desk {
                     && self.confirmation.is_none()
                 {
                     self.use_capture_shortcut(&code, cx);
+                }
+            }
+            Event::ClipService(result) => {
+                self.clips.starting = false;
+                match result {
+                    Ok(service) => self.clips.service = Some(service),
+                    Err(e) => self.clips.error = format!("{e:#}"),
                 }
             }
             Event::MusicService(result) => {
@@ -1546,6 +1559,9 @@ impl Desk {
         }
         if page == Page::Remote && self.remote.service.is_none() {
             self.remote.networks = rikai_remote::addresses();
+        }
+        if page == Page::Clips {
+            self.start_clips();
         }
         if page == Page::Music {
             self.start_music();

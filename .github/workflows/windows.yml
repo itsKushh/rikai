@@ -34,6 +34,8 @@ jobs:
         run: ./scripts/build-windows.ps1 -Stage Dependencies
       - name: Vérifier les formats de tournoi et la progression des scores
         run: node tests/tournament.cjs
+      - name: Vérifier la timeline et les images clés de Clips
+        run: node --test tests/clips.cjs
       - name: Tester le worker Python et le protocole IPC
         timeout-minutes: 5
         shell: pwsh

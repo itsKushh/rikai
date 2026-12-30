@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -33,6 +34,24 @@ def invoke(method, params, expected):
     if method == "summarize":
         assert saw_generation, "No streamed summary progress from the packaged worker"
     return stages, answer
+
+
+# Verify that the packaged worker can actually serve both sets of WebView resources.
+with tempfile.TemporaryDirectory() as folder:
+    from urllib.request import urlopen
+    with subprocess.Popen([*command, "--clip-service", folder], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            url = json.loads(proc.stdout.readline())["editor"]
+            assert url.startswith("http://127.0.0.1:") and "/clips/" in url
+            for name in ("", "common.js", "clips.js", "engine.js", "render.js", "clips.css", "locales.json", "session"):
+                with urlopen(url + name, timeout=5) as resource:
+                    assert resource.status == 200 and resource.read(), name
+            proc.communicate(timeout=15)
+            assert proc.returncode == 0
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 # Exercise PyAV through the packaged IPC worker, including resampling and its WAV manifest.

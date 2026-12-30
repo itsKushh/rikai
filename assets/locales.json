@@ -1,4 +1,7 @@
 {
+  "Clips": ["Clips", "Clips", "Клипы", "クリップ", "短片"],
+  "Éditeur indisponible": ["Editor unavailable", "Editor no disponible", "Редактор недоступен", "エディターを利用できません", "编辑器不可用"],
+  "Monter un extrait vertical, le sous-titrer et exporter en MP4.": ["Edit a vertical clip, add captions and export to MP4.", "Edita un clip vertical, añade subtítulos y exporta en MP4.", "Смонтируйте вертикальный клип, добавьте субтитры и экспортируйте в MP4.", "縦型クリップに字幕を追加して MP4 で書き出します。", "剪辑竖屏短片，添加字幕并导出为 MP4。"],
   "Commandes": ["Controls", "Controles", "Управление", "操作", "控制"],
   "Mode paysage": ["Landscape mode", "Modo horizontal", "Альбомный режим", "横向きモード", "横屏模式"],
   "Rotation automatique": ["Auto-rotate", "Giro automático", "Автоповорот", "自動回転", "自动旋转"],

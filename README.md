@@ -50,6 +50,12 @@ Ouvrez **Modules → Traduction en direct**. Dans les **Paramètres** du module,
 
 Pour distinguer plusieurs personnes sur un même micro, installez **Identification des voix** dans **Paramètres → Dépendances**, puis cochez **Identifier les intervenants** dans **Traduction → Paramètres → Voix**. Les numéros restent associés aux voix pendant la session. Lorsqu’une réplique est marquée **Intervenant incertain**, Rikai réexamine le contexte sonore récent de la même source. Une attribution plus précise apparaît directement sur la ligne, en conservant son texte et sa traduction. Si plusieurs personnes parlent en même temps, Rikai peut signaler **Voix superposées**. Les suggestions de noms utilisent uniquement les profils vocaux locaux préalablement autorisés, lorsque **Proposer les voix connues** est activé.
 
+## Monter un extrait avec Clips
+
+Ouvrez **Modules → Clips** pour monter en plein écran un extrait de trois minutes maximum. Déposez une vidéo ou collez un lien public Twitch, YouTube ou Kick que vous êtes autorisé à importer. Certaines plateformes limitent l’accès. Dans ce cas, utilisez votre propre fichier local.
+
+**Montage auto** retire les silences, applique un zoom discret et génère les sous-titres si un modèle de transcription est installé. Ajustez le cadrage et les calques dans l’aperçu. Exportez le MP4 et les sous-titres SRT dans `%USERPROFILE%\Videos\Rikai`. Voir le [guide, le cahier des charges et la feuille de route de Clips](docs/CLIPS.md).
+
 ## Afficher Spotify dans OBS
 
 Chaque utilisateur connecte sa propre application Spotify. Pour le premier branchement :

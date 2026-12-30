@@ -5,6 +5,7 @@ pub(crate) enum Page {
     Library,
     Modules,
     Music,
+    Clips,
     Remote,
     Tournament,
     Media,
