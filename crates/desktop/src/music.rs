@@ -30,11 +30,11 @@ impl Drop for Service {
 }
 
 impl Service {
-    fn start(clip_model: Option<String>) -> Result<Self> {
+    fn start(clip_config: Option<Value>) -> Result<Self> {
         let mut command = crate::worker::command()?;
-        let clips = clip_model.is_some();
-        if let Some(model) = clip_model {
-            command.env("RIKAI_CLIP_MODEL", model);
+        let clips = clip_config.is_some();
+        if let Some(config) = clip_config {
+            command.env("RIKAI_CLIP_CONFIG", config.to_string());
         }
         let child = command
             .env("RIKAI_MUSIC_LOCALE", crate::i18n::code())
@@ -510,7 +510,7 @@ pub(super) struct ClipEditor {
     pub(super) starting: bool,
     pub(super) active: bool,
     pub(super) restore: bool,
-    model: String,
+    config: Value,
     pub(super) error: String,
     opening: bool,
 }
@@ -661,6 +661,17 @@ impl Desk {
         });
     }
 
+    // Forward compute preferences only. The WebView never receives the model path.
+    fn clip_config(&self) -> Value {
+        json!({
+            "model": self.settings["whisper"].as_str().unwrap_or_default(),
+            "device": self.settings["device"],
+            "strict_cuda": self.settings["strict_cuda"],
+            "gpu_duty": self.settings["gpu_duty"],
+            "cpu_threads": self.settings["cpu_threads"],
+        })
+    }
+
     pub(super) fn start_clips(&mut self) {
         if self.clips.starting || self.clips.service.is_some() {
             return;
@@ -668,13 +679,10 @@ impl Desk {
         self.clips.starting = true;
         self.clips.error.clear();
         let tx = self.tx.clone();
-        let model = self.settings["whisper"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        self.clips.model = model.clone();
+        let config = self.clip_config();
+        self.clips.config = config.clone();
         thread::spawn(move || {
-            let _ = tx.send(Event::ClipService(Service::start(Some(model))));
+            let _ = tx.send(Event::ClipService(Service::start(Some(config))));
         });
     }
 
@@ -702,16 +710,21 @@ impl Desk {
             self.clips.error = tr("Éditeur indisponible").to_owned();
             cx.notify();
         }
-        let model = self.settings["whisper"].as_str().unwrap_or_default();
-        if self.clips.model != model
-            && let Some(input) = self
-                .clips
-                .service
-                .as_mut()
-                .and_then(|s| s.child.stdin.as_mut())
-            && writeln!(input, "{}", serde_json::json!({"model":model})).is_ok()
-        {
-            self.clips.model = model.to_owned();
+        if self.clips.service.is_some() {
+            let config = self.clip_config();
+            if self.clips.config != config
+                && let Some(input) = self
+                    .clips
+                    .service
+                    .as_mut()
+                    .and_then(|s| s.child.stdin.as_mut())
+                && writeln!(input, "{config}").is_ok()
+            {
+                self.clips.config = config;
+                if let Some(view) = &self.clips.surface {
+                    let _ = view.web.evaluate_script("window.clipComputeChanged?.()");
+                }
+            }
         }
         if self
             .music

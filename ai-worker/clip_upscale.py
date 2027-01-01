@@ -2,12 +2,14 @@
 
 import os
 import threading
+import time
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 import av
 import numpy as np
+from clip_compute import Compute, new_session
 
 
 @dataclass(frozen=True)
@@ -102,11 +104,51 @@ def infer(session, patch, model):
     return np.clip(output * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
-def enhance(session, image, model, cancelled, sharp=0):
+def preserve_source(rgb, source, scale):
+    """Back-project colour/brightness errors, leaving subpixel detail to the network."""
+    h, w = source.shape[:2]
+    # Compare one output block to the pixel which generated it. Interpolate the
+    # corrections over the halo before cropping, avoiding visible tile edges.
+    blocks = rgb.reshape(h, scale, w, scale, 3)
+    sample = blocks.sum(axis=(1, 3), dtype=np.uint16)
+    area = scale * scale
+    delta = source[:, :, :3].astype(np.int16) - ((sample + area // 2) // area).astype(
+        np.int16
+    )
+    if not delta.any():
+        return rgb
+    # Small changes are exact. A bounded correction keeps ringing at bay near
+    # strong edges. There is no frame-to-frame change of exposure or white balance.
+    correction = np.clip(delta + 128, 0, 255).astype(np.uint8)
+    expanded = (
+        av.VideoFrame.from_ndarray(correction, format="rgb24")
+        .reformat(
+            width=w * scale, height=h * scale, format="rgb24", interpolation="BILINEAR"
+        )
+        .to_ndarray()
+    )
+    return np.clip(rgb.astype(np.int16) + expanded - 128, 0, 255).astype(np.uint8)
+
+
+def enhance(
+    session, image, model, cancelled, sharp=0, *, gpu=False, duty=100, preserve=False
+):
     """Discard a border from every prediction, so adjacent patches share context."""
     h, w = image.shape[:2]
     scale, tile, pad = model.scale, model.tile, model.pad
-    step = tile - 2 * pad
+    # Divide a dynamic crop into similarly sized cores instead of running
+    # another full dispatch for a thin last strip. A single tensor shape
+    # per crop avoids recompiling DirectML graphs at right/bottom edges.
+    dynamic = model is MODELS["general"]
+    step = (384 if gpu and dynamic else tile) - 2 * pad
+
+    def extent(size):
+        if not (gpu and dynamic):
+            return step
+        count = (size + step - 1) // step
+        return (size + count - 1) // count
+
+    tile_w, tile_h = extent(w), extent(h)
     result = np.empty((h * scale, w * scale, 4), dtype=np.uint8)
     if np.all(image[:, :, 3] == 255):
         result[:, :, 3] = 255
@@ -119,25 +161,35 @@ def enhance(session, image, model, cancelled, sharp=0):
         result[:, :, 3] = matte.reformat(
             width=w * scale, height=h * scale, format="gray", interpolation="BILINEAR"
         ).to_ndarray()
-    for y in range(0, h, step):
-        for x in range(0, w, step):
+    for y in range(0, h, tile_h):
+        for x in range(0, w, tile_w):
             if cancelled.is_set():
                 raise ValueError("cancel")
-            a, b = min(step, w - x), min(step, h - y)
-            # General v3 is dynamic. Other graphs require exact square inputs.
-            dx, dy = (0, 0) if model is MODELS["general"] else (step - a, step - b)
+            a, b = min(tile_w, w - x), min(tile_h, h - y)
+            # Fixed-shape networks use mirror padding. Dynamic GPU tiles
+            # can extend back by one pixel if the crop is not divisible.
+            dx, dy = (0, 0) if dynamic else (step - a, step - b)
+            left = pad + (tile_w - a if dynamic and gpu else 0)
+            top = pad + (tile_h - b if dynamic and gpu else 0)
             rx, ry = x + a + pad + dx, y + b + pad + dy
-            patch = image[max(0, y - pad) : ry, max(0, x - pad) : rx]
+            patch = image[max(0, y - top) : ry, max(0, x - left) : rx]
             patch = np.pad(
                 patch,
                 (
-                    (max(0, pad - y), max(0, ry - h)),
-                    (max(0, pad - x), max(0, rx - w)),
+                    (max(0, top - y), max(0, ry - h)),
+                    (max(0, left - x), max(0, rx - w)),
                     (0, 0),
                 ),
                 mode="reflect",
             )
+            started = time.monotonic()
             rgb = infer(session, patch, model)
+            if gpu and duty < 100:
+                elapsed = time.monotonic() - started
+                if cancelled.wait(elapsed * (100 / duty - 1)):
+                    raise ValueError("cancel")
+            if preserve:
+                rgb = preserve_source(rgb, patch, scale)
             if sharp:
                 # The halo also covers the sharpening kernel on all four sides.
                 a16 = rgb.astype(np.int16)
@@ -149,10 +201,26 @@ def enhance(session, image, model, cancelled, sharp=0):
                     - a16[1:-1, :-2]
                     - a16[1:-1, 2:]
                 )
-                rgb[1:-1, 1:-1] = np.clip(center + detail * (sharp / 200), 0, 255)
-            border = pad * scale
+                # Keep the optional sharpening from producing dark / bright halos
+                # outside the local contrast range on already compressed video.
+                gain = detail * np.float32(sharp / 200)
+                if preserve:
+                    near = (
+                        a16[:-2, 1:-1],
+                        a16[2:, 1:-1],
+                        a16[1:-1, :-2],
+                        a16[1:-1, 2:],
+                    )
+                    low, high = center.copy(), center.copy()
+                    for neighbor in near:
+                        np.minimum(low, neighbor, out=low)
+                        np.maximum(high, neighbor, out=high)
+                    rgb[1:-1, 1:-1] = np.clip(center + gain, low, high)
+                else:
+                    rgb[1:-1, 1:-1] = np.clip(center + gain, 0, 255)
+            row, col = top * scale, left * scale
             result[y * scale : (y + b) * scale, x * scale : (x + a) * scale, :3] = rgb[
-                border : border + b * scale, border : border + a * scale
+                row : row + b * scale, col : col + a * scale
             ]
     return result
 
@@ -161,6 +229,9 @@ class Upscaler:
     def __init__(self, root):
         self.fallback = Path(root) / "modeles"
         self.sessions = {}
+        self.compute = Compute()
+        self.failed = set()
+        self.backend = {}
         self.lock = threading.Lock()
         self.cancel = threading.Event()
 
@@ -204,33 +275,60 @@ class Upscaler:
             )
         return self.catalogue()
 
-    def load(self, key):
+    def configure(self, compute):
+        # Called at the start of a preview or a render under the inference lock.
+        if self.compute != compute:
+            self.compute = compute
+            self.sessions.clear()
+            self.failed.clear()
+            self.backend.clear()
+
+    def load(self, key, gpu):
         import models
         import onnxruntime as ort
 
-        model = model_for(key)
         path = self.path(key)
         if path is None:
             raise ValueError("upscale")
-        signature = (key, path, path.stat().st_mtime_ns)
+        signature = (key, path, path.stat().st_mtime_ns, gpu)
         if signature not in self.sessions:
             entry = models.distribution("clips-" + key)[3][0]
             if not models.matches_hub_file(path, entry):
                 raise ValueError("upscale")
-            ort.disable_telemetry_events()
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = min(os.cpu_count() or 1, 4)
-            opts.inter_op_num_threads = 1
-            opts.log_severity_level = 3
-            opts.enable_cpu_mem_arena = False
-            opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
-            # Two regions of one frame can use different networks.
             if len(self.sessions) >= 2:
                 del self.sessions[next(iter(self.sessions))]
-            self.sessions[signature] = ort.InferenceSession(
-                str(path), opts, providers=["CPUExecutionProvider"]
+            self.sessions[signature] = new_session(ort, path, self.compute, gpu)
+        return self.sessions[signature]
+
+    def render(self, key, image, sharp, preserve):
+        def run(gpu):
+            session, backend = self.load(key, gpu)
+            result = enhance(
+                session,
+                image,
+                MODELS[key],
+                self.cancel,
+                sharp,
+                gpu=gpu,
+                duty=self.compute.duty,
+                preserve=preserve,
             )
-        return self.sessions[signature], model
+            self.backend[key] = backend
+            return result.tobytes()
+
+        if self.compute.gpu and key not in self.failed:
+            try:
+                return run(True)
+            except Exception as exc:
+                if self.cancel.is_set() or str(exc) in ("cancel", "upscale"):
+                    raise
+                # Discard partial tiles. Retry the *whole* region on CPU only
+                # when the global preference explicitly allows this fallback.
+                self.sessions = {k: v for k, v in self.sessions.items() if k[0] != key}
+                if self.compute.strict:
+                    raise ValueError("gpu") from exc
+                self.failed.add(key)
+        return run(False)
 
     def process(self, args, data):
         key = args["model"]
@@ -249,7 +347,7 @@ class Upscaler:
             raise ValueError("format")
         with self.lock:
             self.cancel.clear()
-            session, m = self.load(key)
+            self.configure(args.get("_compute", Compute()))
             image = np.frombuffer(data, np.uint8).reshape(h, w, 4)
             if noise:
                 # Suppress small codec variations before inference. Ignore
@@ -268,4 +366,4 @@ class Upscaler:
                     total += other * weight
                     weights += weight
                 image[:, :, :3] = np.clip(total / weights + 0.5, 0, 255)
-            return enhance(session, image, m, self.cancel, sharp).tobytes()
+            return self.render(key, image, sharp, args.get("preserve") == "1")

@@ -13,6 +13,16 @@ if __name__ == "__main__":
 
     freeze_support()
     if len(sys.argv) == 3 and sys.argv[1] == "--clip-service":
+        # Select a private ONNX runtime before importing any native modules.
+        # All other services retain their pinned audio runtime.
+        if sys.platform == "win32":
+            from pathlib import Path
+
+            runtime = Path(getattr(sys, "_MEIPASS", sys.prefix)) / "clip-dml"
+            if runtime.is_dir():
+                # Keep the handle alive for delay-loaded DirectML dependencies.
+                _clip_dlls = os.add_dll_directory(str(runtime / "onnxruntime" / "capi"))
+                sys.path.insert(0, str(runtime))
         from clip_service import run
 
         sys.exit(run(sys.argv[2]))

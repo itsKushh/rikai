@@ -56,7 +56,7 @@ Ouvrez **Modules → Clips** pour monter en plein écran un extrait de trois min
 
 **Format** s’ouvre à l’import et propose huit dispositions. Ajustez séparément les cadrages de la webcam et du jeu. Un clic droit sur la timeline permet de couper à la souris ou à la tête de lecture. **Sons** propose la préécoute de 152 bruitages et quatre jingles hors ligne.
 
-Dans **Format**, **Caméra à gauche** et **Caméra à droite** placent une grande incrustation sur le jeu. Sélectionnez une zone puis ouvrez **Upscale IA** pour améliorer la facecam ou le gameplay séparément. Les quatre modèles se téléchargent à la demande. Le calcul se fait sur le processeur, en pause et à l’export. [Comparer les modèles et les temps de calcul](docs/CLIPS.md#améliorer-une-zone-avec-upscale-ia).
+Dans **Format**, **Caméra à gauche** et **Caméra à droite** placent une grande incrustation sur le jeu. Sélectionnez une zone puis ouvrez **Upscale IA** pour améliorer la facecam ou le gameplay séparément. Les quatre modèles se téléchargent à la demande. Le calcul s’effectue en pause et à l’export. Dans **Paramètres → Calcul**, **CUDA** sélectionne le GPU NVIDIA pour l’upscale via DirectML et l’encodage H.264 via NVENC. **CPU** conserve l’upscale logiciel et x264. La fenêtre d’export indique les moteurs utilisés. [Comparer les modèles et les temps de calcul](docs/CLIPS.md#améliorer-une-zone-avec-upscale-ia).
 
 Glissez les calques sur l’aperçu et double-cliquez sur un texte pour le modifier. Réglez les animations dans **Propriétés**. Tirez les coins supérieurs des éléments de la timeline pour régler la durée et l’intensité des fondus.
 
@@ -190,6 +190,7 @@ En développement, synchronisez le moteur Python puis lancez l’interface Rust.
 
 ```powershell
 uv sync --directory ai-worker --locked --python 3.12 --extra summary
+uv pip install --python ai-worker/.venv/Scripts/python.exe --no-deps --require-hashes --target ai-worker/.venv/clip-dml -r ai-worker/clip-dml.txt
 cargo run --locked -p rikai
 ```
 

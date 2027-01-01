@@ -434,38 +434,90 @@ async function exportMovie(size) {
   const total = lengthOf(p),
     canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = dims(p.aspect, size);
+  const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: !compute.gpu });
   const lines = captions(p);
+  const label = document.createElement("small");
+  $("#progress").after(label);
   try {
     for (const o of p.layers.filter((o) => o.kind === "image")) await resource(o.src).decode();
     const pcm = await mix(total);
-    await post("begin", pcm, { w: canvas.width, h: canvas.height, frames: total });
-    await seekExact(0);
-    const started = performance.now();
-    for (let i = 0; i < total; i++) {
+    async function render(retry) {
       if (cancelled) throw Error("cancel");
-      const images = await srExport(i);
-      if (cancelled) throw Error("cancel");
-      compose(canvas, i, lines, false, images);
-      const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.965));
-      if (!blob) throw Error("process");
-      // Keep at most one frame in transit. Seeking the next image can overlap the encoder.
-      await Promise.all([post("frame", blob, { i }), i + 1 < total && seekExact(i + 1)]);
-      progress((i + 1) / total);
-      if (images.size && i >= 2 && i + 1 < total) {
-        const seconds = Math.ceil(((performance.now() - started) / 1000 / (i + 1)) * (total - i - 1));
-        const eta = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-          .map((n) => String(n).padStart(2, "0"))
-          .join(":");
-        $("#percent").textContent += " · ≈ " + eta;
+      const start = await post("begin", pcm, {
+        w: canvas.width,
+        h: canvas.height,
+        frames: total,
+        retry: +retry,
+      });
+      setCompute(start.compute);
+      if (compute.gpu) {
+        for (const [id, entry] of srCache) if (entry.backend === "CPU") srCache.delete(id);
+      }
+      const backends = new Set();
+      const describe = () => {
+        label.textContent =
+          "H.264 · " +
+          computeLabel(start.encoder) +
+          (backends.size
+            ? "   /   " + tr("Upscale IA") + " · " + [...backends].map(computeLabel).join(" + ")
+            : "");
+      };
+      describe();
+      await seekExact(0);
+      const started = performance.now();
+      let pending = Promise.resolve();
+      try {
+        for (let i = 0; i < total; i++) {
+          if (cancelled) throw Error("cancel");
+          const images = await srExport(i, backends);
+          if (cancelled) throw Error("cancel");
+          compose(canvas, i, lines, false, images);
+          // Keep the previous encode in flight during seek, inference and composition.
+          // One raw frame at most in transit. No intermediate JPEG or chroma loss.
+          const failure = await pending;
+          if (failure) throw failure;
+          if (cancelled) throw Error("cancel");
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          pending = post("frame", new Blob([data]), { i }).then(
+            () => null,
+            (err) => err,
+          );
+          if (i + 1 < total) await seekExact(i + 1);
+          describe();
+          progress(i / total);
+          if (i >= 2 && i + 1 < total) {
+            const seconds = Math.ceil(((performance.now() - started) / 1000 / (i + 1)) * (total - i - 1));
+            const eta = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+              .map((n) => String(n).padStart(2, "0"))
+              .join(":");
+            $("#percent").textContent += " · ≈ " + eta;
+          }
+        }
+        const failure = await pending;
+        if (failure) throw failure;
+        if (cancelled) throw Error("cancel");
+        const result = await post("finish");
+        progress(1);
+        return { ...result, renderer: label.textContent };
+      } finally {
+        await pending;
       }
     }
-    if (cancelled) throw Error("cancel");
-    return await post("finish");
+    try {
+      return await render(false);
+    } catch (e) {
+      if (e.message !== "retryEncoder" || cancelled || compute.strict) throw e;
+      // A stream cannot change codec mid-file. Start once more in software.
+      await post("abort");
+      progress(0);
+      return await render(true);
+    }
   } catch (e) {
     await post("abort").catch(() => {});
-    throw e;
+    throw cancelled ? Error("cancel") : e;
   } finally {
     exporting = false;
+    await refreshCompute().catch(() => {});
     draw();
   }
 }

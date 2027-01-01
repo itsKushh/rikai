@@ -53,6 +53,20 @@ Ces sources documentent des méthodes de travail. Les choix sont à valider avec
 6. **Montage auto** combine coupes, zoom et sous-titres. Pour la parole, choisir un modèle de transcription Whisper, Parakeet, Cohere ou Qwen3-ASR dans **Paramètres → Modèles**. Clips utilise son dossier local sur CPU et ne lance aucun téléchargement de modèle. Si un modèle ONNX ne peut pas dater les mots, Clips conserve la phrase avec les bornes du passage parlé. Sans modèle, les coupes, les zooms, l’import SRT et la saisie manuelle restent disponibles.
 7. Pour disposer un élément, le sélectionner dans l’aperçu et le déplacer. Tirer le point blanc pour redimensionner un calque. La molette agit sur le zoom, **Maj** affine le réglage. Cliquer dans la zone à ajuster. En **Incrustation**, **Caméra à gauche** et **Caméra à droite**, le jeu occupe toute la scène. Les deux dispositions latérales superposent une webcam plus grande (55 % de la largeur par défaut contre 43 % en incrustation). Chaque disposition mémorise sa position et sa taille. Faire glisser la webcam sur l’image ou maintenir **Alt** pour déplacer le contenu de son cadre. Les repères de sécurité et les poignées de sélection sont exclus de la vidéo.
 
+### Choisir le processeur ou le GPU
+
+Utiliser **Paramètres → Calcul → Transcription et exports Clips**. Le choix reste commun à toute l’application. Les nouveaux aperçus et exports le prennent en compte sans redémarrage. Un export en cours conserve ses réglages de départ. Le réglage **Accélération graphique** de l’interface concerne les fenêtres.
+
+| Choix global | Upscale | MP4 H.264 |
+| --- | --- | --- |
+| CPU | ONNX Runtime sur CPU | libx264 |
+| CUDA | DirectML sur la carte NVIDIA sous Windows | NVENC haute qualité, entrée RGBA ou NV12 selon le pilote |
+| CUDA avec **Exiger le calcul sur GPU** | Échec explicite si le modèle activé ne peut pas tourner sur GPU | Échec explicite si NVENC est indisponible |
+
+- Le service Windows de Clips embarque sa propre version de [DirectML pour ONNX Runtime](https://pypi.org/project/onnxruntime-directml/1.24.4/). Une carte NVIDIA compatible et son pilote sont nécessaires. Le téléchargement proposé pour Whisper CUDA est indépendant. Sur un portable hybride, Clips recherche l’adaptateur NVIDIA via DXGI. Le temps de calcul GPU règle les pauses entre portions de l’image traitées par l’IA. NVENC utilise un moteur vidéo dédié. La composition, les transferts, certains filtres, l’audio et le multiplexage utilisent encore le CPU.
+- Sans exigence GPU, une indisponibilité de l’un des deux moteurs entraîne un **Relais CPU** pour cette étape. En cas d’échec de l’IA en milieu d’image, toute la zone est recalculée. Si NVENC tombe en panne en cours de fichier, le rendu recommence une seule fois depuis la première image sur l’encodeur logiciel. La progression et le récapitulatif distinguent l’encodeur H.264 et le moteur IA réellement utilisés.
+- Pour une facecam, commencer avec **Real-ESRGAN General**, précision **Équilibrée**, intensité **75 %**, netteté **6 %**, réduction du bruit **0 %** et **Préserver les couleurs source**. Ces valeurs s’appliquent aux nouvelles configurations. Sur un projet déjà réglé, le nouvel interrupteur est facultatif. Il corrige les écarts locaux de couleur et de luminance par rapport aux pixels d’entrée et limite les halos de netteté. Les détails reconstitués peuvent être inexacts. Comparer plusieurs images sur les yeux, les contours et les textes du jeu.
+
 ### Améliorer une zone avec Upscale IA
 
 Dans **Format**, sélectionner la facecam ou le gameplay et cliquer sur l’icône de cerveau. Le panneau **Upscale IA** est aussi disponible dans les propriétés du plan ou d’une image importée. Chaque zone a ses propres réglages. L’effet est désactivé à la création. Commencer par la petite caméra, où les défauts de compression sont les plus visibles.
@@ -112,7 +126,7 @@ La vitesse de lecture est constante par plan, de 0,25× à 3×. Scinder le plan 
 - `engine.js` travaille en images entières. À 30 i/s, une image correspond à 1 600 échantillons par canal. Les vidéos de cadence différente sont converties à l’import. La navigation image par image porte donc sur la séquence normalisée. Les mots sont rattachés au média source et reprojetés après montage. Modifier une ligne affecte toutes les occurrences du média dans ce projet et remplace son alignement mot à mot par une estimation.
 - `clip_camera.py` utilise [YuNet](../ai-worker/clip_models/README.md) sur le processeur. Il examine jusqu’à neuf images et des portions de ces images à plus haute résolution. Le moteur regroupe les visages fixes, compare les quatre bords de chaque rectangle candidat et cherche les éléments graphiques fixes adjacents à la caméra. Le média conserve les coordonnées normalisées, sans descripteur d’identité. Une webcam masquée, animée ou très petite peut échapper à la détection. Un visage dans le jeu peut aussi la déclencher. Les pixels cachés par une webcam déjà incrustée ne peuvent pas être reconstruits.
 - `framing.js` adapte le cadre du jeu au rapport de chaque disposition en privilégiant la visée centrale et en écartant la webcam et les bandeaux proches. Le mode **Fond flouté** conserve la prise entière. `crop-editor.js` utilise la projection du rendu pour montrer les zones réellement visibles. Les guides sont dessinés exclusivement dans la vue source. Les projets antérieurs gardent leur cadrage jusqu’à une nouvelle détection manuelle.
-- `render.js` compose une image sur Canvas 2D et planifie le son avec Web Audio. La lecture se cale sur l’horloge audio. Le rendu avance image par image, transmet des JPEG au service local et mélange le PCM hors ligne. PyAV finalise puis renomme le fichier temporaire. L’aperçu travaille à 720 px sur le petit côté. Le rendu 1 080 px redessine les textes à la taille cible. Les codecs et le rééchantillonnage introduisent de faibles différences.
+- `render.js` compose une image sur Canvas 2D et planifie le son avec Web Audio. La lecture se cale sur l’horloge audio. Le rendu transmet les pixels RGBA au service local sans compression intermédiaire et mélange le PCM hors ligne. Pendant l’encodage d’une image, l’éditeur prépare la suivante. Une seule image est en transit. PyAV finalise puis renomme le fichier temporaire. L’aperçu travaille à 720 px sur le petit côté. Le rendu 1 080 px redessine les textes à la taille cible. Les codecs et le rééchantillonnage introduisent de faibles différences.
 - La bibliothèque charge les vignettes à la demande. Les buffers audio sont réutilisés pour les sources actives. Une longue séquence riche en effets peut utiliser plusieurs centaines de Mo. L’export CPU peut prendre plus de temps que la durée du montage. Une fermeture forcée peut laisser un fichier temporaire. Conserver assez de place pour les copies et l’export.
 
 ## Vérification reproductible
@@ -127,6 +141,16 @@ PYTHONPATH=ai-worker/.venv/lib/python3.12/site-packages CHROMIUM_PATH=/usr/bin/c
 
 Le test Chromium produit un signal et une mire synthétiques. Il vérifie notamment les quatre ratios, les huit dispositions, les deux modes de coupe, le montage automatique, la manipulation directe, les courbes, les exports MP4 et SRT, l’annulation, le rechargement et la disposition dans les six langues. L’écart moyen absolu de l’image témoin à 720p doit rester inférieur à 7 sur 255. Les tests réseau et de transcription remplacent la réponse distante et le moteur de reconnaissance par des données contrôlées. Le test d’export 1080p utilise une réponse d’upscale synthétique pour isoler la zone modifiée et vérifier l’absence des guides de comparaison dans le fichier. La compilation Windows teste aussi le démarrage du worker empaqueté.
 
+### Vérifier l’accélération vidéo sous Windows
+
+1. Sur une carte NVIDIA compatible, exporter les mêmes 30 images en 720p et 1080p avec **CPU**, puis **CUDA** avec le GPU exigé. Vérifier le nombre d’images, la synchronisation et le résultat H.264. Contrôler l’activité « Video Encode » de la carte NVIDIA et la mention **NVENC** dans Clips.
+2. Activer General sur la caméra seule, puis ESPCN sur le jeu également. Vérifier l’apparition de **DirectML** en pause et pendant l’export. Comparer la couleur de la peau, le texte du HUD et le mouvement à la source. Vérifier que la séparation de la loupe reste absente du MP4.
+3. Vérifier le retour sur CPU sans fermer l’éditeur. Sur un poste sans GPU compatible, essayer le mode obligatoire puis le relais autorisé. Annuler un export long et vérifier qu’aucun fichier partiel n’est publié.
+
+Les essais Linux sans GPU ne mesurent pas la vitesse de DirectML ou de NVENC. Sur une séquence de test de 30 images avec incrustation gauche, sans upscale, les moyennes de deux exports Chromium CPU par définition sont passées de 5,31 à 3,00 s en 720p et de 7,36 à 4,99 s en 1080p par rapport à `5bbea6a`. Ces mesures courtes incluent la composition et l’encodage, hors import. Elles dépendent fortement de la configuration.
+
+Sur une zone test de 461 × 238 pixels, avec General ×4 et netteté à 6 %, l’erreur absolue moyenne par canal RVB après réduction à la taille initiale est passée de 2,69 à 0,77 sur 255 en activant **Préserver les couleurs source**. La mesure porte sur les blocs de 4 × 4 pixels du modèle avant mélange. Elle évalue les couleurs de cette seule image. Elle ne mesure ni les détails réels manquants ni la stabilité temporelle.
+
 ## Feuille de route
 
 | Étape | Livrable | Critère de sortie |
@@ -136,6 +160,6 @@ Le test Chromium produit un signal et une mire synthétiques. Il vérifie notamm
 | V1.1 · fiabilité | Diagnostic détaillé des liens, récupération après fermeture forcée, gestion de l’espace et optimisation des rendus | Reprise après interruption, médias manquants signalés, comparaison des temps et de la mémoire avec la V1 |
 | V1.2 · montage assisté | Détection vocale des pauses sous fond sonore, recadrage avec suivi du sujet et suggestions de coupes à valider | Contrôle plan par plan, désactivation possible et annulation complète |
 | V1.3 · mouvement et audio | Remappage temporel continu, conservation de la hauteur de voix, transitions entre deux plans, mixage avec mesure de sonie | Mesurer l’alignement image, mots et son sur des changements successifs de vitesse |
-| V1.4 · production | Modèles complets de séquence, variantes de formats, file d’exports et accélération matérielle avec repli CPU | Comparaison visuelle des rendus, annulation et échec isolés par export |
+| V1.4 · production | Modèles complets de séquence, variantes de formats, file d’exports et optimisation des transferts GPU | Comparaison visuelle des rendus, annulation et échec isolés par export |
 
 Les étapes après la recette V1 sont des propositions. La publication sur les réseaux, la recherche d’un moment fort dans plusieurs heures de direct et le stockage distant restent hors du périmètre actuel.

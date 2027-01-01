@@ -1,4 +1,9 @@
 {
+  "Relais CPU": ["CPU fallback", "Respaldo por CPU", "Резервный режим ЦП", "CPU に切り替え", "已回退到 CPU"],
+  "GPU exigé": ["GPU required", "GPU obligatoria", "Требуется ГП", "GPU 必須", "必须使用 GPU"],
+  "Préserver les couleurs source": ["Preserve source colours", "Conservar los colores originales", "Сохранить исходные цвета", "元の色を保持", "保留原始色彩"],
+  "Upscale GPU indisponible. Vérifiez le pilote NVIDIA ou autorisez le relais CPU dans les paramètres.": ["GPU upscaling unavailable. Check your NVIDIA driver or allow CPU fallback in Settings.", "Escalado por GPU no disponible. Revisa el controlador NVIDIA o permite el uso de la CPU en los ajustes.", "Масштабирование на ГП недоступно. Проверьте драйвер NVIDIA или разрешите переход на ЦП в настройках.", "GPU 超解像が使えません。NVIDIA ドライバーを確認するか、設定で CPU への切り替えを許可してください。", "无法用 GPU 放大。请检查 NVIDIA 驱动程序，或在设置中允许回退到 CPU。"],
+  "NVENC indisponible. Vérifiez le pilote NVIDIA et les encodages en cours ou autorisez le relais CPU.": ["NVENC unavailable. Check the NVIDIA driver and active encodes or allow CPU fallback.", "NVENC no disponible. Revisa el controlador NVIDIA y las codificaciones activas o permite el uso de la CPU.", "NVENC недоступен. Проверьте драйвер NVIDIA и активные сеансы кодирования или разрешите переход на ЦП.", "NVENC が使えません。NVIDIA ドライバーと実行中のエンコードを確認するか、CPU への切り替えを許可してください。", "NVENC 不可用。请检查 NVIDIA 驱动程序和当前编码任务，或允许回退到 CPU。"],
   "Upscale IA": ["AI upscale", "Escalado IA", "ИИ-апскейл", "AI 超解像", "AI 超分辨率"],
   "Modèle": ["Model", "Modelo", "Модель", "モデル", "模型"],
   "Activer sur cette zone": ["Enable for this region", "Activar en esta zona", "Применить к этой области", "この範囲に適用", "应用于此区域"],

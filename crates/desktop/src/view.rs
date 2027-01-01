@@ -1043,7 +1043,7 @@ impl Desk {
         col()
             .gap(px(18.))
             .child(
-                col().child(label("Transcription")).child(
+                col().child(label("Transcription et exports Clips")).child(
                     div()
                         .flex()
                         .items_start()
@@ -1054,12 +1054,15 @@ impl Desk {
             )
             .when(onnx, |d| {
                 d.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
-                    "Ce modèle utilise le CPU pour transcrire. Le réglage de calcul concerne la traduction en direct.",
+                    "Ce modèle transcrit sur CPU. Le choix CPU ou CUDA s’applique à la traduction en direct et aux exports Clips.",
                 )))
             })
             .when(self.settings["device"] == "cuda", |d| {
                 d.child(
                     col()
+                        .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
+                            "Clips utilise DirectML pour l’upscale et NVENC pour l’encodage. Le pilote NVIDIA suffit pour Clips.",
+                        )))
                         .when(!self.nvidia_ready, |c| {
                             c.child(action("Installer le moteur NVIDIA", false, cx, |s, _| {
                                 s.page = Page::ConfirmDownload("NVIDIA CUDA");

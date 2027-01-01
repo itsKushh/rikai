@@ -6,6 +6,31 @@ let srModels = {},
   srCompare = false,
   srSplit = 50,
   srFocus = [0.5, 0.5];
+let compute = { gpu: false, strict: false, duty: 100, threads: 0 };
+function computeLabel(backend) {
+  if (!compute.gpu) return "CPU";
+  if (backend === "CPU") return tr("Relais CPU");
+  if (backend) return backend;
+  return "GPU NVIDIA" + (compute.strict ? " · " + tr("GPU exigé") : "");
+}
+function setCompute(next) {
+  if (JSON.stringify(next) === JSON.stringify(compute)) return false;
+  compute = next;
+  srFailed.clear();
+  srCache.clear();
+  return true;
+}
+async function refreshCompute() {
+  const next = await fetch("compute").then((r) => r.json());
+  if (!exporting && setCompute(next) && p) {
+    stopSRPreview();
+    inspector();
+    draw();
+  }
+}
+// The native shell sends the settings over its private pipe. Read them back
+// from the local service, including on open and after a long render.
+window.clipComputeChanged = () => setTimeout(() => refreshCompute().catch(failure), 100);
 const srNames = {
   general: "Real-ESRGAN General",
   fast: "ESPCN",
@@ -21,11 +46,22 @@ const srNotes = {
 fields.srModel = Object.keys(srNames);
 fields.srQuality = ["eco", "balanced", "fine"];
 Object.assign(labels, srNames, { eco: "Économique", balanced: "Équilibrée", fine: "Haute précision" });
+msg.gpu =
+  "Upscale GPU indisponible. Vérifiez le pilote NVIDIA ou autorisez le relais CPU dans les paramètres.";
+msg.nvenc =
+  "NVENC indisponible. Vérifiez le pilote NVIDIA et les encodages en cours ou autorisez le relais CPU.";
 msg.upscale = "Modèle indisponible. Téléchargez-le dans Upscale IA.";
 msg.srFail = "Échec de l’upscale. Vérifiez le modèle et la mémoire disponible.";
 const srKey = (o) => (o.kind === "image" ? "picture" : activeCam(o) ? "facecam" : "gameplay");
 const srId = (o) => o.id + ":" + srKey(o);
-const defaultSR = () => ({ model: "general", quality: "balanced", mix: 85, sharp: 15, enabled: false });
+const defaultSR = () => ({
+  model: "general",
+  quality: "balanced",
+  mix: 75,
+  sharp: 6,
+  preserve: true,
+  enabled: false,
+});
 const srSettings = (o) => o[srKey(o)] || defaultSR();
 function srPanel(o) {
   const settings = srSettings(o),
@@ -52,7 +88,9 @@ function srPanel(o) {
     tr(srNotes[settings.model]) +
     '</small><nav class="sr-meta"><span>×' +
     m.scale +
-    " · CPU</span><span>" +
+    ' · <span id="srBackend">' +
+    esc(computeLabel(srCache.get(srId(o))?.backend)) +
+    "</span></span><span>" +
     bytes +
     " " +
     tr("Mo") +
@@ -62,6 +100,7 @@ function srPanel(o) {
       : b("Télécharger et activer", "srInstall", "download", "btn primary")) +
     (m.ready && settings.enabled
       ? field("Précision", "srQuality", labels[settings.quality]) +
+        toggle("Préserver les couleurs source", "srPreserve", !!settings.preserve) +
         range("Intensité", "srMix", 0, 100, 1, "%", settings.mix) +
         range("Netteté", "srSharp", 0, 100, 1, "%", settings.sharp) +
         range("Réduction du bruit", "srNoise", 0, 100, 1, "%", settings.noise ?? 0) +
@@ -105,6 +144,7 @@ function srChange(o, k, v) {
       srModel: "model",
       srMix: "mix",
       srQuality: "quality",
+      srPreserve: "preserve",
       srEnabled: "enabled",
       srSharp: "sharp",
       srNoise: "noise",
@@ -113,8 +153,9 @@ function srChange(o, k, v) {
   if (k === "srModel") conf.enabled = !!srModels[v].ready;
   srFailed.clear();
 }
-function srToggle(fromFormat) {
+async function srToggle(fromFormat) {
   pause();
+  await refreshCompute();
   const o = fromFormat ? liveClip() : current();
   if (!o) return;
   if (fromFormat) {
@@ -159,8 +200,10 @@ function srJob(o, key, src, crop, width, height, frame) {
     m = srModels[conf?.model];
   if (!conf?.enabled || !conf.mix || !m) return;
   const [x, y, sw, sh] = crop;
-  // 'fine' retains up to twice the input resolution of the economical mode.
-  const quality = { eco: 1, balanced: 1.35, fine: 2 }[conf.quality] || 1;
+  // For a small webcam, keep original pixels when possible instead of
+  // shrinking the source aggressively just to enlarge it again.
+  const quality =
+    { eco: 1, balanced: conf.preserve ? 1.65 : 1.35, fine: conf.preserve ? 3 : 2 }[conf.quality] || 1;
   const zoom = Math.min(
     1,
     (quality * Math.max(width / sw, height / sh)) / m.scale,
@@ -170,7 +213,21 @@ function srJob(o, key, src, crop, width, height, frame) {
   const w = Math.max(1, Math.floor(sw * zoom)),
     h = Math.max(1, Math.floor(sh * zoom));
   const id = o.id + ":" + key;
-  const hash = JSON.stringify([o.src, frame, x, y, sw, sh, w, h, conf.model, conf.sharp, conf.noise ?? 0]);
+  const hash = JSON.stringify([
+    o.src,
+    frame,
+    x,
+    y,
+    sw,
+    sh,
+    w,
+    h,
+    conf.model,
+    conf.sharp,
+    conf.noise ?? 0,
+    !!conf.preserve,
+    compute,
+  ]);
   return { id, hash, src, crop, w, h, conf: { ...conf }, m };
 }
 function srJobs(f) {
@@ -254,7 +311,7 @@ let srTimer,
   srRunning = false,
   srRequest,
   srPending;
-const srFailed = new Set();
+const srFailed = new Map();
 function stopSRPreview() {
   if (!srRunning || !srRequest || srRequest.signal.aborted) return;
   srRequest.abort();
@@ -271,7 +328,14 @@ async function srCompute(j) {
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(src, ...crop, 0, 0, w, h);
   const pixels = ctx.getImageData(0, 0, w, h);
-  const params = new URLSearchParams({ model: conf.model, w, h, sharp: conf.sharp, noise: conf.noise ?? 0 });
+  const params = new URLSearchParams({
+    model: conf.model,
+    w,
+    h,
+    sharp: conf.sharp,
+    noise: conf.noise ?? 0,
+    preserve: +!!conf.preserve,
+  });
   const controller = new AbortController();
   srRequest = controller;
   try {
@@ -284,13 +348,18 @@ async function srCompute(j) {
     if (!res.ok) {
       const code = (await res.json()).error;
       if (code === "upscale") srModels[conf.model].ready = false;
-      throw Error(code === "upscale" ? "upscale" : cancelled ? "cancel" : "srFail");
+      throw Error(code === "upscale" || code === "gpu" ? code : cancelled ? "cancel" : "srFail");
     }
     const data = new Uint8ClampedArray(await res.arrayBuffer());
     canvas.width = w * j.m.scale;
     canvas.height = h * j.m.scale;
     ctx.putImageData(new ImageData(data, canvas.width, canvas.height), 0, 0);
-    return { hash: j.hash, canvas, seconds: (performance.now() - started) / 1000 };
+    return {
+      hash: j.hash,
+      canvas,
+      backend: res.headers.get("X-Rikai-Backend") || "CPU",
+      seconds: (performance.now() - started) / 1000,
+    };
   } finally {
     if (srRequest === controller) srRequest = null;
   }
@@ -363,6 +432,8 @@ function srPreview(f) {
       images.set(j.id, srMix(j, result));
       if (j.id === srId(current())) {
         if (loupe) srInspect(j, images.get(j.id));
+        const info = $("#srBackend");
+        if (info) info.textContent = computeLabel(result.backend);
         status =
           tr("Aperçu IA") +
           " · " +
@@ -373,7 +444,8 @@ function srPreview(f) {
           result.seconds.toLocaleString(locale, { maximumFractionDigits: 2 }) +
           " s";
       }
-    } else if (srFailed.has(j.hash) || !j.m.ready) status = tr(j.m.ready ? msg.srFail : msg.upscale);
+    } else if (srFailed.has(j.hash) || !j.m.ready)
+      status = tr(j.m.ready ? msg[srFailed.get(j.hash)] || msg.srFail : msg.upscale);
     else next ??= j;
   }
   for (const id of srCache.keys()) if (!jobs.some((j) => j.id === id)) srCache.delete(id);
@@ -388,7 +460,7 @@ function srPreview(f) {
         if (!exporting) srCache.set(next.id, result);
       } catch (e) {
         if (e.name !== "AbortError") {
-          srFailed.add(next.hash);
+          srFailed.set(next.hash, e.message);
           failure(e);
           if (!next.m.ready) inspector();
         }
@@ -400,7 +472,7 @@ function srPreview(f) {
   }
   return images;
 }
-async function srExport(f) {
+async function srExport(f, backends) {
   const images = new Map(),
     jobs = srJobs(f);
   for (const id of srCache.keys()) if (!jobs.some((j) => j.id === id)) srCache.delete(id);
@@ -411,6 +483,7 @@ async function srExport(f) {
       result = await srCompute(j);
       srCache.set(j.id, result);
     }
+    backends.add(result.backend);
     images.set(j.id, srMix(j, result));
   }
   return images;

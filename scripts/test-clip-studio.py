@@ -381,6 +381,18 @@ def exercise(page, server, root, mocks):
     page.locator('[data-check="srEnabled"]').click()
     wait("srCache.has(liveClip().id+':facecam')")
     assert run("liveClip().facecam.enabled && !liveClip().gameplay")
+    assert run("liveClip().facecam.mix===75 && liveClip().facecam.preserve")
+    # Use a fully synthetic foreground so the colour check does not depend on
+    # the current source-preserving default or the original camera pixels.
+    mix = page.locator('[data-number="srMix"]')
+    mix.fill("100")
+    mix.press("Enter")
+    assert run("liveClip().facecam.mix===100")
+    server.configure({"device": "cuda", "gpu_duty": 70, "strict_cuda": False})
+    run("window.clipComputeChanged()")
+    wait("compute.gpu && compute.duty===70 && srCache.has(liveClip().id+':facecam')")
+    expect(page.locator("#srBackend")).to_have_text("Relais CPU")
+    mocks.enter_context(patch("clip_media.nvenc_track", side_effect=ValueError("driver")))
     page.locator('[data-check="srCompare"]').click()
     expect(page.locator("#srLoupe")).to_be_visible()
     run("srSplit=100;draw()")
@@ -388,14 +400,20 @@ def exercise(page, server, root, mocks):
     act("export")
     act("movie:1080")
     wait("!!document.querySelector('[data-act=reveal]')", timeout=60000)
+    assert "Relais CPU" in run("modal.textContent")
     with av.open(str(next(f for f in root.glob("Rikai*.mp4") if f != out))) as movie:
         v = movie.streams.video[0]
         assert (v.width, v.height, v.frames) == (1080, 1920, 6)
         # The comparison divider and the original half must stay out of exports.
         image = next(movie.decode(video=0)).to_ndarray(format="rgb24")
-        assert image[960, 580:980, 0].mean() > 195 and image[960, 580:980, 1].mean() < 65
+        red, green, blue = image[960, 580:980].mean(axis=0)
+        print("1080p · camera RGB", red, green, blue)
+        assert red > 230 and green < 25 and 148 < blue < 210
     assert len(calls) >= 6 and all(w <= 205 and h <= 116 for w, h in calls)
     act("close")
+    server.configure({"device": "cpu"})
+    run("window.clipComputeChanged()")
+    wait("!compute.gpu")
     act("projects")
     page.locator("#name").fill("Second")
     submit()

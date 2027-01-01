@@ -2,9 +2,9 @@
 
 import importlib.metadata as md
 import json
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 dest = Path("dist/notices")
 dest.mkdir(parents=True, exist_ok=True)
@@ -46,7 +46,7 @@ for p in meta["packages"]:
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, folder / f.name)
     rows.append([package, p["license"], p["repository"]])
-for p in md.distributions():
+for p in [*md.distributions(), *md.distributions(path=["dist/rikai-worker/_internal/clip-dml"])]:
     package = p.metadata["Name"]
     rows.append(
         [

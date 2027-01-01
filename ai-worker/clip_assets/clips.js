@@ -1296,13 +1296,16 @@ async function action(code) {
   }
   if (a === "export") {
     pause();
+    await refreshCompute();
     dialog(
       "Exporter",
       "<p>" +
         p.aspect +
         " · " +
         tc(total) +
-        " · MP4 · H.264 / AAC · 30 ips</p>" +
+        " · MP4 · H.264 / AAC · 30 ips</p><small>" +
+        esc(computeLabel()) +
+        "</small>" +
         ([...p.clips, ...p.layers].some(
           (o) => o.facecam?.enabled || o.gameplay?.enabled || o.picture?.enabled,
         )
@@ -1325,7 +1328,11 @@ async function action(code) {
         : await post("srt", new Blob([srt(p)]));
     return dialog(
       "Export terminé",
-      "<p>" + esc(result.path) + "</p>" + b("Ouvrir le dossier", "reveal", "folder-open"),
+      "<p>" +
+        esc(result.path) +
+        "</p>" +
+        (result.renderer ? "<small>" + esc(result.renderer) + "</small>" : "") +
+        b("Ouvrir le dossier", "reveal", "folder-open"),
     );
   }
   if (a === "reveal") return post("reveal");
@@ -1946,6 +1953,7 @@ async function init() {
   ]);
   dict = { ...baseStrings, ...strings };
   srModels = data.upscalers;
+  setCompute(data.compute);
   model = data.model;
   lib = data.library;
   session =

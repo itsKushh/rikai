@@ -39,16 +39,34 @@ def invoke(method, params, expected):
 # Verify that the packaged worker can actually serve both sets of WebView resources.
 with tempfile.TemporaryDirectory() as folder:
     from urllib.request import urlopen
+    import time
     with subprocess.Popen([*command, "--clip-service", folder], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as proc:
         try:
-            url = json.loads(proc.stdout.readline())["editor"]
+            info = json.loads(proc.stdout.readline())
+            url = info["editor"]
+            assert "CPUExecutionProvider" in info["providers"]
+            if sys.platform == "win32":
+                assert "DmlExecutionProvider" in info["providers"] and info["nvenc"], info["providers"]
             assert url.startswith("http://127.0.0.1:") and "/clips/" in url
             for name in ("", "common.js", "clips.js", "engine.js", "render.js", "framing.js",
                          "tools.js", "crop-editor.js", "upscale.js", "layers.js", "clips.css", "locales.json", "session",
                          "media/score_oops/audio.wav", "media/fx_record_scratch/audio.wav"):
                 with urlopen(url + name, timeout=5) as resource:
                     assert resource.status == 200 and resource.read(), name
+            # Exercise the live settings pipe without requiring a physical GPU on CI.
+            for gpu in (True, False):
+                update = {"device": "cuda" if gpu else "cpu", "gpu_duty": 65, "strict_cuda": True}
+                proc.stdin.write(json.dumps(update) + "\n")
+                proc.stdin.flush()
+                for _ in range(50):
+                    with urlopen(url + "compute", timeout=5) as response:
+                        policy = json.load(response)
+                    if policy["gpu"] is gpu:
+                        break
+                    time.sleep(.04)
+                assert policy["gpu"] is gpu and policy["strict"] is gpu, policy
+                assert policy["duty"] == (65 if gpu else 100)
             proc.communicate(timeout=15)
             assert proc.returncode == 0
         finally:

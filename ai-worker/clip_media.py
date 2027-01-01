@@ -4,11 +4,11 @@ import math
 import os
 import wave
 from fractions import Fraction
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import av
 import numpy as np
+from clip_compute import Compute
 from onnx_speech import OnnxSpeech, is_onnx, ready
 
 FPS = 30
@@ -87,10 +87,10 @@ def resolve_link(url):
         raise ValueError("access") from exc
 
 
-def video_track(out, w, h, quality, preset):
+def video_track(out, w, h, quality, preset, threads=0):
     stream = out.add_stream("libx264", rate=FPS)
     stream.width, stream.height, stream.pix_fmt = w, h, "yuv420p"
-    stream.options = {"preset": preset, "crf": str(quality), "threads": str(min(6, os.cpu_count() or 2))}
+    stream.options = {"preset": preset, "crf": str(quality), "threads": str(threads or min(6, os.cpu_count() or 2))}
     if preset == "fast":
         # Constrain unusually detailed footage (e.g. moving particles) on social exports.
         peak = 12000 if min(w, h) <= 720 else 22000
@@ -317,10 +317,35 @@ def transcribe(folder, model, progress):
     return words
 
 
-class Movie:
-    """Sequential JPEGs from the shared compositor + stereo PCM. Publish only after flush."""
+def nvenc_track(out, width, height, native):
+    """High-quality H.264 for social platforms. RGB input offloads colour conversion."""
+    stream = out.add_stream("h264_nvenc", rate=FPS)
+    stream.width, stream.height = width, height
+    stream.pix_fmt = "rgba" if native else "nv12"
+    stream.gop_size = 60
+    stream.codec_context.time_base = Fraction(1, FPS)
+    peak = 12000 if min(width, height) <= 720 else 22000
+    stream.bit_rate = 0
+    stream.options = {
+        "preset": "p5" if native else "p4",
+        "tune": "hq",
+        "rc": "vbr",
+        "cq": "17",
+        "maxrate": f"{peak}k",
+        "bufsize": f"{peak * 2}k",
+    }
+    if native:
+        stream.options = {**stream.options, "multipass": "qres", "rc-lookahead": "12"}
+    # A codec in FFmpeg's registry is not evidence that the hardware, driver
+    # or a free NVENC session exists. Open the actual encoder before frame 0.
+    stream.codec_context.open()
+    return stream
 
-    def __init__(self, path, width, height, frames, pcm):
+
+class Movie:
+    """Lossless RGBA frames from the compositor + stereo PCM. Publish only after flush."""
+
+    def __init__(self, path, width, height, frames, pcm, compute=None, retry=False):
         if (width, height) not in [
             (720, 1280),
             (1080, 1920),
@@ -335,20 +360,67 @@ class Movie:
         if not 1 <= frames <= LIMIT * FPS or len(pcm) != frames * SAMPLES * 4:
             raise ValueError("range")
         self.path, self.frames, self.i, self.pcm = path, frames, 0, pcm
-        self.decoder = av.CodecContext.create("mjpeg", "r")
-        self.output = av.open(str(path), "w", format="mp4", options={"movflags": "+faststart"})
-        self.video = video_track(self.output, width, height, 17, "fast")
-        self.audio = self.output.add_stream("aac", rate=RATE)
-        self.audio.layout = "stereo"
-        self.audio.bit_rate = 192000
+        compute = compute or Compute()
+        self.compute = compute
+        self.encoder = "CPU"
+        self.width, self.height = width, height
+        self.raw = width * height * 4
+        self.convert = av.video.reformatter.VideoReformatter()
+        if compute.gpu and not (retry and not compute.strict):
+            for native in (True, False):
+                try:
+                    self._open(native)
+                except (av.error.FFmpegError, ValueError, RuntimeError) as exc:
+                    if not native and compute.strict:
+                        raise ValueError("nvenc") from exc
+                else:
+                    self.encoder = "NVENC"
+                    return
+        self._open(None)
+
+    def _open(self, native):
+        out = av.open(str(self.path), "w", format="mp4", options={"movflags": "+faststart"})
+        try:
+            if native is None:
+                self.video = video_track(out, self.width, self.height, 17, "fast", self.compute.threads)
+            else:
+                self.video = nvenc_track(out, self.width, self.height, native)
+            self.audio = out.add_stream("aac", rate=RATE)
+            self.audio.layout = "stereo"
+            self.audio.bit_rate = 192000
+            self.output = out
+        except Exception:
+            try:
+                out.close()
+            finally:
+                self.path.unlink(missing_ok=True)
+            raise
+
+    def _encode(self, frame=None):
+        if frame is not None:
+            frame.pts = self.i
+            frame.time_base = Fraction(1, FPS)
+            frame.pict_type = av.video.frame.PictureType.NONE
+        try:
+            packets = self.video.encode(frame)
+        except av.error.FFmpegError as exc:
+            if self.encoder == "NVENC":
+                raise ValueError("nvenc" if self.compute.strict else "retryEncoder") from exc
+            raise
+        # A disk or muxer failure must never trigger a second render.
+        for packet in packets:
+            self.output.mux(packet)
 
     def append(self, index, data):
         if index != self.i or index >= self.frames:
             raise ValueError("order")
-        (frame,) = self.decoder.decode(av.Packet(data))
-        if (frame.width, frame.height) != (self.video.width, self.video.height):
+        if len(data) != self.raw:
             raise ValueError("format")
-        picture(self.output, self.video, frame.reformat(format="yuv420p"), index)
+        pixels = np.frombuffer(data, np.uint8).reshape(self.height, self.width, 4)
+        frame = av.VideoFrame.from_numpy_buffer(pixels, format="rgba")
+        if self.video.pix_fmt != "rgba":
+            frame = self.convert.reformat(frame, format=self.video.pix_fmt)
+        self._encode(frame)
         chunk = np.frombuffer(self.pcm, "<i2", SAMPLES * 2, index * SAMPLES * 4)
         sound = av.AudioFrame.from_ndarray(chunk.reshape(1, -1), format="s16", layout="stereo")
         sound.sample_rate, sound.pts, sound.time_base = RATE, index * SAMPLES, Fraction(1, RATE)
@@ -361,7 +433,7 @@ class Movie:
                 if complete:
                     if self.i != self.frames:
                         raise ValueError("order")
-                    mux(self.output, self.video)
+                    self._encode()
                     mux(self.output, self.audio)
             finally:
                 self.output.close()

@@ -24,6 +24,12 @@ if ($Stage -in 'All','Dependencies') {
         '--config-settings-package','llama-cpp-python:cmake.define.GGML_AVX_VNNI=OFF'
     )
 }
+if ($Stage -in 'All','Dependencies','Worker') {
+    # The two ORT wheels expose the same Python namespace. Keep DirectML out of the
+    # transcription worker and out of PyInstaller's global DLL search directory.
+    $ClipDml = Join-Path $PWD 'ai-worker/.venv/clip-dml'
+    Run-Checked uv @('pip','install','--python',$Python,'--no-deps','--require-hashes','--target',$ClipDml,'-r','ai-worker/clip-dml.txt')
+}
 if ($Stage -in 'All','PythonTests') {
     Run-Checked $Python @('-X','faulthandler','-u','-m','unittest','discover','-s','ai-worker/tests','-v')
 }
@@ -36,6 +42,8 @@ if ($Stage -in 'All','Binaries') {
 }
 if ($Stage -in 'All','Worker') {
     Run-Checked $Python @('-m','PyInstaller','--noconfirm','--clean','--onedir','--name','rikai-worker','--add-data','ai-worker/clip_assets/*:clip_assets','--add-data','ai-worker/clip_models/*:clip_models','--add-data','ai-worker/clip_sounds/*:clip_sounds','--add-data','ai-worker/clip_music/*:clip_music','--collect-all','yt_dlp','--copy-metadata','yt-dlp','--add-data','ai-worker/music_assets/*.js:music_assets','--add-data','ai-worker/music_assets/*.json:music_assets','--add-data','ai-worker/music_assets/*.html:music_assets','--add-data','ai-worker/music_assets/*.css:music_assets','--add-data','ai-worker/music_assets/*.jpg:music_assets','--add-data','ai-worker/music_assets/*.mp4:music_assets','--add-data','assets/nucleo:assets/nucleo','--add-data','assets/inter:assets/inter','--collect-all','sherpa_onnx','--copy-metadata','sherpa-onnx-core','--collect-all','onnxruntime','--collect-all','onnx_asr','--copy-metadata','onnx-asr','--collect-all','ctranslate2','--collect-all','faster_whisper','--collect-all','llama_cpp','--collect-all','sentencepiece','--collect-data','py3langid','--copy-metadata','tqdm','--copy-metadata','huggingface-hub','ai-worker/worker.py')
+    $ClipRuntime = New-Item -ItemType Directory -Force -Path 'dist/rikai-worker/_internal/clip-dml'
+    Copy-Item -Recurse -Path "$ClipDml/onnxruntime","$ClipDml/onnxruntime_directml-*.dist-info" -Destination $ClipRuntime.FullName
     Run-Checked $Python @('scripts/test-worker-bundle.py','dist/rikai-worker/rikai-worker.exe')
 }
 if ($Stage -in 'All','Installer') {

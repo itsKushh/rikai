@@ -16,6 +16,7 @@ import av
 import clip_bank
 import clip_camera
 import clip_media as media
+from clip_compute import Compute
 from clip_upscale import Upscaler
 from onnx_speech import ready as speech_ready
 from parent_pipe import command_lines
@@ -45,11 +46,13 @@ class Studio(ThreadingHTTPServer):
         self.root.mkdir(exist_ok=True, parents=True)
         self.exports = exports or Path.home() / "Videos" / "Rikai"
         self.model = os.environ.get("RIKAI_CLIP_MODEL", "")
+        self.compute = Compute()
         self.lock = threading.RLock()
         self.movie = None
         self.job = {}
         self.cancel = threading.Event()
         self.upscale = Upscaler(self.root)
+        self.configure(json.loads(os.environ.get("RIKAI_CLIP_CONFIG", "{}")))
         self.library = {}
         for file in self.root.glob("incoming-*"):
             if re.fullmatch(r"incoming-[0-9a-f]{16}[.][a-z0-9]+", file.name):
@@ -75,6 +78,16 @@ class Studio(ThreadingHTTPServer):
         self.host = f"127.0.0.1:{self.server_port}"
         self.prefix = "/clips/" + secrets.token_urlsafe(32) + "/"
         self.url = "http://" + self.host + self.prefix
+
+    def configure(self, update):
+        if isinstance(update.get("model"), str):
+            self.model = update["model"]
+        if "device" in update:
+            with self.lock:
+                self.compute = Compute.read(update)
+                if self.movie is None:
+                    with self.upscale.lock:
+                        self.upscale.configure(self.compute)
 
     def model_ready(self):
         return speech_ready(self.model)
@@ -176,7 +189,12 @@ class Studio(ThreadingHTTPServer):
             if complete:
                 raise ValueError("order")
             return {}
-        m.close(complete)
+        try:
+            m.close(complete)
+        finally:
+            if m.compute != self.compute:
+                with self.upscale.lock:
+                    self.upscale.configure(self.compute)
         return {"path": str(m.path.with_suffix(".mp4"))} if complete else {}
 
 
@@ -195,10 +213,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def reply(self, body, status=200, mime="application/json"):
+    def reply(self, body, status=200, mime="application/json", backend=None):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
+        if backend:
+            self.send_header("X-Rikai-Backend", backend)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Content-Type", mime)
         self.send_header("Cache-Control", "no-store")
@@ -270,8 +290,11 @@ class Handler(BaseHTTPRequestHandler):
                         "library": s.library,
                         "model": s.model_ready(),
                         "upscalers": s.upscale.catalogue(),
+                        "compute": vars(s.compute),
                     }
                 )
+        if key == "compute":
+            return self.reply(vars(s.compute))
         if key == "model":
             return self.reply(s.model_ready())
         if key == "job":
@@ -326,7 +349,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             # Keep Cancel, Save and media requests responsive during ONNX inference.
             if op == "upscale":
-                return self.reply(s.upscale.process(args, data), mime="application/octet-stream")
+                # The parent pipe is the sole source of this setting. Pin it for
+                # every frame of a movie, even when the user changes preferences.
+                movie = s.movie
+                args["_compute"] = movie.compute if movie else s.compute
+                result = s.upscale.process(args, data)
+                return self.reply(result, mime="application/octet-stream",
+                                  backend=s.upscale.backend.get(args["model"]))
             with s.lock:
                 result = self.action(s, op, args, data, size)
             self.reply(result or {})
@@ -335,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001 - return a stable error code without leaking paths or CDN links
             self.close_connection = True
             code = str(exc)
-            known = {"busy", "range", "format", "order", "link", "upscale", "cancel"}
+            known = {"busy", "range", "format", "order", "link", "upscale", "cancel", "gpu", "nvenc", "retryEncoder"}
             self.reply({"error": code if code in known else "process"}, 400)
 
     def action(self, s, op, args, data, size):
@@ -415,13 +444,21 @@ class Handler(BaseHTTPRequestHandler):
             s.library.pop(key)
         elif op == "begin":
             s.stop_movie(False)
+            # If a preview previously failed for lack of VRAM, try the GPU
+            # again once for this export rather than once per frame.
+            with s.upscale.lock:
+                s.upscale.configure(s.compute)
+                s.upscale.failed.clear()
             s.movie = media.Movie(
                 s.destination().with_suffix(".part"),
                 int(args["w"]),
                 int(args["h"]),
                 int(args["frames"]),
                 data,
+                s.compute,
+                retry=args.get("retry") == "1",
             )
+            return {"encoder": s.movie.encoder, "compute": vars(s.movie.compute)}
         elif op == "frame" and s.movie:
             s.movie.append(int(args["i"]), data)
         elif op in ("finish", "abort"):
@@ -443,12 +480,18 @@ def run(folder):
         def watch():
             for line in command_lines(stop):
                 update = json.loads(line)
-                if isinstance(update.get("model"), str):
-                    server.model = update["model"]
+                server.configure(update)
             server.shutdown()
 
         threading.Thread(target=watch, daemon=True).start()
-        print(json.dumps({"editor": server.url}), flush=True)
+        # Packaging checks the providers of this process, not the audio worker.
+        import onnxruntime as ort
+
+        print(json.dumps({
+            "editor": server.url,
+            "providers": ort.get_available_providers(),
+            "nvenc": "h264_nvenc" in av.codecs_available,
+        }), flush=True)
         try:
             server.serve_forever()
         finally:
