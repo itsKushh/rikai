@@ -17,10 +17,50 @@ PRESETS = {
 }
 
 
-# The release pins the weights used by the bundled summarizer and translator.
+# The release pins ONNX speech, local summary and translation packages.
 GGUF = "qwen2.5-3b-instruct-q4_k_m.gguf"
 GGUF_CONTEXT = "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+# Separate revisions keep existing selections and their install receipts usable.
+# These are local-only ONNX exports. No model code is fetched or executed.
+ASR_COMMON = ["config.json", "encoder-model.int8.onnx", "vocab.txt", "README.md"]
+ASR_ALIGNED = ASR_COMMON + ["decoder-model.int8.onnx", "alignment.json"]
 PACKAGES = {
+    "Cohere 2 Nano": (
+        "istupakov/cohere-transcribe-2.0-nano-onnx",
+        "973ca64d832712b3f731cf6c3aa6e36235400fe4",
+        "asr",
+        ASR_ALIGNED + ["LICENSE"],
+    ),
+    "Cohere 2": (
+        "istupakov/cohere-transcribe-2.0-onnx",
+        "28d8b61704957708101306f367928b2f0ecd1833",
+        "asr",
+        ASR_ALIGNED + ["encoder-model.int8.onnx.data", "LICENSE"],
+    ),
+    "Parakeet v3": (
+        "istupakov/parakeet-tdt-0.6b-v3-onnx",
+        "14bad591109f9512ad41f964d38c55b3c5d4a67e",
+        "asr",
+        ASR_COMMON + ["decoder_joint-model.int8.onnx"],
+    ),
+    "Qwen3-ASR": (
+        "istupakov/qwen3-asr-0.6b-onnx",
+        "03725e0c15add5ec3431d837ddb72394cab1e9b9",
+        "asr",
+        ASR_ALIGNED + ["alignment-model.int8.onnx"],
+    ),
+    "Résumé compact": (
+        "unsloth/Qwen3.5-2B-GGUF",
+        "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+        "summary",
+        ["Qwen3.5-2B-Q4_K_M.gguf", "README.md"],
+    ),
+    "Résumé avancé": (
+        "unsloth/Qwen3.5-4B-GGUF",
+        "e87f176479d0855a907a41277aca2f8ee7a09523",
+        "summary",
+        ["Qwen3.5-4B-Q4_K_M.gguf", "README.md"],
+    ),
     "Résumé contextualisé": (
         "bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF",
         "ae44f08e1392f39c0e474af10c3ff8355c8b6688",
@@ -94,7 +134,17 @@ def inventory(cache):
                 for name, size in m["files"].items()
             ):
                 result = dict(m["result"], folder=str(marker.parent))
-                if result.get("kind") == "summary":
+                if marker.parent.parent.name == "asr":
+                    repo, revision, group, required = PACKAGES[m["preset"]]
+                    if (
+                        group != "asr"
+                        or result.get("repo") != repo
+                        or result.get("revision") != revision
+                        or marker.parent.name != revision
+                        or set(m["files"]) != set(required)
+                    ):
+                        continue
+                elif result.get("kind") == "summary":
                     weights = PACKAGES[m["preset"]][3][0]
                     if weights not in m["files"]:
                         continue
@@ -266,7 +316,7 @@ def install(p, progress):
         result = {"folder": str(folder), "repo": repo, "revision": revision}
         if size == "voices":
             result.update(kind=size, preset=preset, **voice_paths(folder))
-        elif preset in PACKAGES:
+        elif preset in PACKAGES and size != "asr":
             result["kind"] = size
             result["preset"] = preset
             result["path"] = str(

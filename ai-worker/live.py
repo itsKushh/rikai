@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import time
 import wave
 
+from onnx_speech import OnnxSpeech, is_onnx
 from processing import (
     EAST_ASIAN_SCRIPT,
     cuda_unavailable,
@@ -52,6 +53,15 @@ def read_frames(path, start, limit=RATE * 8):
 
 def decode(engine, inference_audio, config, quality, vad=True, *, word_alignment=True):
     aligned = quality and word_alignment
+    if isinstance(engine, OnnxSpeech):
+        parts, source = engine.decode(
+            inference_audio, config["source"], aligned=aligned, vad=vad
+        )
+        # The translator can infer the source from text if the ASR has no
+        # language identifier (Parakeet, or automatic mode with Cohere).
+        if aligned and source == "fr":
+            parts = [french_spelling(part) for part in parts]
+        return parts, source
     with gpu_timeslice(config["duty"]):
         segments, info = engine.transcribe(
             inference_audio,
@@ -422,11 +432,13 @@ class Track:
         return True
 
 
-def open_whisper(settings, threads, report):
-    from faster_whisper import WhisperModel
-
+def open_recognizer(settings, threads, report):
     device = settings.get("device", "cpu")
     report("Chargement du modèle de transcription", phase="load")
+    if is_onnx(settings["whisper"]):
+        return OnnxSpeech(settings["whisper"], threads)
+    from faster_whisper import WhisperModel
+
     if device == "cuda":
         activate_cuda()
     engine = WhisperModel(
@@ -452,7 +464,10 @@ def listen(p, report):
     if p["target"] not in LANGUAGES:
         raise ValueError("Langue ou passage invalide")
     device = settings.get("device", "cpu")
-    engine = open_whisper(settings, threads, report)
+    engine = open_recognizer(settings, threads, report)
+    if isinstance(engine, OnnxSpeech) and device == "cuda":
+        # Translation still uses the configured CTranslate2 device.
+        activate_cuda()
     config = dict(
         source=settings.get("language") or None,
         target=p["target"],
@@ -468,15 +483,16 @@ def listen(p, report):
         else None
     )
     # Initialize native kernels before the first sample enters the capture.
-    with gpu_timeslice(config["duty"]):
-        warm, _ = engine.transcribe(
-            np.zeros(RATE // 2, dtype="float32"),
-            language=config["source"] or "en",
-            beam_size=1,
-            vad_filter=False,
-            condition_on_previous_text=False,
-        )
-        list(warm)
+    if not isinstance(engine, OnnxSpeech):
+        with gpu_timeslice(config["duty"]):
+            warm, _ = engine.transcribe(
+                np.zeros(RATE // 2, dtype="float32"),
+                language=config["source"] or "en",
+                beam_size=1,
+                vad_filter=False,
+                condition_on_previous_text=False,
+            )
+            list(warm)
 
     def warm_translation():
         translation_model(config["folder"], config["mt_threads"], config["mt_device"])

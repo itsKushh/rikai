@@ -52,6 +52,7 @@ for method in ("capabilities", "selftest"):
     _, response = invoke(method, {}, "result")
     print(method, response["result"])
     if sys.platform == "win32" and method == "selftest":
+        assert response["result"]["onnx_asr"] == "0.14.0"
         cpu = response["result"]["llama_cpu"]
         assert "AVX2 = 1" in cpu and "AVX512" not in cpu and "AVX_VNNI" not in cpu, cpu
 
