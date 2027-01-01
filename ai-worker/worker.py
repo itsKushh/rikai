@@ -60,15 +60,21 @@ def emit(job, event, **values):
 def selftest(params, progress):
     import ctranslate2
     import faster_whisper
+    import onnx_asr
+    from importlib.resources import files
     import sherpa_onnx
     import llama_cpp
     from faster_whisper.vad import get_speech_timestamps
     import numpy as np
 
+    for name in ("nemo128.onnx", "qwen.onnx", "fbanks.npz"):
+        if not files("onnx_asr.preprocessors").joinpath("data").joinpath(name).is_file():
+            raise ValueError(f"Prétraitement audio manquant : {name}")
     if get_speech_timestamps(np.zeros(16000, dtype=np.float32)):
         raise ValueError("Test de silence en échec")
     return dict(
         transcription=faster_whisper.__version__,
+        onnx_asr=onnx_asr.__version__,
         diarisation=sherpa_onnx.__version__,
         ctranslate2=ctranslate2.__version__,
         llama=llama_cpp.__version__,

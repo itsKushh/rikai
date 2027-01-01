@@ -87,6 +87,16 @@ class SummaryBlocks(unittest.TestCase):
             parts, model, lambda stage, **kw: self.events.append(stage), constrain=True
         )
 
+    def test_qwen35_starts_with_verified_json(self):
+        model = Chat(lambda data, final: report([11]))
+        model.metadata = {"general.architecture": "qwen35"}
+        original = model.create_chat_completion
+        with patch.object(model, "create_chat_completion", wraps=original) as create:
+            result = self.generate([dict(id=11, speaker="Lou", text="Le quai est en travaux.")], model)
+        self.assertEqual(len(model.calls), 1)
+        self.assertIn("schema", create.call_args.kwargs["response_format"])
+        self.assertEqual(result["evidence"], [11])
+
     def test_global_input_keeps_order_speakers_last_topic_and_one_call(self):
         parts = [
             dict(id=90 + i, speaker=["Mia", "Lou"][i % 2], text=f"Phrase {i}.")

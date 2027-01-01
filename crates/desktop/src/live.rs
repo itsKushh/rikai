@@ -215,26 +215,18 @@ impl Live {
         } else {
             Vec::new()
         };
-        for (key, file, msg) in [
-            (
-                "whisper",
-                "model.bin",
-                "Choisissez d’abord un modèle de transcription.",
-            ),
-            (
-                "translation",
-                "model.bin",
-                "Installez le modèle de traduction dans les paramètres.",
-            ),
-        ] {
-            ensure!(
-                settings[key]
-                    .as_str()
-                    .is_some_and(|v| std::path::Path::new(v).join(file).is_file()),
-                "{}",
-                tr(msg)
-            );
-        }
+        ensure!(
+            settings["whisper"].as_str().is_some_and(Page::speech_ready),
+            "{}",
+            tr("Choisissez d’abord un modèle de transcription.")
+        );
+        ensure!(
+            settings["translation"]
+                .as_str()
+                .is_some_and(|v| std::path::Path::new(v).join("model.bin").is_file()),
+            "{}",
+            tr("Installez le modèle de traduction dans les paramètres.")
+        );
         let gains: Vec<_> = inputs
             .iter()
             .map(|i| (i.source.clone(), owner.gain_db(&i.source)))
@@ -799,9 +791,9 @@ impl Live {
         }
         if !busy && let Some(handle) = self.owner.upgrade() {
             let owner = handle.read(cx);
-            let missing_whisper = owner.settings["whisper"]
+            let missing_whisper = !owner.settings["whisper"]
                 .as_str()
-                .is_none_or(|v| !std::path::Path::new(v).join("model.bin").is_file());
+                .is_some_and(Page::speech_ready);
             let missing_translation = owner.settings["translation"]
                 .as_str()
                 .is_none_or(|v| !std::path::Path::new(v).join("model.bin").is_file());

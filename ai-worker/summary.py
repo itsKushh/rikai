@@ -359,16 +359,28 @@ def generate_report(parts, llm, progress, *, constrain=False):
     if not batches:
         raise ValueError("Transcription vide")
 
+    # The local Qwen3.5 GGUFs can omit § references in free Markdown.
+    # Start with the constrained schema to avoid a whole extra generation.
+    structured = constrain and getattr(llm, "metadata", {}).get("general.architecture") == "qwen35"
+
     def write(batch, stage, final=False):
         data, ids = batch
         for retry in (False, True):
             limit = (6 if retry else 10) if final else (4 if retry else 7)
-            markdown = not retry
+            markdown = not retry and not structured
             instruction = (
                 ((MARKDOWN if final else BLOCK_MARKDOWN) + "\n" + COMMON)
                 if markdown
                 else COMMON + "\n" + (REPORT if final else GROUNDING + "\n" + NOTES)
             )
+            if structured:
+                instruction += (
+                    " Distingue les faits confirmés, les projets, les refus et les incertitudes."
+                    " Préserve exactement la portée des montants et des dates."
+                    " Ne déduis aucun événement ni motif absent de la transcription."
+                )
+                if final:
+                    instruction += " Dans le bref, reprends uniquement les faits déjà cités dans les sujets."
             instruction += f" Au maximum {limit} sujets. Une phrase courte par sujet."
             if retry:
                 instruction += " Fais très court. Vérifie chaque référence et respecte exactement le format JSON."

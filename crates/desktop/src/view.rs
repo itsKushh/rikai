@@ -899,13 +899,10 @@ impl Desk {
     fn models_settings(&self, cx: &Context<Self>) -> Div {
         let p = *cx.global::<Palette>();
         let mut presets = col().gap(px(2.)).child(label("Modèle de transcription"));
-        for (preset, model) in
-            Page::MODEL_PRESETS
-                .into_iter()
-                .zip(["base", "small", "medium", "large-v3-turbo"])
-        {
+        for preset in Page::MODEL_PRESETS {
             let recommended = preset == self.recommended;
-            let repo = Self::repo_for(preset);
+            let (repo, model) = Page::speech_model(preset);
+            let model = tr(model);
             let selected =
                 self.settings["whisper_repo"].as_str() == Some(repo) && self.available(preset);
             presets = presets.child(
@@ -939,6 +936,9 @@ impl Desk {
                 ),
             );
         }
+        presets = presets.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
+            "Les modèles ONNX utilisent le CPU. Le vocabulaire personnalisé et CUDA restent disponibles avec Whisper.",
+        )));
         if self.settings["whisper_repo"] == "Systran/faster-whisper-tiny" {
             presets = presets.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
                 "Ancien modèle tiny actif. Choisissez Rapide pour télécharger la version base.",
@@ -985,6 +985,8 @@ impl Desk {
         }
         let summary = col()
             .gap(px(12.))
+            .child(self.package_row("Résumé avancé", "Qwen3.5 · 4B · GGUF · 2,74 Go", cx))
+            .child(self.package_row("Résumé compact", "Qwen3.5 · 2B · GGUF · 1,28 Go", cx))
             .child(self.package_row(
                 "Résumé contextualisé",
                 "Qwen3 Instruct · 4B · GGUF · 2,50 Go",
@@ -1025,6 +1027,9 @@ impl Desk {
             .child(provider)
     }
     fn compute_settings(&self, cx: &Context<Self>) -> Div {
+        let onnx = self.settings["whisper"]
+            .as_str()
+            .is_some_and(Page::onnx_speech);
         let p = *cx.global::<Palette>();
         let audio = col()
             .child(label("Nom de la piste microphone"))
@@ -1047,6 +1052,11 @@ impl Desk {
                         .child(self.preference(Preference::Language, cx)),
                 ),
             )
+            .when(onnx, |d| {
+                d.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(tr(
+                    "Ce modèle utilise le CPU pour transcrire. Le réglage de calcul concerne la traduction en direct.",
+                )))
+            })
             .when(self.settings["device"] == "cuda", |d| {
                 d.child(
                     col()
@@ -1056,18 +1066,23 @@ impl Desk {
                                 Ok(())
                             }))
                         })
-                        .child(if self.settings["whisper"].is_string() {
-                            action("Vérifier CUDA avec ce modèle", false, cx, |s, _| {
-                                s.check_cuda()
-                            })
-                        } else {
-                            disabled_button("Vérifier CUDA avec ce modèle", p)
-                        })
+                        .child(
+                            if self.settings["whisper"]
+                                .as_str()
+                                .is_some_and(|path| !Page::onnx_speech(path))
+                            {
+                                action("Vérifier CUDA avec ce modèle", false, cx, |s, _| {
+                                    s.check_cuda()
+                                })
+                            } else {
+                                disabled_button("Vérifier CUDA avec ce modèle", p)
+                            },
+                        )
                         .child(toggle("Exiger le calcul sur GPU", "strict_cuda", self, cx)),
                 )
             })
             .child(self.resource_settings(cx))
-            .when(self.settings["language"] == "fr", |d| {
+            .when(!onnx && self.settings["language"] == "fr", |d| {
                 d.child(
                     col()
                         .child(label("Vocabulaire français"))
@@ -1408,7 +1423,20 @@ impl Desk {
                 Page::ConfirmDownload(preset) => (
                     if preset=="NVIDIA CUDA" {"Installer le moteur NVIDIA ?".into()} else {format!("{} · {}",tr("Télécharger"),tr(preset))},
                     col()
-                        .child(tr(if preset=="NVIDIA CUDA" {"Téléchargement de 641 Mo depuis les distributions officielles NVIDIA sur PyPI. Prévoyez 2,5 Gio libres. Le pilote NVIDIA doit être installé."} else if preset=="Identification des voix" {"Télécharger les deux modèles de voix pour identifier les intervenants sur cet appareil ?"} else if preset=="Résumé contextualisé" {"Télécharger Qwen3 Instruct (2,50 Go) et l’utiliser pour les prochains résumés locaux ?"} else if preset=="Résumé local" {"Le résumé local utilise Qwen2.5. Télécharger le fichier GGUF de 2,10 Go sur cet ordinateur ?"} else if preset=="Traduction locale" {"La traduction de ce passage nécessite M2M100. Télécharger le modèle de 496 Mo pour traduire hors ligne ?"} else {"Le modèle de transcription sera téléchargé depuis Hugging Face et conservé sur cet ordinateur."}))
+                        .child(tr(match preset {
+                            "NVIDIA CUDA" => "Téléchargement de 641 Mo depuis les distributions officielles NVIDIA sur PyPI. Prévoyez 2,5 Gio libres. Le pilote NVIDIA doit être installé.",
+                            "Identification des voix" => "Télécharger les deux modèles de voix pour identifier les intervenants sur cet appareil ?",
+                            "Résumé contextualisé" => "Télécharger Qwen3 Instruct (2,50 Go) et l’utiliser pour les prochains résumés locaux ?",
+                            "Résumé local" => "Le résumé local utilise Qwen2.5. Télécharger le fichier GGUF de 2,10 Go sur cet ordinateur ?",
+                            "Traduction locale" => "La traduction de ce passage nécessite M2M100. Télécharger le modèle de 496 Mo pour traduire hors ligne ?",
+                            "Résumé avancé" => "Télécharger Qwen3.5 4B (2,74 Go) pour les résumés locaux et la dictée de tournoi ?",
+                            "Résumé compact" => "Télécharger Qwen3.5 2B (1,28 Go) pour les résumés locaux et la dictée de tournoi ?",
+                            "Cohere 2 Nano" | "Cohere 2" | "Qwen3-ASR" | "Parakeet v3" => "Télécharger ce modèle depuis Hugging Face et l’utiliser sur le CPU pour la transcription hors ligne et en direct ?",
+                            _ => "Le modèle de transcription sera téléchargé depuis Hugging Face et conservé sur cet ordinateur.",
+                        }))
+                        .when(Page::speech_model(preset).0.starts_with("istupakov/"), |d| {
+                            d.child(raw_label(tr(Page::speech_model(preset).1).to_owned()))
+                        })
                         .child(row()
                             .child(action("Annuler", false, cx, |s, _| s.answer_download(false)))
                             .child(action("Télécharger", true, cx, |s, _| s.answer_download(true)))),

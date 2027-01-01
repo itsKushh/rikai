@@ -377,7 +377,20 @@ impl Desk {
             .map(|v| v.brand())
             .unwrap_or("Processeur inconnu");
         let hardware = format!("{cpu} · {ram} Gio de RAM disponibles");
-        let recommended = if ram < 6 { "Rapide" } else { "Équilibré" }.to_string();
+        let recommended = if ram < 6 {
+            "Rapide"
+        } else if settings["language"] == "fr"
+            && settings["vocabulary"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .is_empty()
+        {
+            "Parakeet v3"
+        } else {
+            "Équilibré"
+        }
+        .to_string();
         let tx_hw = tx.clone();
         thread::spawn(move || {
             let res = super::worker::run(
@@ -1254,6 +1267,7 @@ impl Desk {
                 if !summary
                     && settings["device"] == "cuda"
                     && settings["transcription_device"] == "cpu"
+                    && !settings["whisper"].as_str().is_some_and(Page::onnx_speech)
                 {
                     self.message
                         .push_str(" Calcul sur CPU (CUDA indisponible).");
@@ -1375,7 +1389,7 @@ impl Desk {
         if self.settings["auto_summary"] == true {
             ensure!(
                 self.settings["gguf"].is_string() && self.settings["whisper"].is_string(),
-                "Sélectionnez un modèle GGUF et un modèle Faster-Whisper pour le résumé automatique."
+                "Sélectionnez un modèle GGUF et un modèle de transcription pour le résumé automatique."
             );
         }
         if self.preview.is_some() {
@@ -1498,7 +1512,7 @@ impl Desk {
         } else {
             ensure!(
                 settings["whisper"].is_string(),
-                "Choisissez le dossier Faster-Whisper dans Paramètres."
+                "Choisissez d’abord un modèle de transcription."
             );
             json!({"settings":settings,"directory":dir,"profiles":if settings["recognize"]==true{self.db.profiles(true)?}else{vec![]}})
         };

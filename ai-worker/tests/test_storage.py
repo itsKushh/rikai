@@ -134,6 +134,32 @@ class PackageStorage(unittest.TestCase):
             self.target / self.package / models.GGUF,
         )
 
+    def test_all_new_packages_relocate_with_alignment_and_external_weights(self):
+        new = {}
+        for preset, (repo, revision, group, files) in models.PACKAGES.items():
+            if group != "asr" and not repo.startswith("unsloth/"):
+                continue
+            relative = Path("modeles", group, revision)
+            folder = self.home / relative
+            folder.mkdir(parents=True)
+            for name in files:
+                (folder / name).write_bytes(b"new")
+            result = {"folder": "stale", "repo": repo, "revision": revision}
+            if group == "summary":
+                result.update(kind=group, path="stale", preset=preset)
+            (folder / "rikai-install.json").write_text(json.dumps({
+                "preset": preset, "files": dict.fromkeys(files, 3), "result": result,
+            }))
+            new[preset] = relative, files
+        installed = self.relocate(True)["installed"]
+        self.assertEqual(len(new), 6)
+        for preset, (relative, files) in new.items():
+            moved = self.target / relative
+            self.assertEqual(Path(installed[preset]["folder"]), moved)
+            self.assertTrue(all((moved / name).is_file() for name in files))
+            if "path" in installed[preset]:
+                self.assertEqual(Path(installed[preset]["path"]), moved / files[0])
+
     def test_foreign_files_and_nested_location(self):
         extra = self.home / self.package / "mes-notes.txt"
         extra.write_text("private")

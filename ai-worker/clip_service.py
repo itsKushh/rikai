@@ -16,6 +16,7 @@ import av
 import clip_bank
 import clip_camera
 import clip_media as media
+from onnx_speech import ready as speech_ready
 from parent_pipe import command_lines
 
 ASSETS = Path(__file__).with_name("clip_assets")
@@ -74,7 +75,7 @@ class Studio(ThreadingHTTPServer):
         self.url = "http://" + self.host + self.prefix
 
     def model_ready(self):
-        return bool(self.model and (Path(self.model) / "model.bin").is_file())
+        return speech_ready(self.model)
 
     def start_job(self, task):
         if self.job.get("running"):

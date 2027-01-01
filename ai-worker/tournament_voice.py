@@ -11,7 +11,8 @@ from contextlib import closing
 from pathlib import Path
 from threading import Event
 
-from live import Track, open_whisper
+from live import Track, open_recognizer
+from onnx_speech import is_onnx
 from processing import french_glossary, open_summary_model
 from resources import apply_limits
 from tournament_actions import editor_command, removal_requested
@@ -647,14 +648,14 @@ def configure_tournament(p, report):
         else (os.cpu_count() or 2)
     )
     budget = configured or min(8, logical)
-    cpu_audio = settings.get("device", "cpu") == "cpu"
+    cpu_audio = is_onnx(settings.get("whisper")) or settings.get("device", "cpu") == "cpu"
     asr_threads = budget if cpu_audio else 1
     llm_threads = max(1, budget - 1)
     root = Path(p["directory"])
     import onnxruntime
 
     onnxruntime.disable_telemetry_events()
-    engine = open_whisper(settings, asr_threads, report)
+    engine = open_recognizer(settings, asr_threads, report)
     track = CommandTrack(0, root)
     context = p["context"]
 

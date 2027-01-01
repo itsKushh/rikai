@@ -21,7 +21,7 @@ Rikai est une application de bureau native qui enregistre le son des application
 ## Réaliser sa première capture
 
 1. **Installez Rikai.** Exécutez `Rikai-Setup-x64.exe` sous Windows x64 (build 20348 ou ultérieure, dont Windows 11). Dès l’ouverture de l’installeur, choisissez sa langue et le dossier de destination. La même fenêtre compacte affiche la progression pour l’application, le moteur audio et les raccourcis de votre compte Windows. Lors d’une mise à niveau, fermez l’ancienne application pour que Rikai puisse reprendre sa bibliothèque.
-2. **Choisissez un modèle de transcription.** Dans **Paramètres → Modèles**, sélectionnez **Équilibré** pour commencer, puis **Télécharger**. La barre de progression indique le volume reçu. Vous pouvez aussi sélectionner un modèle Faster-Whisper déjà présent sur votre disque.
+2. **Choisissez un modèle de transcription.** Dans **Paramètres → Modèles**, choisissez le profil suggéré pour votre PC, puis **Télécharger**. La barre de progression indique le volume reçu. Vous pouvez aussi sélectionner un modèle Faster-Whisper déjà présent sur votre disque.
 3. **Réglez les sources.** Cliquez sur **Enregistrer**, saisissez un titre, choisissez les applications et, si nécessaire, un microphone. Si une application manque, faites-lui jouer un son. Avec **Tester les niveaux**, parlez et ajustez chaque source pour viser des crêtes entre −18 et −6 dBFS.
 4. **Enregistrez, puis relisez.** Informez les participants et cliquez sur **Démarrer l’enregistrement**. À l’arrêt, Rikai finalise les pistes et lance la transcription si un modèle est configuré. Dans **Transcription**, cliquez sur la lecture pour écouter un passage ou sur ses mots pour corriger le texte.
 
@@ -46,7 +46,7 @@ La capture suit chaque application sélectionnée et ses processus enfants. Les 
 
 ## Traduire en direct
 
-Ouvrez **Modules → Traduction en direct**. Dans les **Paramètres** du module, choisissez les applications et le microphone sous **Audio**, puis la **Langue cible** sous **Traduction**. Fermez le panneau et cliquez sur **Enregistrer**. Les premiers mots traduits apparaissent avec la mention **Provisoire**. À la fin de la prise de parole, Whisper relit le passage et M2M100 confirme ou révise la traduction. Le délai affiché en millisecondes va de la dernière activité vocale détectée à la réception du résultat final dans la fenêtre. Il varie avec le modèle, le nombre de sources et la charge du PC. **Arrêter** termine le dernier passage. Les pistes audio du direct sont temporaires. Les passages confirmés et leurs traductions sont conservés dans la bibliothèque. Vous pouvez les classer dans un projet et exporter la traduction à la fin du direct.
+Ouvrez **Modules → Traduction en direct**. Dans les **Paramètres** du module, choisissez les applications et le microphone sous **Audio**, puis la **Langue cible** sous **Traduction**. Fermez le panneau et cliquez sur **Enregistrer**. Les premiers mots traduits apparaissent avec la mention **Provisoire**. À la fin de la prise de parole, le modèle de transcription relit le passage et M2M100 confirme ou révise la traduction. Le délai affiché en millisecondes va de la dernière activité vocale détectée à la réception du résultat final dans la fenêtre. Il varie avec le modèle, le nombre de sources et la charge du PC. **Arrêter** termine le dernier passage. Les pistes audio du direct sont temporaires. Les passages confirmés et leurs traductions sont conservés dans la bibliothèque. Vous pouvez les classer dans un projet et exporter la traduction à la fin du direct.
 
 Pour distinguer plusieurs personnes sur un même micro, installez **Identification des voix** dans **Paramètres → Dépendances**, puis cochez **Identifier les intervenants** dans **Traduction → Paramètres → Voix**. Les numéros restent associés aux voix pendant la session. Lorsqu’une réplique est marquée **Intervenant incertain**, Rikai réexamine le contexte sonore récent de la même source. Une attribution plus précise apparaît directement sur la ligne, en conservant son texte et sa traduction. Si plusieurs personnes parlent en même temps, Rikai peut signaler **Voix superposées**. Les suggestions de noms utilisent uniquement les profils vocaux locaux préalablement autorisés, lorsque **Proposer les voix connues** est activé.
 
@@ -129,10 +129,20 @@ La bulle garde en mémoire les quatre dernières consignes appliquées au tourno
 
 ## Modèles et accélération
 
-Les modèles se téléchargent à la demande. Pour la transcription, les profils **Rapide**, **Équilibré**, **Haute qualité** et **Précision Turbo** correspondent respectivement à Whisper base, small, medium et large-v3-turbo. Avec le mode **Français**, le champ **Vocabulaire français** permet d’ajouter noms propres, sigles et expressions pour aider le moteur à réexaminer les passages incertains.
+Les modèles se téléchargent à la demande. Les profils déjà installés conservent leurs fichiers et leur sélection. Consultez le [comparatif des modèles locaux](docs/MODELES.md) pour les résultats en français, les licences, la mémoire et les limites.
+
+**Transcription sur CPU.** Dans **Paramètres → Modèles**, essayez **Parakeet v3** pour le direct en français, **Cohere 2** pour les enregistrements à relire, **Cohere 2 Nano** pour réduire le téléchargement ou **Qwen3-ASR** pour la reconnaissance multilingue. Les quatre profils ONNX fonctionnent localement en INT8. Le calcul CUDA reste disponible pour la traduction en direct.
+
+**Whisper.** Pour la transcription, les profils **Rapide**, **Équilibré**, **Haute qualité** et **Précision Turbo** correspondent respectivement à Whisper base, small, medium et large-v3-turbo. Avec le mode **Français**, le champ **Vocabulaire français** permet d’ajouter noms propres, sigles et expressions pour aider le moteur à réexaminer les passages incertains.
 
 | Composant facultatif | Où le trouver | Téléchargement indicatif |
 | --- | --- | ---: |
+| Cohere Transcribe 2 Nano | **Paramètres → Modèles → Cohere 2 Nano** | 489 Mo |
+| NVIDIA Parakeet TDT 0.6B v3 | **Paramètres → Modèles → Parakeet v3** | 660 Mo |
+| Qwen3-ASR 0.6B et ForcedAligner 0.6B | **Paramètres → Modèles → Qwen3-ASR** | 1,74 Go |
+| Cohere Transcribe 2 | **Paramètres → Modèles → Cohere 2** | 2,20 Go |
+| Qwen3.5 2B Q4_K_M | **Paramètres → Modèles → Résumé compact** | 1,28 Go |
+| Qwen3.5 4B Q4_K_M | **Paramètres → Modèles → Résumé avancé** | 2,74 Go |
 | Whisper large-v3-turbo pour la transcription | **Paramètres → Modèles → Précision Turbo** | 1,62 Go |
 | Moteur NVIDIA pour accélérer la transcription | **Paramètres → Dépendances → Installer le moteur NVIDIA** | 641 Mo |
 | Qwen3-4B-Instruct-2507 pour le résumé contextuel | **Paramètres → Modèles → Résumé contextualisé** | 2,50 Go |
@@ -140,7 +150,7 @@ Les modèles se téléchargent à la demande. Pour la transcription, les profils
 | Identification des voix avec pyannote et CAM++ | **Paramètres → Dépendances → Identification des voix** | 36 Mo |
 | M2M100 pour la traduction des passages | **Paramètres → Dépendances → Traduction locale** | 496 Mo |
 
-**Calcul sur GPU.** Avec une carte NVIDIA et un pilote compatible CUDA 12, sélectionnez **CUDA** dans **Paramètres → Calcul**, puis **Vérifier CUDA avec ce modèle**. Le test exécute le modèle de transcription sélectionné sur la carte. Ces paramètres permettent aussi de régler les threads CPU, le plafond de RAM et la part de temps GPU. Le mode CPU fonctionne sans carte NVIDIA.
+**Calcul sur GPU avec Whisper.** Avec une carte NVIDIA et un pilote compatible CUDA 12, sélectionnez **CUDA** dans **Paramètres → Calcul**, puis **Vérifier CUDA avec ce modèle**. Le test exécute le modèle de transcription sélectionné sur la carte. Ces paramètres permettent aussi de régler les threads CPU, le plafond de RAM et la part de temps GPU. Le mode CPU fonctionne sans carte NVIDIA.
 
 **Emplacement des téléchargements.** Dans **Paramètres → Dépendances**, choisissez le dossier des modèles et du moteur NVIDIA. Cochez **Transférer les composants déjà installés** avant de choisir le dossier pour les déplacer. Si la case est décochée, seuls les prochains téléchargements utilisent le nouvel emplacement.
 

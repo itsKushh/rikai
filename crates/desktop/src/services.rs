@@ -31,6 +31,8 @@ impl Desk {
         }
         for (key, name) in [
             ("gguf", "Résumé contextualisé"),
+            ("gguf", "Résumé avancé"),
+            ("gguf", "Résumé compact"),
             ("gguf", "Résumé local"),
             ("translation", "Traduction locale"),
         ] {
@@ -98,13 +100,7 @@ impl Desk {
     }
 
     pub(super) fn repo_for(preset: &str) -> &'static str {
-        match preset {
-            "Rapide" => "Systran/faster-whisper-base",
-            "Équilibré" => "Systran/faster-whisper-small",
-            "Haute qualité" => "Systran/faster-whisper-medium",
-            "Précision Turbo" => "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
-            _ => "",
-        }
+        Page::speech_model(preset).0
     }
     pub(super) fn available(&self, preset: &str) -> bool {
         let entry = &self.installed[preset];
@@ -114,9 +110,7 @@ impl Desk {
         if let Some(path) = entry["path"].as_str() {
             return std::path::Path::new(path).exists();
         }
-        entry["folder"]
-            .as_str()
-            .is_some_and(|p| std::path::Path::new(p).join("model.bin").is_file())
+        entry["folder"].as_str().is_some_and(Page::speech_ready)
     }
     pub(super) fn select_model(&mut self, preset: &'static str) -> Result<()> {
         self.menu = None;

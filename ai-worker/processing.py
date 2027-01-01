@@ -11,6 +11,7 @@ import json
 import time
 import wave
 
+from onnx_speech import OnnxSpeech, is_onnx
 from summary import generate_report
 from resources import apply_limits, paced_segments, gpu_timeslice
 from nvidia_runtime import activate as activate_cuda
@@ -166,7 +167,11 @@ def align(segment, track, mine, turns, offset):
             speaker=person,
             text="".join(w["text"] for w in part).strip(),
             words=part,
-            confidence=sum(w["confidence"] for w in part) / len(part),
+            confidence=(
+                sum(w["confidence"] for w in part) / len(part)
+                if all(w["confidence"] is not None for w in part)
+                else None
+            ),
         )
 
 
@@ -250,6 +255,9 @@ def nearby_terms(words, glossary):
 
 
 def decode_block(engine, data, language, report, *, duty=100, glossary="", context=""):
+    if isinstance(engine, OnnxSpeech):
+        parts, _ = engine.decode(data, language, report=report)
+        return [french_spelling(part) for part in parts] if language == "fr" else parts
     options = dict(language=language, word_timestamps=True, vad_filter=True)
     if context:
         options["initial_prompt"] = context[:480]
@@ -369,6 +377,8 @@ def gpu_probe(p, progress):
     settings = p["settings"]
     threads = apply_limits(settings)
     model = local_path(settings.get("whisper", ""), directory=True)
+    if is_onnx(model):
+        raise ValueError("Ce modèle de transcription utilise le CPU.")
     progress("Chargement du modèle sur CUDA", phase="load")
     activate_cuda()
     from faster_whisper import WhisperModel
@@ -415,7 +425,8 @@ def transcribe(p, progress):
     ):
         progress("Identification des intervenants")
         turns = diarize(root / "applications.wav", settings, progress)
-    preferred = settings.get("device", "cpu")
+    onnx = is_onnx(model)
+    preferred = "cpu" if onnx else settings.get("device", "cpu")
 
     def load_model(device):
         stage = (
@@ -424,6 +435,8 @@ def transcribe(p, progress):
             else "Chargement du modèle de transcription"
         )
         progress(stage, phase="load")
+        if onnx:
+            return OnnxSpeech(model, threads)
         if device == "cuda":
             activate_cuda()
         return WhisperModel(
@@ -505,7 +518,9 @@ def summarize(p, progress):
 
         llm = Remote(p["settings"], True)
     else:
-        llm = open_summary_model(p["settings"])
+        threads = apply_limits(p["settings"])
+        options = {"n_threads": threads, "n_threads_batch": threads} if threads else {}
+        llm = open_summary_model(p["settings"], **options)
     progress("Rédaction du compte rendu")
     return generate_report(
         p["segments"], llm, progress, constrain=p.get("remote_consent") is not True

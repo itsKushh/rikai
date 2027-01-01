@@ -132,6 +132,22 @@ class Clips(unittest.TestCase):
             self.assertTrue(factory.call_args.kwargs["local_files_only"])
             self.assertTrue(engine.transcribe.call_args.kwargs["word_timestamps"])
 
+    def test_onnx_word_and_missing_alignment_are_both_preserved(self):
+        from onnx_speech import Segment, Word
+
+        (self.root / "encoder-model.int8.onnx").touch()
+        self.service.model = str(self.root)
+        self.assertTrue(self.service.model_ready())
+        media.save_audio(self.root / "audio.wav", np.zeros((96000, 2), dtype=np.int16))
+        with patch("clip_media.OnnxSpeech") as factory:
+            factory.return_value.decode.return_value = ([
+                Segment(0.5, 1, "Bonjour", [Word(0.5, 1, " Bonjour", None)]),
+                Segment(1.25, 1.8, "À demain", []),
+            ], "fr")
+            result = media.transcribe(self.root, self.service.model, lambda _: None)
+            self.assertEqual(result, [[15, 30, "Bonjour"], [38, 54, "À demain"]])
+            self.assertEqual(len(factory.return_value.decode.call_args.args[0]), 32000)
+
     def test_loopback_requires_token_origin_and_range(self):
         server = self.service
         threading.Thread(target=server.serve_forever, daemon=True).start()

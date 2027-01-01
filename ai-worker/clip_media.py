@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import av
 import numpy as np
+from onnx_speech import OnnxSpeech, is_onnx, ready
 
 FPS = 30
 RATE = 48000
@@ -272,8 +273,25 @@ def sound_bank():
 
 
 def transcribe(folder, model, progress):
-    if not model or not (Path(model) / "model.bin").is_file():
+    if not ready(model):
         raise ValueError("model")
+    if is_onnx(model):
+        from faster_whisper.audio import decode_audio
+
+        audio = decode_audio(str(folder / "audio.wav"), sampling_rate=16000)
+        if not len(audio):
+            return []
+        engine = OnnxSpeech(model, min(4, os.cpu_count() or 2))
+        parts, _ = engine.decode(audio, None, report=lambda t: progress(min(1, t * 16000 / len(audio))))
+        words = []
+        for part in parts:
+            # Keep an entire utterance if the aligner can't supply word times.
+            for word in part.words or [part]:
+                text = word.word.strip() if part.words else part.text.strip()
+                start = round(word.start * FPS)
+                if text:
+                    words.append([start, max(start + 1, round(word.end * FPS)), text])
+        return words
     from faster_whisper import WhisperModel
 
     engine = WhisperModel(

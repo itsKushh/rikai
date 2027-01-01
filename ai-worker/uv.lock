@@ -228,6 +228,18 @@ wheels = [
 ]
 
 [[package]]
+name = "onnx-asr"
+version = "0.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a3/6d/2760e81bf94709d230469f7e1e80fb8aafeeb213d7749975fc14f10a6220/onnx_asr-0.14.0.tar.gz", hash = "sha256:92739a7e2d48e27443bfe8d6eb2d308e0beea842ee32baf342fa22c11921b5d0", size = 197761, upload-time = "2026-12-31T03:40:14.916Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/13/4f/b5b687b402677d905257f4bf316547f371bf288806779d074a72bf1062f9/onnx_asr-0.14.0-py3-none-any.whl", hash = "sha256:0441036e95fba0daaee9b2e647ef80f002c2da5da1fdd57f5de10bad2ac64100", size = 388585, upload-time = "2026-12-31T03:40:13.233Z" },
+]
+
+[[package]]
 name = "onnxruntime"
 version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
@@ -365,6 +377,7 @@ dependencies = [
     { name = "filelock" },
     { name = "huggingface-hub" },
     { name = "numpy" },
+    { name = "onnx-asr" },
     { name = "onnxruntime" },
     { name = "py3langid" },
     { name = "segno" },
@@ -391,6 +404,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = "==0.36.0" },
     { name = "llama-cpp-python", marker = "extra == 'summary'", specifier = "==0.3.37" },
     { name = "numpy", specifier = "==2.2.6" },
+    { name = "onnx-asr", specifier = "==0.14.0" },
     { name = "onnxruntime", specifier = "==1.32.0" },
     { name = "py3langid", specifier = "==0.3.0" },
     { name = "pyinstaller", marker = "extra == 'packaging'", specifier = "==6.22.3" },

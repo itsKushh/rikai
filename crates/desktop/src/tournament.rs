@@ -336,7 +336,7 @@ impl Desk {
                 self.send_dock("open", json!(tr("Chargement du modèle de transcription")));
                 let whisper = self.settings["whisper"]
                     .as_str()
-                    .is_some_and(|p| PathBuf::from(p).join("model.bin").is_file());
+                    .is_some_and(Page::speech_ready);
                 let gguf = self.settings["gguf"]
                     .as_str()
                     .is_some_and(|p| std::path::Path::new(p).is_file());
