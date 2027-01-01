@@ -120,3 +120,42 @@ function activateTab(button, panel) {
 }
 
 document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+function installTooltips() {
+  let tipTimer;
+  const hint = document.createElement("div");
+  hint.className = "hint";
+  hint.hidden = true;
+  hint.setAttribute("role", "tooltip");
+  document.body.append(hint);
+  function hideTip() {
+    clearTimeout(tipTimer);
+    hint.hidden = true;
+  }
+  document.addEventListener("pointerover", (e) => {
+    const target = e.target.closest("[data-tip]");
+    if (!target) return;
+    hideTip();
+    tipTimer = setTimeout(() => {
+      if (!target.isConnected) return;
+      (target.closest("dialog[open]") || document.body).append(hint);
+      hint.textContent = target.dataset.tip;
+      hint.hidden = false;
+      const b = target.getBoundingClientRect();
+      hint.style.left =
+        Math.max(
+          5,
+          Math.min(
+            innerWidth - hint.offsetWidth - 5,
+            b.left + (b.width - hint.offsetWidth) / 2,
+          ),
+        ) + "px";
+      hint.style.top =
+        (b.bottom + hint.offsetHeight + 8 <= innerHeight
+          ? b.bottom + 6
+          : b.top - hint.offsetHeight - 6) + "px";
+    }, 425);
+  });
+  for (const event of ["pointerout", "pointerdown", "scroll", "resize", "blur", "keydown", "dragstart"])
+    window.addEventListener(event, hideTip, true);
+}

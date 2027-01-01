@@ -202,7 +202,15 @@ test("All layouts cover the output without spill, including animated insets and 
         );
         if (box.cam) assert.ok(hitCamera(c, 0, box.x + box.w / 2, box.y + box.h / 2, w, h));
       }
-      if (c.layout !== "Inset")
+      if (["Inset", "Left", "Right"].includes(c.layout)) {
+        const [game, cam] = slots;
+        assert.equal(game.w * game.h, w * h);
+        assert.ok(Math.abs(cam.w / cam.h - 16 / 9) < 1e-8);
+        if (c.layout !== "Inset") {
+          assert.ok(cam.w > 0.43 * w);
+          assert.equal(cam.x + cam.w / 2 < w / 2, c.layout === "Left");
+        }
+      } else
         assert.equal(
           slots.reduce((a, b) => a + b.w * b.h, 0),
           w * h,
@@ -279,4 +287,69 @@ test("Changing a layout does not overwrite manual source regions or inspector ke
     }
   }
   assert.equal(c.keys.camZ.length, 2);
+});
+
+test("Edge fades are independent, with audio ending on the following sample boundary", () => {
+  const { fadeLevel } = require("../ai-worker/clip_assets/engine.js");
+  const clip = videoClip("game", 31);
+  assert.equal(fadeLevel(clip, 0), 1);
+  clip.fades = { in: { frames: 10, depth: 60 }, out: { frames: 8, depth: 100 } };
+  assert.equal(fadeLevel(clip, 0), 0.4);
+  assert.equal(fadeLevel(clip, 5), 0.7);
+  assert.equal(fadeLevel(clip, 15), 1);
+  assert.equal(fadeLevel(clip, 26), 0.5);
+  assert.equal(fadeLevel(clip, 30), 0);
+  assert.equal(fadeLevel(clip, 31, true), 0);
+  assert.equal(fadeLevel(clip, 27, true), 0.5);
+  const p = project("Cut");
+  p.clips = [clip];
+  splitAt(p, 6);
+  splitAt(p, 28);
+  for (let f = 0; f < 31; f++) {
+    const { c, t } = frameAt(p, f);
+    assert.equal(fadeLevel(c, f - t), fadeLevel(clip, f));
+    assert.equal(fadeLevel(c, f - t, true), fadeLevel(clip, f, true));
+  }
+});
+
+test("Every layer entrance and exit returns to its rest pose and survives splitting", () => {
+  const { layerPose } = require("../ai-worker/clip_assets/engine.js");
+  for (const mode of [
+    "None",
+    "Pop",
+    "Bounce",
+    "Slide",
+    "Up",
+    "FromLeft",
+    "FromRight",
+    "Spin",
+    "Focus",
+    "Pulse",
+    "Fade",
+  ]) {
+    const o = {
+      ...videoClip("test", 60),
+      kind: "widget",
+      enterMotion: mode,
+      exitMotion: mode,
+      enterPower: 180,
+      exitPower: 140,
+      enterFrames: 20,
+      exitFrames: 15,
+    };
+    const p = project("Cuts");
+    p.clips = [o];
+    const pose = layerPose(o, 28);
+    assert.equal(pose.scale, 1);
+    assert.equal(pose.alpha, 1);
+    splitAt(p, 8);
+    splitAt(p, 50);
+    for (let f = 0; f < 60; f++) {
+      const { c, t } = frameAt(p, f),
+        transformed = layerPose(o, f);
+      assert.deepEqual(layerPose(c, f - t), transformed);
+      assert.ok(transformed.scale > 0 && transformed.alpha >= 0 && transformed.alpha <= 1);
+      assert.ok(Object.values(transformed).every(Number.isFinite));
+    }
+  }
 });

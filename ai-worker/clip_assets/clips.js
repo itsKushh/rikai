@@ -102,6 +102,7 @@ function notice(s) {
   warnTimer = setTimeout(() => (el.hidden = true), 4200);
 }
 function failure(e) {
+  if (e.name === "AbortError") return notice(msg.cancel);
   notice(msg[e.message] || msg.process);
 }
 async function post(op, body = {}, params = {}) {
@@ -226,6 +227,7 @@ async function task(title, fn) {
   } finally {
     busy = false;
     modal.close();
+    if (p) draw();
   }
 }
 async function job(op, body, args) {
@@ -293,7 +295,27 @@ async function files(list) {
   for (const file of list) await ingest(file, 0, 180, "", list.length > 1);
   if (list.length > 1 && p.clips.length > before) await action("tab:format");
 }
-function add(src, kind = "text", text = "", at = null) {
+function newLayer(src, kind, text = "", index = 0) {
+  const asset = lib[src],
+    duration = lengthOf(p);
+  return {
+    ...base(),
+    src,
+    kind,
+    t: pos,
+    n: Math.min(duration - pos, asset?.frames || 120),
+    size: kind === "image" ? 28 : 5.5,
+    text: text || tr("Votre texte"),
+    style: kind === "widget" ? ["Twitch", "Studio", "Live", "Minimal"][index] : "Studio",
+    color: "#ffffff",
+    font: "Inter",
+    motion: "Pop",
+    enterMotion: "Pop",
+    exitMotion: "Fade",
+    y: kind === "widget" ? 22 : 50,
+  };
+}
+function add(src, kind = "text", text = "", at = null, index = 0) {
   const asset = lib[src],
     duration = lengthOf(p);
   let o;
@@ -311,20 +333,7 @@ function add(src, kind = "text", text = "", at = null) {
     if (asset) kind = asset.kind === "image" ? "image" : "audio";
     remember();
     if (at != null) pos = at;
-    o = {
-      ...base(),
-      src,
-      kind,
-      t: pos,
-      n: Math.min(duration - pos, asset?.frames || 120),
-      size: kind === "image" ? 28 : 5.5,
-      text: text || tr("Votre texte"),
-      style: kind === "widget" ? "Twitch" : "Studio",
-      color: "#ffffff",
-      font: "Inter",
-      motion: "Pop",
-      y: kind === "widget" ? 22 : 50,
-    };
+    o = newLayer(src, kind, text, index);
     p.layers.push(o);
   }
   selected = o.id;
@@ -466,7 +475,6 @@ function header() {
     preview.height = h;
   }
   resize();
-  hints();
 }
 function resize() {
   if (document.body.classList.contains("framing") && liveClip()) return sizeStage();
@@ -479,9 +487,7 @@ function resize() {
 function playIcon() {
   $("#play").innerHTML = btn(playing ? "Pause" : "Lecture", "play", playing ? "media-pause" : "media-play");
 }
-function hints() {
-  for (const el of $$("[data-tip]")) el.title = el.dataset.tip;
-}
+installTooltips();
 function library() {
   syncTabs();
   let html = "";
@@ -515,6 +521,7 @@ function library() {
             : assetName(a).localeCompare(assetName(b), locale),
       );
     for (const [id, v] of entries) {
+      const assetTip = esc(tr(v.audio && v.kind !== "video" ? "Lecture" : "Ajouter") + " · " + assetName(v));
       const cover =
         v.kind === "image" || v.kind === "video"
           ? '<img alt="" draggable="false" loading="lazy" src="' + mediaUrl(id, "image.png") + '">'
@@ -522,7 +529,11 @@ function library() {
       html +=
         '<div class="asset" draggable="true" data-asset="' +
         id +
-        '"><button class="previewAsset" data-act="' +
+        '"><button class="previewAsset" data-tip="' +
+        assetTip +
+        '" aria-label="' +
+        assetTip +
+        '" data-act="' +
         (v.audio && v.kind !== "video" ? "listen" : "add") +
         ":" +
         id +
@@ -544,7 +555,8 @@ function library() {
         "</div>";
     }
     if (tab === "fx") html += '<small id="noSounds" hidden>' + tr("Aucun son trouvé.") + "</small>";
-    if (!entries.length) html += '<p class="hint">' + tr("Vos fichiers restent sur cet ordinateur.") + "</p>";
+    if (!entries.length)
+      html += '<p class="clip-help">' + tr("Vos fichiers restent sur cet ordinateur.") + "</p>";
   } else if (tab === "layers") {
     html =
       "<nav>" +
@@ -586,8 +598,8 @@ function library() {
         .join("");
   } else {
     html =
-      "<nav>" +
-      b("Transcrire", "transcribe", "microphone-2") +
+      '<nav class="transcription">' +
+      b("Transcrire", "transcribe", "microphone-2", "btn primary") +
       b("SRT", "srt", "import") +
       "</nav>" +
       b("Style des sous-titres", "caption", "sliders-3-vertical");
@@ -603,7 +615,6 @@ function library() {
   if (tab === "fx") filterSounds();
   if (tab === "layers") previewWidgets();
   syncStage();
-  hints();
 }
 let audition;
 const widgets = ["Suivez-moi sur Twitch", "Abonnez-vous", "● EN DIRECT", "↗ Lien en bio"];
@@ -622,6 +633,8 @@ function animated(label, key, min, max, unit = "%", step = 1) {
     esc(tr(label)) +
     '" data-act="key:' +
     key +
+    '" data-tip="' +
+    esc(tr("Image clé") + " · " + tr(label)) +
     '" aria-pressed="' +
     !!active +
     '">' +
@@ -645,6 +658,7 @@ function choice(label, k) {
 }
 function inspector() {
   const o = current();
+  if (cfg !== o) $("#inspector").scrollTop = 0;
   cfg = o;
   let html = "";
   const proj = o === p;
@@ -662,22 +676,18 @@ function inspector() {
     const video = o.kind === "video",
       caption = o.kind === "caption",
       audio = o.kind === "audio";
+    if (video || o.kind === "image") html += srPanel(o);
     if (video) {
+      ensureInset(o);
+      const [ix, iy, sizeKey] = insetKeys(o.layout);
       html += section(
         "Cadrage",
         choice("Disposition", "layout") +
-          (isSplit(o.layout)
-            ? animated(
-                ["Left", "Right"].includes(o.layout) ? "Largeur webcam" : "Hauteur webcam",
-                "split",
-                15,
-                65,
-              )
-            : "") +
-          (o.layout === "Inset"
-            ? animated("Position du cadre X", "insetX", 0, 100) +
-              animated("Position du cadre Y", "insetY", 0, 100) +
-              animated("Taille du cadre", "insetSize", 15, 85)
+          (isSplit(o.layout) ? animated("Hauteur webcam", "split", 15, 65) : "") +
+          (isInset(o.layout)
+            ? animated("Position du cadre X", ix, 0, 100) +
+              animated("Position du cadre Y", iy, 0, 100) +
+              animated("Taille du cadre", sizeKey, 15, 85)
             : "") +
           (hasCamera(o.layout) && o.layout !== "Camera"
             ? b(camera ? "Ajuster le jeu" : "Ajuster la webcam", "camera")
@@ -698,7 +708,7 @@ function inspector() {
             ? toggle("Afficher", "visible")
             : '<textarea rows="2" maxlength="200" data-text="text">' + esc(o.text) + "</textarea>") +
             pair(choice("Style", "style"), field("Police", "font")) +
-            choice("Animation", "motion") +
+            (caption ? choice("Animation", "motion") : "") +
             (caption && o.style === "Auto"
               ? "<small>" + tr("Le style s’adapte à la vitesse de lecture et aux mots isolés.") + "</small>"
               : "") +
@@ -725,6 +735,7 @@ function inspector() {
               : ""),
         );
       } else if (o.kind === "image") html += range("Taille", "size", 4, 100, 1, "%");
+      if (!video && !caption) html += motionPanel(o, "enter") + motionPanel(o, "exit");
       const cam = video && (o.layout === "Camera" || (hasCamera(o.layout) && camera));
       html += section(
         cam ? "Webcam" : "Transformation",
@@ -756,10 +767,11 @@ function inspector() {
           "Audio",
           animated("Volume", "volume", 0, 180) +
             (audio ? toggle("Baisser pendant les sous-titres", "duck") : "") +
-            range("Fondu", "fade", 0, 2000, 20, "ms") +
+            (o.fade ? range("Fondu", "fade", 0, 2000, 20, "ms") : "") +
             b("Normaliser", "normalize", "volume-up"),
         );
     }
+    if (!caption) html += fadePanel(o);
     html += keyEditor(o);
     if (!caption) {
       if (p.layers.includes(o) && !audio)
@@ -775,8 +787,13 @@ function inspector() {
     (proj ? "" : b("Séquence", "sequence", "sliders-3-vertical")) +
     "</nav>" +
     html;
+  const fades = $("#inspector .edge-settings");
+  if (fades) {
+    fades.ontoggle = () => {
+      if (fades.isConnected) openFades = fades.open ? cfg.id : "";
+    };
+  }
   curveDraw();
-  hints();
 }
 function maxFrames(o) {
   const cap = o.kind === "video" ? MAX - lengthOf(p) + o.n : lengthOf(p) - o.t;
@@ -917,7 +934,7 @@ function timeline() {
       x(t) +
       "px;width:" +
       n * scale +
-      'px" title="' +
+      'px" data-tip="' +
       esc(text) +
       '">' +
       (kind === "caption" ? "" : '<em data-edge="left"></em>') +
@@ -925,6 +942,7 @@ function timeline() {
       esc(text) +
       "</span>" +
       waveform(o) +
+      fadeMarkers(o) +
       keys +
       (kind === "caption" ? "" : '<em data-edge="right"></em>') +
       "</div>"
@@ -959,7 +977,6 @@ function timeline() {
   }
   $("#lanes").style.width = x(duration) + 7 + "px";
   $("#lanes").innerHTML = html + '<div id="playhead"></div>';
-  hints();
   playhead();
 }
 function playhead() {
@@ -993,7 +1010,7 @@ function draw() {
     boxes = [];
     return;
   }
-  boxes = compose(preview, pos, lines, guide);
+  boxes = compose(preview, pos, lines, guide, srPreview(pos));
   paintFormat(c, v, pos - t);
   const handle = $("#handles"),
     box = boxes.find((b) => b.o.id === selected);
@@ -1004,8 +1021,9 @@ function draw() {
       height: (box.h / preview.height) * 100 + "%",
       left: (box.x / preview.width) * 100 + "%",
       top: (box.y / preview.height) * 100 + "%",
-      transform: "translate(-50%,-50%) rotate(" + value(box.o, "rotation", local(box.o)) + "deg)",
+      transform: "translate(-50%,-50%) rotate(" + box.angle + "deg)",
     });
+  positionInline(box);
   if (tab === "captions")
     for (const el of $$(".phrase")) {
       const l = lines[+el.dataset.i];
@@ -1028,7 +1046,23 @@ function update(o, k, v) {
 }
 function change(k, v) {
   const o = cfg;
-  if (k === "mode") {
+  if (k.startsWith("sr")) {
+    srChange(o, k, v);
+    if (!["srSplit", "srCompare"].includes(k)) dirty();
+    return;
+  }
+  if (/^(in|out)Fade/.test(k)) {
+    const side = k.startsWith("in") ? "in" : "out",
+      old = fadeSpec(o, side);
+    setFade(
+      o,
+      side,
+      k.endsWith("Frames") ? v : old.frames - (old.offset || 0),
+      k.endsWith("Depth") ? v : old.depth,
+    );
+    openFades = o.id;
+  } else if (/^(enter|exit)(Frames|Power|Motion)$/.test(k)) changeMotion(o, k, v);
+  else if (k === "mode") {
     const key = selectedKey();
     key.mode = v;
     delete key.domain;
@@ -1090,10 +1124,13 @@ async function action(code) {
     total = lengthOf(p);
   if (a === "cancel") {
     cancelled = true;
+    srRequest?.abort();
     await post("cancel");
     return;
   }
   if (busy) return;
+  if (a === "srPanel" || a === "srFormat") return srToggle(a === "srFormat");
+  if (a === "srInstall") return srInstall(o);
   if (a === "reframe") return reanalyze();
   if (a === "frameSettings") {
     document.body.classList.toggle("frame-settings");
@@ -1145,14 +1182,7 @@ async function action(code) {
     return auditionSound(arg);
   }
   if (a === "text") return add(null, "text");
-  if (a === "widget") {
-    add(null, "widget", tr(widgets[arg]));
-    if (total) {
-      current().style = ["Twitch", "Studio", "Live", "Minimal"][arg];
-      refresh();
-    }
-    return;
-  }
+  if (a === "widget") return add(null, "widget", tr(widgets[arg]), null, arg);
   if (a === "select") return select(p.layers.find((l) => l.id === arg));
   if (a === "sequence") return select(p);
   if (a === "caption") return select(p.caption);
@@ -1272,7 +1302,15 @@ async function action(code) {
         p.aspect +
         " · " +
         tc(total) +
-        " · MP4 · H.264 / AAC · 30 ips</p><nav>" +
+        " · MP4 · H.264 / AAC · 30 ips</p>" +
+        ([...p.clips, ...p.layers].some(
+          (o) => o.facecam?.enabled || o.gameplay?.enabled || o.picture?.enabled,
+        )
+          ? "<small>" +
+            tr("Upscale IA actif. Le calcul de chaque image peut allonger fortement l’export.") +
+            "</small>"
+          : "") +
+        "<nav>" +
         b("720p", "movie:720", "download") +
         b("1080p", "movie:1080", "download", "btn primary") +
         (lines.length ? b("SRT", "subtitle", "text") : "") +
@@ -1480,7 +1518,7 @@ document.addEventListener("input", (e) => {
     k = d.range || d.number || d.color || d.text;
   if (!k || (el.value === "" && !d.text)) return;
   if (editing !== el) {
-    remember();
+    if (k !== "srSplit") remember();
     editing = el;
     editingSource = structuredClone(cfg);
   }
@@ -1506,7 +1544,7 @@ document.addEventListener("change", (e) => {
     return;
   }
   if (d.check) {
-    remember();
+    if (d.check !== "srCompare") remember();
     change(d.check, el.checked);
     refresh();
     return;
@@ -1548,6 +1586,7 @@ document.addEventListener("change", (e) => {
   if (editing === el) {
     editing = null;
     editingSource = null;
+    if (d.range === "srSplit" || d.number === "srSplit") return;
     refresh();
     dirty();
   }
@@ -1571,7 +1610,7 @@ function overlayAt(x, y) {
     .slice()
     .reverse()
     .find((b) => {
-      const a = (value(b.o, "rotation", local(b.o)) * Math.PI) / 180,
+      const a = (b.angle * Math.PI) / 180,
         dx = x - b.x,
         dy = y - b.y;
       return (
@@ -1586,7 +1625,7 @@ function near(v, points, d) {
   return Math.abs(nearest - v) < d ? nearest : v;
 }
 document.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || busy || modal.open || e.target.closest("button,[data-act]")) return;
+  if (e.button !== 0 || busy || modal.open || e.target.closest("button,[data-act],#layerText")) return;
   if (e.target.id === "divider") {
     drag = { panel: true };
     return;
@@ -1613,7 +1652,7 @@ document.addEventListener("pointerdown", (e) => {
       src: structuredClone(o),
       size: e.target.matches("#handles i"),
       cam: camera,
-      pip: camera && o.layout === "Inset" && !e.altKey,
+      pip: camera && isInset(o.layout) && !e.altKey,
     };
   } else if (e.target.id === "curve") {
     const r = e.target.getBoundingClientRect(),
@@ -1658,6 +1697,7 @@ document.addEventListener("pointerdown", (e) => {
     }
     const o = [...p.clips, ...p.layers].find((a) => a.id === id);
     const t = startOf(o);
+    if (e.target.dataset.fade) return startFade(e, o, t);
     seek(f, false);
     select(o);
     drag = { lane: true, o, x: e.clientX, src: structuredClone(o), edge: e.target.dataset.edge, t };
@@ -1666,6 +1706,7 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("pointermove", (e) => {
   const d = drag;
   if (!d) return;
+  if (d.fade) return dragFade(e, d);
   if (d.scrub) {
     seek(frameFrom(e), false);
     return;
@@ -1677,6 +1718,10 @@ document.addEventListener("pointermove", (e) => {
   }
   if (!d.moved) {
     if ((d.point || d.lane) && Math.abs(e.clientX - d.x) < 3) return;
+    if (d.src && !d.lane) {
+      const [x, y] = coords(e);
+      if (Math.hypot(x - d.x, y - d.y) < 2) return;
+    }
     remember();
     d.moved = true;
   }
@@ -1734,8 +1779,9 @@ document.addEventListener("pointermove", (e) => {
       get = (k) => value(src, k, t);
     if (d.pip) {
       const box = frameSlots(src, t, preview.width, preview.height)[1];
-      update(o, "insetX", clamp(get("insetX") + ((x - d.x) * 100) / (preview.width - box.w), 0, 100));
-      update(o, "insetY", clamp(get("insetY") + ((y - d.y) * 100) / (preview.height - box.h), 0, 100));
+      const [ix, iy] = insetKeys(src.layout);
+      update(o, ix, clamp(get(ix) + ((x - d.x) * 100) / (preview.width - box.w), 0, 100));
+      update(o, iy, clamp(get(iy) + ((y - d.y) * 100) / (preview.height - box.h), 0, 100));
     } else if (d.size) {
       const w = (get("x") * preview.width) / 100,
         h = (get("y") * preview.height) / 100;
@@ -1785,6 +1831,7 @@ function resourceForVideo(o) {
 }
 function finishDrag() {
   if (!drag) return;
+  if (drag.fade) fadeBadge?.remove();
   if (drag.moved) dirty();
   if (drag.lane && drag.moved && drag.o.kind === "video" && drag.edge) {
     retimeTracks(p, undo.at(-1).snapshot, drag.o, drag.edge);
@@ -1798,7 +1845,7 @@ let lastWheel = 0;
 $("#mat").addEventListener(
   "wheel",
   (e) => {
-    if (!p || busy || !p.clips.length || !e.deltaY) return;
+    if (!p || busy || inlineEdit || !p.clips.length || !e.deltaY) return;
     e.preventDefault();
     const o = current() === p || current().kind === "video" ? liveClip() : current();
     if (o.kind === "video" && o !== current()) select(o);
@@ -1898,6 +1945,7 @@ async function init() {
     get("session"),
   ]);
   dict = { ...baseStrings, ...strings };
+  srModels = data.upscalers;
   model = data.model;
   lib = data.library;
   session =

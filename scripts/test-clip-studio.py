@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -45,7 +46,7 @@ def fixture(path):
     )
 
 
-def exercise(page, server, root):
+def exercise(page, server, root, mocks):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on(
@@ -219,6 +220,47 @@ def exercise(page, server, root):
     assert run("camera")
     act("tab:layers")
     expect(page.locator("[data-widget]")).to_have_count(4)
+    # Drag from the palette, then edit the actual rendered text, not a side field.
+    tile = page.locator('[data-act="widget:0"]').bounding_box()
+    mat = page.locator("#preview").bounding_box()
+    page.mouse.move(tile["x"] + 20, tile["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(mat["x"] + mat["width"] * 0.42, mat["y"] + mat["height"] * 0.32, steps=7)
+    expect(page.locator("#dropGhost")).to_be_visible()
+    page.mouse.up()
+    assert run("p.layers.length===1 && Math.abs(current().x-42)<.2 && Math.abs(current().y-32)<.2")
+    run("seek(16)")
+    page.locator("#handles").dblclick()
+    page.locator("#layerText").fill("Édition directe")
+    page.keyboard.press("Enter")
+    assert run("current().text==='Édition directe'")
+    page.locator("#handles").dblclick()
+    page.locator("#layerText").fill("Annuler")
+    page.keyboard.press("Escape")
+    assert run("current().text==='Édition directe'")
+    menu("enterMotion", 3)
+    menu("exitMotion", 8)
+    assert run('current().enterMotion==="Bounce" && current().exitMotion==="Spin"')
+    drag(".block.widget .fade-grip.out", -90, -7)
+    assert run("current().fades.out.frames>1 && current().fades.out.depth<100")
+    page.locator(".edge-settings summary").click()
+    depth = page.locator('[data-number="outFadeDepth"]')
+    depth.fill("48")
+    depth.press("Enter")
+    assert run("current().fades.out.depth===48")
+    expect(depth).to_be_visible()
+    page.locator(".edge-settings summary").click()
+    wait("!openFades")
+    act("delete")
+    run("seek(0)")
+    drag(".block.video .fade-grip.in", 105, -7)
+    assert run("current().fades.in.frames>1 && current().fades.in.depth<100")
+    assert run("""(async()=>{
+        const pcm=await mix(lengthOf(p)), gain=liveClip().fades.in;
+        const peak=buf=>buf.reduce((m,x)=>Math.max(m,Math.abs(x)),0);
+        return peak(pcm.slice(0,3000)) < peak(pcm.slice(gain.frames*3200,(gain.frames+1)*3200))*.6;
+    })()""")
+    act("undo")
     act("widget:0")
     drag("#handles", 14, 29)
     drag("#handles i", 18, 12)
@@ -236,6 +278,13 @@ def exercise(page, server, root):
     drag(".block.selected [data-key='24']", 30, 0)
     assert run("current().keys.opacity[1].f>24")
     act("tab:captions")
+    assert run("""(()=>{
+        const btn=$('[data-act=transcribe]'), side=$('[data-act=srt]');
+        return btn.classList.contains('primary') && btn.offsetTop===side.offsetTop &&
+            btn.offsetWidth>side.offsetWidth && !document.querySelector('[title]');
+    })()""")
+    page.locator("[data-act=undo]").hover()
+    expect(page.locator('[role="tooltip"]')).to_be_visible()
     run("seek(0)")
     page.set_input_files(
         "#srt",
@@ -313,12 +362,39 @@ def exercise(page, server, root):
     run("seek(5)")
     act("trimEnd")
     assert run("lengthOf(p)") == 6
+    # Inference is mocked in CI to keep this export offline. Only the
+    # camera crop should go to the server, once for each source frame.
+    run(
+        """srModels.general.ready=true; liveClip().layout='Right'; camera=true; select(liveClip()); camera=true; inspector();"""
+    )
+    calls = []
+
+    def mock_upscale(args, data):
+        h, w = int(args["h"]), int(args["w"])
+        assert args["model"] == "general" and len(data) == w * h * 4
+        calls.append((w, h))
+        return bytes([255, 0, 180, 255]) * (w * h * 16)
+
+    # Keep the model available when the saved project is opened again.
+    mocks.enter_context(patch.object(server.upscale, "process", mock_upscale))
+    act("srPanel")
+    page.locator('[data-check="srEnabled"]').click()
+    wait("srCache.has(liveClip().id+':facecam')")
+    assert run("liveClip().facecam.enabled && !liveClip().gameplay")
+    page.locator('[data-check="srCompare"]').click()
+    expect(page.locator("#srLoupe")).to_be_visible()
+    run("srSplit=100;draw()")
+    assert run("lengthOf(p)") == 6
     act("export")
     act("movie:1080")
     wait("!!document.querySelector('[data-act=reveal]')", timeout=60000)
     with av.open(str(next(f for f in root.glob("Rikai*.mp4") if f != out))) as movie:
         v = movie.streams.video[0]
         assert (v.width, v.height, v.frames) == (1080, 1920, 6)
+        # The comparison divider and the original half must stay out of exports.
+        image = next(movie.decode(video=0)).to_ndarray(format="rgb24")
+        assert image[960, 580:980, 0].mean() > 195 and image[960, 580:980, 1].mean() < 65
+    assert len(calls) >= 6 and all(w <= 205 and h <= 116 for w, h in calls)
     act("close")
     act("projects")
     page.locator("#name").fill("Second")
@@ -366,6 +442,7 @@ def exercise(page, server, root):
     act("open:0")
     settled()
     assert run("lengthOf(p)") == 6
+    wait("srCache.has(liveClip().id+':facecam')")
     for lang in ["fr", "en", "es", "ru", "ja", "zh"]:
         run("lang=>window.musicAppearance(true,lang)", lang)
         for width, height in [(1120, 740), (900, 600), (640, 440)]:
@@ -383,11 +460,11 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         root = Path(tmp)
         fixture(root / "capture.mp4")
-        with Studio(root / "studio", root) as server:
+        with Studio(root / "studio", root) as server, ExitStack() as mocks:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
             try:
-                exercise(browser.new_page(viewport={"width": 1320, "height": 812}), server, root)
+                exercise(browser.new_page(viewport={"width": 1320, "height": 812}), server, root, mocks)
             finally:
                 browser.close()
                 server.shutdown()

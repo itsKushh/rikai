@@ -58,12 +58,27 @@ function fill(ctx, v, x, y, w, h, pan, tilt, zoom) {
     h,
   );
 }
-function scene(ctx, v, c, f, W, H) {
+let shotBuffer;
+function scene(ctx, v, c, f, W, H, enhanced) {
   const get = (k) => value(c, k, f);
   ctx.save();
   const u = clamp((f + 1) / Math.min(c.n, c.transitionFrames || 9), 0, 1);
   const tail = (1 - u) ** 3;
-  ctx.globalAlpha = clamp(get("opacity") / 100, 0, 1) * (c.transition === "Fade" ? 1 - tail : 1);
+  const alpha =
+    clamp(get("opacity") / 100, 0, 1) * fadeLevel(c, f) * (c.transition === "Fade" ? 1 - tail : 1);
+  // Composite a picture-in-picture or blurred backdrop before fading the shot.
+  // Otherwise the gameplay shines through the fading camera.
+  const target = ctx;
+  if (alpha < 1 && (isInset(c.layout) || c.layout === "Fit")) {
+    shotBuffer ??= document.createElement("canvas");
+    if (shotBuffer.width !== W || shotBuffer.height !== H) {
+      shotBuffer.width = W;
+      shotBuffer.height = H;
+    }
+    ctx = shotBuffer.getContext("2d");
+    ctx.save();
+    ctx.clearRect(0, 0, W, H);
+  } else ctx.globalAlpha = alpha;
   if (c.transition === "Punch" && tail) {
     ctx.translate(W / 2, H / 2);
     ctx.scale(1 + tail * 0.35, 1 + tail * 0.35);
@@ -89,8 +104,13 @@ function scene(ctx, v, c, f, W, H) {
     fill(ctx, v, -0.07 * W, -0.07 * H, W * 1.14, H * 1.14, 50, 50, 100);
     ctx.restore();
   }
-  for (const slot of frameSlots(c, f, W, H)) drawSlot(ctx, v, c, f, slot);
+  for (const slot of frameSlots(c, f, W, H)) drawSlot(ctx, v, c, f, slot, enhanced);
   ctx.restore();
+  if (ctx !== target) {
+    target.globalAlpha = alpha;
+    target.drawImage(shotBuffer, 0, 0);
+    target.restore();
+  }
 }
 const themes = {
   Focus: { weight: 850, outline: 0.105, active: true },
@@ -108,7 +128,7 @@ function shape(ctx, x, y, w, h, r, color) {
   ctx.roundRect(x, y, w, h, r);
   ctx.fill();
 }
-function overlay(ctx, o, f, W, H, line, selected) {
+function overlay(ctx, o, f, W, H, line, selected, enhanced) {
   const get = (k) => value(o, k, f);
   const x = (W * get("x")) / 100,
     y = (H * get("y")) / 100;
@@ -121,26 +141,44 @@ function overlay(ctx, o, f, W, H, line, selected) {
     remaining = line ? line.b - selected : o.n - f;
   const enter = clamp((time + 1) / 7, 0, 1),
     exit = clamp(remaining / 6, 0, 1);
-  let scale = get("z") / 100,
-    dy = 0;
-  const motion = o.motion ?? "Pop";
-  if (motion === "Pop") scale *= 1 - 0.28 * (1 - enter) ** 2 + 0.09 * Math.sin(enter * Math.PI);
-  if (motion === "Slide") dy = size * (1 - enter) ** 3;
-  if (motion === "Pulse") scale *= 1 + 0.04 * Math.sin(time * 0.17);
+  const pose =
+    line || (!o.enterMotion && !o.exitMotion)
+      ? { scale: 1, x: 0, y: 0, angle: 0, alpha: line ? 1 : fadeLevel(o, f), blur: 0 }
+      : layerPose(o, f);
+  if (line || (!o.enterMotion && !o.exitMotion)) {
+    const motion = o.motion ?? "Pop";
+    if (motion === "Pop") pose.scale = 1 - 0.28 * (1 - enter) ** 2 + 0.09 * Math.sin(enter * Math.PI);
+    if (motion === "Slide") pose.y = (1 - enter) ** 3;
+    if (motion === "Pulse") pose.scale = 1 + 0.04 * Math.sin(time * 0.17);
+    if (motion !== "None") pose.alpha *= Math.min(exit, enter * 2);
+  }
+  const scale = (get("z") / 100) * pose.scale,
+    angle = get("rotation") + pose.angle;
+  const unit = o.kind === "image" ? size * 0.18 : size,
+    dx = unit * pose.x,
+    dy = unit * pose.y;
   ctx.save();
-  ctx.translate(x, y + dy);
-  ctx.rotate((get("rotation") * Math.PI) / 180);
+  ctx.translate(x + dx, y + dy);
+  ctx.rotate((angle * Math.PI) / 180);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = clamp(get("opacity") / 100, 0, 1) * (motion === "None" ? 1 : Math.min(exit, enter * 2));
+  if (pose.blur) ctx.filter = "blur(" + pose.blur * unit + "px)";
+  ctx.globalAlpha = clamp(get("opacity") / 100, 0, 1) * pose.alpha;
   let w, h;
   if (o.kind === "image") {
     const img = resource(o.src);
     w = (W * o.size) / 100;
     h = (w * lib[o.src].height) / lib[o.src].width;
-    if (img.naturalWidth) ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    if (img.naturalWidth) {
+      const id = o.id + ":picture",
+        dest = [-w / 2, -h / 2, w, h];
+      srPaint(ctx, enhanced?.get(id), dest, id, () => ctx.drawImage(img, ...dest));
+    }
   } else {
-    const text = line ? line.text : o.text;
-    const tokens = (o.upper ? text.toLocaleUpperCase(locale) : text).trim().split(/\s+/);
+    const text = !exporting && inlineEdit?.o === o ? inlineEdit.input.value : line ? line.text : o.text;
+    const tokens = (o.upper ? text.toLocaleUpperCase(locale) : text)
+      .replace(/\n/g, " \n ")
+      .split(/[^\S\n]+/)
+      .filter(Boolean);
     const src = line ? sourceAt(line.c, selected - line.t) : 0;
     let hot = line?.words?.findIndex(([start, end]) => src >= start && src < end) ?? -1;
     if (line && !line.words) hot = Math.floor((tokens.length * time) / (line.b - line.a));
@@ -152,6 +190,10 @@ function overlay(ctx, o, f, W, H, line, selected) {
     const space = ctx.measureText(" ").width;
     const rows = [{ w: 0, words: [] }];
     tokens.forEach((s, i) => {
+      if (s === "\n") {
+        rows.push({ w: 0, words: [] });
+        return;
+      }
       const width = Math.min(W * 0.88, ctx.measureText(s).width);
       let row = rows.at(-1);
       if (row.w && row.w + space + width > W * 0.88) {
@@ -209,9 +251,9 @@ function overlay(ctx, o, f, W, H, line, selected) {
     });
   }
   ctx.restore();
-  return { o, x, y: y + dy, w: w * scale, h: h * scale };
+  return { o, x: x + dx, y: y + dy, w: w * scale, h: h * scale, angle, scale, weight: style.weight };
 }
-function compose(canvas, f, lines, guide = false) {
+function compose(canvas, f, lines, guide = false, enhanced) {
   const ctx = canvas.getContext("2d", { alpha: false }),
     W = canvas.width,
     H = canvas.height;
@@ -222,9 +264,10 @@ function compose(canvas, f, lines, guide = false) {
   if (!active) return boxes;
   const { c, t } = active,
     v = resource(c.src);
-  if (v.readyState >= 2) scene(ctx, v, c, f - t, W, H);
+  if (v.readyState >= 2) scene(ctx, v, c, f - t, W, H, enhanced);
   for (const o of p.layers)
-    if (o.kind !== "audio" && f >= o.t && f < o.t + o.n) boxes.push(overlay(ctx, o, f - o.t, W, H, null, f));
+    if (o.kind !== "audio" && f >= o.t && f < o.t + o.n)
+      boxes.push(overlay(ctx, o, f - o.t, W, H, null, f, enhanced));
   const line = lines.find((l) => l.a <= f && l.b > f);
   if (line && p.caption.visible) boxes.push(overlay(ctx, p.caption, f, W, H, line, f));
   if (guide) {
@@ -302,9 +345,10 @@ function schedule(context, items, from, start) {
     const amp = (f) =>
       (((o.keys.volume?.length ? clamp(value(o, "volume", f), 0, 180) : 100) * p.master) / 10000) *
       (o.duck ? 1 - 0.72 * (speech[o.t + f] || 0) : 1) *
+      fadeLevel(o, f, true) *
       (fade ? clamp(Math.min(f, o.n - f) / fade, 0, 1) : 1);
     gain.gain.setValueAtTime(amp(skip), when);
-    if (o.keys.volume?.length || o.duck) {
+    if (o.keys.volume?.length || o.duck || o.fades) {
       for (let k = skip + 1; k <= end; k++)
         gain.gain.linearRampToValueAtTime(amp(k), when + (k - skip) / FPS);
     } else
@@ -382,6 +426,11 @@ async function play() {
 async function exportMovie(size) {
   pause();
   exporting = true;
+  clearTimeout(srTimer);
+  if (srRunning) {
+    srRequest?.abort();
+    await post("cancel").catch(() => {});
+  }
   const total = lengthOf(p),
     canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = dims(p.aspect, size);
@@ -391,14 +440,24 @@ async function exportMovie(size) {
     const pcm = await mix(total);
     await post("begin", pcm, { w: canvas.width, h: canvas.height, frames: total });
     await seekExact(0);
+    const started = performance.now();
     for (let i = 0; i < total; i++) {
       if (cancelled) throw Error("cancel");
-      compose(canvas, i, lines);
+      const images = await srExport(i);
+      if (cancelled) throw Error("cancel");
+      compose(canvas, i, lines, false, images);
       const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.965));
       if (!blob) throw Error("process");
       // Keep at most one frame in transit. Seeking the next image can overlap the encoder.
       await Promise.all([post("frame", blob, { i }), i + 1 < total && seekExact(i + 1)]);
       progress((i + 1) / total);
+      if (images.size && i >= 2 && i + 1 < total) {
+        const seconds = Math.ceil(((performance.now() - started) / 1000 / (i + 1)) * (total - i - 1));
+        const eta = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+          .map((n) => String(n).padStart(2, "0"))
+          .join(":");
+        $("#percent").textContent += " · ≈ " + eta;
+      }
     }
     if (cancelled) throw Error("cancel");
     return await post("finish");

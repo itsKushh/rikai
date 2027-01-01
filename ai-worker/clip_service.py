@@ -16,6 +16,7 @@ import av
 import clip_bank
 import clip_camera
 import clip_media as media
+from clip_upscale import Upscaler
 from onnx_speech import ready as speech_ready
 from parent_pipe import command_lines
 
@@ -48,6 +49,7 @@ class Studio(ThreadingHTTPServer):
         self.movie = None
         self.job = {}
         self.cancel = threading.Event()
+        self.upscale = Upscaler(self.root)
         self.library = {}
         for file in self.root.glob("incoming-*"):
             if re.fullmatch(r"incoming-[0-9a-f]{16}[.][a-z0-9]+", file.name):
@@ -182,6 +184,14 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True
 
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A seek or reload can also close an idle HTTP/1.1 connection
+            # while the server is waiting for the next preview request.
+            self.close_connection = True
+
     def log_message(self, *_):
         pass
 
@@ -259,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
                         "session": read_json(s.root / "session.json"),
                         "library": s.library,
                         "model": s.model_ready(),
+                        "upscalers": s.upscale.catalogue(),
                     }
                 )
         if key == "model":
@@ -310,6 +321,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self.reply({"error": "size"}, 413)
             data = self.rfile.read(size) if op != "upload" else None
+            if data is not None and len(data) != size:
+                self.close_connection = True
+                return
+            # Keep Cancel, Save and media requests responsive during ONNX inference.
+            if op == "upscale":
+                return self.reply(s.upscale.process(args, data), mime="application/octet-stream")
             with s.lock:
                 result = self.action(s, op, args, data, size)
             self.reply(result or {})
@@ -318,9 +335,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001 - return a stable error code without leaking paths or CDN links
             self.close_connection = True
             code = str(exc)
-            self.reply(
-                {"error": code if code in ("busy", "range", "format", "order", "link") else "process"}, 400
-            )
+            known = {"busy", "range", "format", "order", "link", "upscale", "cancel"}
+            self.reply({"error": code if code in known else "process"}, 400)
 
     def action(self, s, op, args, data, size):
         if op == "save":
@@ -330,6 +346,14 @@ class Handler(BaseHTTPRequestHandler):
             write_json(s.root / "session.json", value)
         elif op == "cancel":
             s.cancel.set()
+            s.upscale.cancel.set()
+        elif op == "upscale-stop":
+            s.upscale.cancel.set()
+        elif op == "upscale-install":
+            spec = json.loads(data)
+            if spec.get("consent") is not True or not isinstance(spec.get("model"), str):
+                raise ValueError("format")
+            s.start_job(lambda cb: s.upscale.install(spec["model"], spec["consent"], cb))
         elif op == "reframe":
             key = args["id"]
             if not re.fullmatch(ID, key) or s.library.get(key, {}).get("kind") != "video":
@@ -430,5 +454,6 @@ def run(folder):
         finally:
             stop.set()
             server.cancel.set()
+            server.upscale.cancel.set()
             server.stop_movie(False)
     return 0

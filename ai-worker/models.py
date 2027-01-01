@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from package_storage import configuration, locations
 from transfers import download_large
+from clip_upscale import MODELS as UPSCALE_MODELS
 from pathlib import Path
 
 PRESETS = {
@@ -25,6 +26,8 @@ GGUF_CONTEXT = "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 ASR_COMMON = ["config.json", "encoder-model.int8.onnx", "vocab.txt", "README.md"]
 ASR_ALIGNED = ASR_COMMON + ["decoder-model.int8.onnx", "alignment.json"]
 PACKAGES = {
+    **{"clips-" + key: (m.repo, m.revision, "upscale", [m.file])
+       for key, m in UPSCALE_MODELS.items()},
     "Cohere 2 Nano": (
         "istupakov/cohere-transcribe-2.0-nano-onnx",
         "973ca64d832712b3f731cf6c3aa6e36235400fe4",
@@ -153,7 +156,7 @@ def inventory(cache):
                     if m["files"] != {f.rfilename: f.size for f in VOICE_FILES}:
                         continue
                     result.update(voice_paths(marker.parent))
-                elif result.get("kind") == "translation":
+                elif result.get("kind") in ("translation", "upscale"):
                     result["path"] = str(marker.parent)
                 items[m["preset"]] = result
         except (OSError, KeyError, TypeError, ValueError):
@@ -218,6 +221,10 @@ def matches_hub_file(path, entry):
 
 
 def distribution(preset):
+    if preset.startswith("clips-"):
+        m = UPSCALE_MODELS[preset[6:]]
+        url = f"https://huggingface.co/{m.repo}/resolve/{m.revision}/{m.file}"
+        return m.repo, m.revision, "upscale", [ModelFile(m.file, m.size, url, m.digest)]
     if preset == VOICE_PRESET:
         return "k2-fsa/sherpa-onnx", VOICE_REVISION, "voices", VOICE_FILES
     from huggingface_hub import HfApi, hf_hub_url

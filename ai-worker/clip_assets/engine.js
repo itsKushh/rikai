@@ -113,10 +113,71 @@ function put(o, key, f, v, mode = "smooth") {
   else list.push({ f, v, mode });
   list.sort((a, b) => a.f - b.f);
 }
+// Each edge is independent. A split samples the original envelope, including
+// a cut in the middle of a fade, without replaying the other edge.
+function fadeSpec(o, side) {
+  const edge = o.fades?.[side];
+  return edge || { frames: 0, depth: 100 };
+}
+function smoothStep(t) {
+  const n = clamp(t, 0, 1);
+  return n * n * (3 - 2 * n);
+}
+function fadeLevel(o, f, audio = false) {
+  let level = 1;
+  for (const side of ["in", "out"]) {
+    const { frames, depth, offset = 0 } = fadeSpec(o, side);
+    if (!frames) continue;
+    const d = side === "in" ? f : o.n - f - (audio ? 0 : 1);
+    level *= 1 - (depth / 100) * (1 - smoothStep((d + offset) / frames));
+  }
+  return level;
+}
+function layerPose(o, f) {
+  const pose = { x: 0, y: 0, scale: 1, angle: 0, alpha: fadeLevel(o, f), blur: 0 };
+  for (const side of ["enter", "exit"]) {
+    const incoming = side === "enter",
+      fallback = o.motion ?? "Pop";
+    const mode = o[side + "Motion"] ?? (incoming ? fallback : fallback === "None" ? "None" : "Fade");
+    if (mode === "None") continue;
+    const wholeLength = o.n + (o.enterOffset || 0) + (o.exitOffset || 0);
+    const duration = Math.min(
+      Math.max(1, Math.floor(wholeLength / 2)),
+      Math.max(1, o[side + "Frames"] ?? (incoming ? 9 : 7)),
+    );
+    const time = (incoming ? f : o.n - 1 - f) + (o[side + "Offset"] || 0);
+    const t = clamp((time + (incoming || duration === 1 ? 1 : 0.1)) / duration, 0, 1),
+      amount = (o[side + "Power"] ?? 100) / 100;
+    const u = (1 - t) ** 3,
+      spring = Math.sin(t * Math.PI * 2.35) * (1 - t) ** 2;
+    pose.alpha *= mode === "Fade" ? smoothStep(t) : 1 - u;
+    if (mode === "Pop") pose.scale *= 1 + amount * (-0.48 * u + 0.31 * spring);
+    if (mode === "Bounce") pose.y += amount * (2.4 * u - 1.42 * spring);
+    if (mode === "Spin") {
+      pose.angle += amount * (incoming ? -1 : 1) * (33 * u - 9 * spring);
+      pose.scale *= 1 - 0.4 * u;
+    }
+    if (mode === "Focus") {
+      pose.blur = amount * u * 0.4;
+      pose.scale *= 1 + 0.24 * u;
+    }
+    if (mode === "Pulse") pose.scale *= 1 + 0.13 * amount * Math.sin(Math.PI * 2 * t) * (1 - t);
+    if (mode === "Slide" || mode === "Up") pose.y += (mode === "Slide" ? 1 : -1) * amount * 2 * u;
+    if (mode === "FromLeft" || mode === "FromRight")
+      pose.x += (mode === "FromLeft" ? -1 : 1) * amount * 3 * u;
+  }
+  return pose;
+}
 function sliceItem(o, from, to) {
   const copy = structuredClone(o);
   copy.n = to - from;
   copy.offset += from * o.rate;
+  if (copy.fades?.in) copy.fades.in.offset = (copy.fades.in.offset || 0) + from;
+  if (copy.fades?.out) copy.fades.out.offset = (copy.fades.out.offset || 0) + o.n - to;
+  if (o.kind !== "video" && o.kind !== "audio") {
+    copy.enterOffset = (o.enterOffset || 0) + from;
+    copy.exitOffset = (o.exitOffset || 0) + o.n - to;
+  }
   for (const [k, list] of Object.entries(o.keys)) {
     if (!list.length) continue;
     const frames = [
@@ -166,6 +227,8 @@ function removeSpan(p, a, b) {
         for (const point of list) left.keys[key].push({ ...point, f: point.f + left.n });
       }
       left.n += right.n;
+      left.exitOffset = right.exitOffset;
+      if (right.fades?.out) left.fades.out = right.fades.out;
       return [left];
     }
     const pieces = [];
@@ -322,6 +385,8 @@ function parseSrt(text) {
 if (typeof module !== "undefined")
   module.exports = {
     project,
+    fadeLevel,
+    layerPose,
     videoClip,
     frameAt,
     sourceAt,

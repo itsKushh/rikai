@@ -12,7 +12,17 @@ const layouts = {
   Camera: "Caméra seule",
 };
 const hasCamera = (layout) => !["Fill", "Fit"].includes(layout);
-const isSplit = (layout) => ["Split", "Bottom", "Left", "Right"].includes(layout);
+const isSplit = (layout) => ["Split", "Bottom"].includes(layout);
+const presetsInset = {
+  Inset: [92, 8, 43],
+  Left: [6, 50, 55],
+  Right: [94, 50, 55],
+};
+const isInset = (layout) => Object.hasOwn(presetsInset, layout);
+const insetKeys = (layout) =>
+  ["X", "Y", "Size"].map(
+    (suffix) => (layout === "Left" ? "leftInset" : layout === "Right" ? "rightInset" : "inset") + suffix,
+  );
 const fullRect = [0, 0, 1, 1];
 function frameDefaults(o, asset) {
   const detection = asset.framing;
@@ -35,9 +45,7 @@ function frameDefaults(o, asset) {
   o.videoRect = null;
   o.camX = o.camY = 50;
   o.camZ = 100;
-  o.insetX = 92;
-  o.insetY = 8;
-  o.insetSize = 43;
+  ensureInset(o);
   o.x = o.y = 50;
   o.z = 100;
   if (detection?.webcam) {
@@ -55,30 +63,23 @@ function frameSlots(c, f, W, H) {
   const split = clamp(value(c, "split", f), 15, 65) / 100;
   const cam = (x, y, w, h) => ({ x, y, w, h, cam: true });
   const game = (x, y, w, h) => ({ x, y, w, h, cam: false });
-  const sh = Math.round(H * split),
-    sw = Math.round(W * split);
+  const sh = Math.round(H * split);
   switch (c.layout) {
     case "Split":
       return [game(0, sh, W, H - sh), cam(0, 0, W, sh)];
     case "Bottom":
       return [game(0, 0, W, H - sh), cam(0, H - sh, W, sh)];
-    case "Left":
-      return [game(sw, 0, W - sw, H), cam(0, 0, sw, H)];
-    case "Right":
-      return [game(0, 0, W - sw, H), cam(W - sw, 0, sw, H)];
     case "Camera":
       return [cam(0, 0, W, H)];
+    case "Left":
+    case "Right":
     case "Inset": {
-      const w = Math.min((W * clamp(value(c, "insetSize", f) ?? 43, 15, 85)) / 100, H * 1.35),
+      const [px, py, width] = insetKeys(c.layout).map((k, i) => value(c, k, f) ?? presetsInset[c.layout][i]);
+      const w = Math.min((W * clamp(width, 15, 85)) / 100, H * 1.35),
         h = (w * 9) / 16;
       return [
         game(0, 0, W, H),
-        cam(
-          ((W - w) * clamp(value(c, "insetX", f) ?? 92, 0, 100)) / 100,
-          ((H - h) * clamp(value(c, "insetY", f) ?? 8, 0, 100)) / 100,
-          w,
-          h,
-        ),
+        cam(((W - w) * clamp(px, 0, 100)) / 100, ((H - h) * clamp(py, 0, 100)) / 100, w, h),
       ];
     }
     default:
@@ -193,49 +194,53 @@ function slotProjection(v, c, f, { cam, w, h }) {
     : cropFor(c, cam);
   const iw = v.videoWidth * rw,
     ih = v.videoHeight * rh;
-  const narrow = cam && ["Left", "Right"].includes(c.layout) && w / h < (0.42 * iw) / ih;
-  const fit = c.layout === "Fit" || narrow;
+  const fit = c.layout === "Fit";
   const zoom = value(c, cam ? "camZ" : "z", f) / 100;
   const scale = (fit ? Math.min : Math.max)(w / iw, h / ih) * Math.max(fit ? 0.1 : 1, zoom);
   const center = !automatic && !cam && c.autoWebcam && !c.videoRect && !fit;
   return {
     source: [left * v.videoWidth, top * v.videoHeight, iw, ih],
-    narrow,
     dw: iw * scale,
     dh: ih * scale,
     middleX: center ? centerBias(left, rw, w / scale / v.videoWidth) : 0.5,
     middleY: center ? centerBias(top, rh, h / scale / v.videoHeight) : 0.5,
   };
 }
-function drawSlot(ctx, v, c, f, slot) {
+function drawSlot(ctx, v, c, f, slot, enhanced) {
   const { x, y, w, h, cam } = slot;
-  const { source, narrow, dw, dh, middleX, middleY } = slotProjection(v, c, f, slot);
+  const { source, dw, dh, middleX, middleY } = slotProjection(v, c, f, slot);
   const pan = centeredPan(clamp(value(c, cam ? "camX" : "x", f), 0, 100) / 100, middleX);
   const tilt = centeredPan(clamp(value(c, cam ? "camY" : "y", f), 0, 100) / 100, middleY);
   ctx.save();
   ctx.beginPath();
-  if (cam && c.layout === "Inset") ctx.roundRect(x, y, w, h, h * 0.095);
+  if (cam && isInset(c.layout)) ctx.roundRect(x, y, w, h, h * 0.095);
   else ctx.rect(x, y, w, h);
   ctx.clip();
 
-  if (narrow) {
-    ctx.save();
-    ctx.filter = "blur(" + Math.max(1, w * 0.055) + "px) brightness(50%)";
-    const [sx, sy, iw, ih] = source,
-      slice = (ih * w) / h;
-    ctx.drawImage(v, sx + (iw - slice) / 2, sy, slice, ih, x - 0.1 * w, y - 0.1 * h, w * 1.2, h * 1.2);
-    ctx.restore();
-  }
-  ctx.drawImage(v, ...source, x + (w - dw) * pan, y + (h - dh) * tilt, dw, dh);
+  const id = c.id + (cam ? ":facecam" : ":gameplay");
+  const dx = x + (w - dw) * pan,
+    dy = y + (h - dh) * tilt;
+  const original = () => ctx.drawImage(v, ...source, dx, dy, dw, dh);
+  const processed = enhanced?.get(id);
+  if (!processed) original();
+  else
+    srPaint(
+      ctx,
+      processed,
+      [Math.max(x, dx), Math.max(y, dy), Math.min(w, dw), Math.min(h, dh)],
+      id,
+      original,
+    );
   ctx.restore();
 }
 function liveClip() {
   return frameAt(p, pos)?.c;
 }
 function ensureInset(c) {
-  c.insetX ??= 92;
-  c.insetY ??= 8;
-  c.insetSize ??= 43;
+  for (const [layout, defaults] of Object.entries(presetsInset))
+    insetKeys(layout).forEach((key, i) => {
+      c[key] ??= defaults[i];
+    });
 }
 function setLayout(c, layout) {
   ensureInset(c);
@@ -283,9 +288,7 @@ function chooseFormat(action, arg) {
           "camX",
           "camY",
           "camZ",
-          "insetX",
-          "insetY",
-          "insetSize",
+          ...Object.keys(presetsInset).flatMap(insetKeys),
         ])
           o[k] = structuredClone(c[k]);
       }

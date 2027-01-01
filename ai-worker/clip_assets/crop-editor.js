@@ -52,7 +52,7 @@ function formatPanel() {
   const c = liveClip();
   if (!c)
     return (
-      '<p class="hint">' +
+      '<p class="clip-help">' +
       tr("Ajoutez une vidéo à la timeline.") +
       "</p><nav>" +
       b("Importer", "import", "import") +
@@ -75,7 +75,7 @@ function formatPanel() {
         id +
         '" aria-label="' +
         label +
-        '" title="' +
+        '" data-tip="' +
         label +
         '" aria-pressed="' +
         (c.layout === id) +
@@ -157,10 +157,11 @@ function syncStage() {
     chips +
     '<small id="cropDimensions"></small>' +
     toggle("Magnétisme", "frameSnap", session.frameSnap !== false) +
+    btn("Upscale IA", "srFormat", "brain-nodes") +
     btn("Propriétés", "frameSettings", "sliders-3-vertical");
   setInspectorButton();
   const toggleEl = $('[data-check="frameSnap"]');
-  toggleEl.title = toggleEl.ariaLabel = tr("Magnétisme");
+  toggleEl.dataset.tip = toggleEl.ariaLabel = tr("Magnétisme");
   sourceCanvas.setAttribute("aria-label", tr("Zone source"));
 
   sourceView.dataset.title = tr("Source");
@@ -243,7 +244,7 @@ function paintFormat(c, v, f) {
       const pixels = Math.round(w * data.width) + " × " + Math.round(h * data.height);
       const detail = $("#cropDimensions");
       if (detail.textContent !== pixels) detail.textContent = pixels;
-      detail.title = "X " + Math.round(x * data.width) + " · Y " + Math.round(y * data.height);
+      detail.dataset.tip = "X " + Math.round(x * data.width) + " · Y " + Math.round(y * data.height);
     }
     const chip = $('[data-act="region:' + (cam ? "cam" : "video") + '"]');
     chip?.setAttribute("aria-pressed", cam === selectedCam);

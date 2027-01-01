@@ -194,6 +194,7 @@ async function auditionSound(id) {
     if (!btn || (audition !== audio && playing)) return;
     btn.innerHTML = icon(playing ? "media-pause" : "media-play");
     btn.setAttribute("aria-label", tr(playing ? "Pause" : "Lecture") + " · " + assetName(lib[id]));
+    btn.dataset.tip = btn.getAttribute("aria-label");
     btn.setAttribute("aria-pressed", playing);
   };
   audio.onpause = () => iconState(false);
@@ -227,10 +228,10 @@ function syncQuick(c, f) {
   el.dataset.state = state;
   el.value = volume;
   el.style.setProperty("--fill", (100 * volume) / 180 + "%");
-  el.title = tr("Volume du plan") + " · " + volume + " %";
+  el.dataset.tip = tr("Volume du plan") + " · " + volume + " %";
   const mute = $('[data-act="quickMute"]');
   mute.setAttribute("aria-pressed", !!c.muted);
-  mute.dataset.tip = mute.title = mute.ariaLabel = tr(c.muted ? "Réactiver le son" : "Couper le son du plan");
+  mute.dataset.tip = mute.ariaLabel = tr(c.muted ? "Réactiver le son" : "Couper le son du plan");
   el.disabled = mute.disabled = !lib[c.src].audio;
 }
 function monitorGain(c) {
@@ -273,7 +274,7 @@ document.addEventListener(
     o.muted = false;
     monitorGain(o);
     el.style.setProperty("--fill", (100 * el.value) / 180 + "%");
-    el.title = tr("Volume du plan") + " · " + el.value + " %";
+    el.dataset.tip = tr("Volume du plan") + " · " + el.value + " %";
     dirty();
   },
   true,

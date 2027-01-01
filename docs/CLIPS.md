@@ -51,7 +51,31 @@ Ces sources documentent des méthodes de travail. Les choix sont à valider avec
    - Les coupes, les calques et les sous-titres sont conservés en changeant de disposition. Une fois la vidéo découpée, vous pouvez appliquer un même cadrage aux autres plans de la source.
 5. **Séquence** donne accès aux seuils de détection. Les réglages initiaux sont −38 dB, 450 ms de pause et 100 ms de garde à chaque bout. **Silences** annonce le nombre de coupes et la durée supprimée. Les crêtes sont mesurées toutes les 20 ms sur le son d’origine. Un fond sonore continu peut masquer les pauses.
 6. **Montage auto** combine coupes, zoom et sous-titres. Pour la parole, choisir un modèle de transcription Whisper, Parakeet, Cohere ou Qwen3-ASR dans **Paramètres → Modèles**. Clips utilise son dossier local sur CPU et ne lance aucun téléchargement de modèle. Si un modèle ONNX ne peut pas dater les mots, Clips conserve la phrase avec les bornes du passage parlé. Sans modèle, les coupes, les zooms, l’import SRT et la saisie manuelle restent disponibles.
-7. Pour disposer un élément, le sélectionner dans l’aperçu et le déplacer. Tirer le point blanc pour redimensionner un calque. La molette agit sur le zoom, **Maj** affine le réglage. Cliquer dans la zone à ajuster. En **Incrustation**, faire glisser la webcam sur l’image ou maintenir **Alt** pour déplacer le contenu de son cadre. Les repères de sécurité et les poignées de sélection sont exclus de la vidéo.
+7. Pour disposer un élément, le sélectionner dans l’aperçu et le déplacer. Tirer le point blanc pour redimensionner un calque. La molette agit sur le zoom, **Maj** affine le réglage. Cliquer dans la zone à ajuster. En **Incrustation**, **Caméra à gauche** et **Caméra à droite**, le jeu occupe toute la scène. Les deux dispositions latérales superposent une webcam plus grande (55 % de la largeur par défaut contre 43 % en incrustation). Chaque disposition mémorise sa position et sa taille. Faire glisser la webcam sur l’image ou maintenir **Alt** pour déplacer le contenu de son cadre. Les repères de sécurité et les poignées de sélection sont exclus de la vidéo.
+
+### Améliorer une zone avec Upscale IA
+
+Dans **Format**, sélectionner la facecam ou le gameplay et cliquer sur l’icône de cerveau. Le panneau **Upscale IA** est aussi disponible dans les propriétés du plan ou d’une image importée. Chaque zone a ses propres réglages. L’effet est désactivé à la création. Commencer par la petite caméra, où les défauts de compression sont les plus visibles.
+
+1. Choisir le modèle et confirmer **Télécharger et activer** au premier usage. Les graphes ONNX viennent des révisions Hugging Face indiquées ci-dessous. Rikai contrôle leur taille et leur empreinte SHA-256 avant installation dans `modeles/upscale`. Les images restent sur le poste.
+2. Ajuster la précision (résolution de travail), l’intensité du mélange avec la source, la netteté et la réduction du bruit. Activer **Comparer avant / après** et déplacer la séparation. Glisser dans la loupe 1:1 pour inspecter les détails.
+3. Arrêter la lecture sur une image pour calculer l’aperçu. En lecture, l’éditeur utilise la source pour garder une timeline réactive. L’export recalcule chaque zone activée avant de la composer avec les textes et le reste de l’image. Les guides et la séparation restent dans l’éditeur. Les multiplicateurs s’appliquent à l’entrée du réseau. Le MP4 final conserve la définition choisie, 720p ou 1080p.
+
+| Modèle et révision | Taille | Usage conseillé | Temps indicatif par image |
+| --- | ---: | --- | ---: |
+| [Real-ESRGAN General ×4](https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/tree/c6a971706797c7502945a2b4c4274fce4900d4ab) | 4,87 Mo | Première sélection, caméra et vidéo de stream | 0,89 s |
+| [ESPCN ×3](https://huggingface.co/onnxmodelzoo/super-resolution-10/tree/395472c4b6b92f788357237983d83fd913cfe7e3) | 0,24 Mo | Calcul rapide sur la luminance | 0,11 s |
+| [Real-ESRGAN AnimeVideo ×4](https://huggingface.co/Tomoali/realesr-animevideov3-onnx/tree/903f497f80951d432ca187d50d4df7ccddf822bb) | 2,49 Mo | Jeux stylisés, illustrations, contours | 0,45 s |
+| [Real-ESRGAN x4plus](https://huggingface.co/bukuroo/RealESRGAN-ONNX/tree/e45e9be5844c286aefee70aeabf99917cef1c9f2) | 67,16 Mo | Détails fins sur de très courtes séquences | 10,70 s |
+
+Mesures indicatives du moteur seul sous Linux sur CPU, quatre threads, après un premier passage, pour une zone synthétique de 254 × 137 pixels. Le temps varie selon le processeur, la taille et le nombre de tuiles. Ces chiffres excluent le décodage vidéo, la composition et l’encodage. Le traitement indépendant de chaque image peut accentuer les artefacts ou produire du scintillement. Vérifier plusieurs images avant de lancer un export long. Sources des modèles d’origine [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) et [ONNX Model Zoo](https://github.com/onnx/models/tree/main/validated/vision/super_resolution/sub_pixel_cnn_2016).
+
+### Calques et fondus
+
+- Glisser un texte, une vignette de widget ou une image sur la scène. L’aperçu montre le placement avant le dépôt. On peut aussi reprendre un calque existant. **Échap** annule le geste.
+- Double-cliquer sur le texte dans l’aperçu pour l’éditer en place. **Entrée** valide, **Maj + Entrée** ajoute une ligne et **Échap** annule. Les textes, widgets et images ont des animations d’entrée et de sortie indépendantes. Régler la durée en images et l’amplitude des mouvements dans **Propriétés**.
+- Sur la timeline, saisir un coin supérieur du plan vidéo, du son ou du calque. Tirer vers l’intérieur pour allonger le fondu, vers le haut pour réduire son intensité et vers le bas pour l’accentuer. Pour un élément très court, zoomer ou passer par **Propriétés → Fondus**. Le fondu d’une vidéo agit à la fois sur son opacité et son volume. Les sons et calques superposés conservent leurs propres réglages.
+- Dans **Sous-titres**, **Transcrire** lance la reconnaissance locale. Le bouton **SRT** reste à sa droite.
 
 ### Gagner du temps au montage
 
@@ -97,11 +121,11 @@ Depuis la racine du dépôt sous Linux, après installation des dépendances du 
 
 ```bash
 node --test tests/clips.cjs
-ai-worker/.venv/bin/python -m unittest discover -s ai-worker/tests -p test_clips.py -v
+ai-worker/.venv/bin/python -m unittest discover -s ai-worker/tests -p 'test_clip*.py' -v
 PYTHONPATH=ai-worker/.venv/lib/python3.12/site-packages CHROMIUM_PATH=/usr/bin/chromium python scripts/test-clip-studio.py
 ```
 
-Le test Chromium produit un signal et une mire synthétiques. Il vérifie notamment les quatre ratios, les huit dispositions, les deux modes de coupe, le montage automatique, la manipulation directe, les courbes, les exports MP4 et SRT, l’annulation, le rechargement et la disposition dans les six langues. L’écart moyen absolu de l’image témoin à 720p doit rester inférieur à 7 sur 255. Les tests réseau et de transcription remplacent la réponse distante et le moteur de reconnaissance par des données contrôlées. La compilation Windows teste aussi le démarrage du worker empaqueté.
+Le test Chromium produit un signal et une mire synthétiques. Il vérifie notamment les quatre ratios, les huit dispositions, les deux modes de coupe, le montage automatique, la manipulation directe, les courbes, les exports MP4 et SRT, l’annulation, le rechargement et la disposition dans les six langues. L’écart moyen absolu de l’image témoin à 720p doit rester inférieur à 7 sur 255. Les tests réseau et de transcription remplacent la réponse distante et le moteur de reconnaissance par des données contrôlées. Le test d’export 1080p utilise une réponse d’upscale synthétique pour isoler la zone modifiée et vérifier l’absence des guides de comparaison dans le fichier. La compilation Windows teste aussi le démarrage du worker empaqueté.
 
 ## Feuille de route
 

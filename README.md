@@ -56,6 +56,10 @@ Ouvrez **Modules → Clips** pour monter en plein écran un extrait de trois min
 
 **Format** s’ouvre à l’import et propose huit dispositions. Ajustez séparément les cadrages de la webcam et du jeu. Un clic droit sur la timeline permet de couper à la souris ou à la tête de lecture. **Sons** propose la préécoute de 152 bruitages et quatre jingles hors ligne.
 
+Dans **Format**, **Caméra à gauche** et **Caméra à droite** placent une grande incrustation sur le jeu. Sélectionnez une zone puis ouvrez **Upscale IA** pour améliorer la facecam ou le gameplay séparément. Les quatre modèles se téléchargent à la demande. Le calcul se fait sur le processeur, en pause et à l’export. [Comparer les modèles et les temps de calcul](docs/CLIPS.md#améliorer-une-zone-avec-upscale-ia).
+
+Glissez les calques sur l’aperçu et double-cliquez sur un texte pour le modifier. Réglez les animations dans **Propriétés**. Tirez les coins supérieurs des éléments de la timeline pour régler la durée et l’intensité des fondus.
+
 **Montage auto** retire les silences, applique un zoom discret et génère les sous-titres si un modèle de transcription est installé. Ajustez le cadrage et les calques dans l’aperçu. Exportez le MP4 et les sous-titres SRT dans `%USERPROFILE%\Videos\Rikai`. Voir le [guide, le cahier des charges et la feuille de route de Clips](docs/CLIPS.md).
 
 ## Afficher Spotify dans OBS

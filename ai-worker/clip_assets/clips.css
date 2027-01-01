@@ -96,7 +96,7 @@ button[aria-pressed="true"],
   text-overflow: ellipsis;
   min-width: 0;
 }
-.hint {
+.clip-help {
   color: var(--muted);
   font-size: 12px;
   padding: 6px 0;
@@ -1350,4 +1350,240 @@ dialog::backdrop {
   .framing #monitor [data-act="guide"] {
     display: none;
   }
+}
+
+#library .transcription {
+  flex-wrap: nowrap;
+}
+#library .transcription .primary {
+  flex: 1;
+  justify-content: center;
+}
+.hint[role="tooltip"] {
+  max-width: min(320px, 90vw);
+  overflow-wrap: anywhere;
+}
+#inspector .sr-box {
+  flex: none;
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+#inspector .sr-head {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.sr-head small {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sr-head .ic:last-child {
+  width: 12px;
+  transition: transform 0.22s ease;
+}
+.sr-head[aria-expanded="true"] .ic:last-child {
+  transform: rotate(180deg);
+}
+.sr-box[data-enabled="true"] .ic:first-child {
+  color: #58bfaa;
+}
+#inspector .sr-options {
+  border: 1px solid var(--edge);
+  background: var(--base);
+  padding: 10px;
+  border-radius: 14px;
+  min-width: 0;
+}
+#inspector .sr-options small {
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.sr-meta {
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+#srStatus:not(:empty) {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sr-options {
+    animation: sr-open 0.2s ease-out;
+  }
+  @keyframes sr-open {
+    from {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+  }
+}
+.block .fade-grip {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  width: min(14px, 46%);
+  height: min(14px, 49%);
+  cursor: move;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.fade-grip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #0007,
+    0 1px 5px #0008;
+  transition: transform 0.16s;
+}
+.block:hover .fade-grip,
+.block.selected .fade-grip {
+  opacity: 0.8;
+}
+.block .fade-grip:hover {
+  opacity: 1;
+}
+.fade-grip:hover::before {
+  transform: scale(1.3);
+}
+.fade-grip.in {
+  left: clamp(0px, calc(var(--fade) - 7px), calc(100% - 14px));
+}
+.fade-grip.out {
+  right: clamp(0px, calc(var(--fade) - 7px), calc(100% - 14px));
+}
+.fade-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: #05060988;
+  clip-path: polygon(
+    0 100%,
+    10% 97%,
+    20% 90%,
+    30% 78%,
+    40% 65%,
+    50% 50%,
+    60% 35%,
+    70% 22%,
+    80% 10%,
+    90% 3%,
+    100% 0,
+    0 0
+  );
+}
+.fade-shade.out {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+.edge-settings {
+  padding: 10px 0;
+  border-top: 1px solid var(--edge);
+  font-size: 12px;
+}
+.edge-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.edge-settings .stack {
+  margin-top: 12px;
+  gap: 8px;
+}
+#dropGhost,
+#layerText {
+  position: absolute;
+  z-index: 4;
+}
+#dropGhost {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#layerText {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: white;
+  text-shadow: none;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+  text-align: center;
+  resize: none;
+  min-height: 0;
+  min-width: 0;
+  max-height: none;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  cursor: text;
+  user-select: text;
+}
+#layerText::selection {
+  background: #7aabff66;
+  color: transparent;
+}
+[data-act^="widget:"],
+[data-act="text"],
+[data-act^="select:"] {
+  cursor: grab;
+  touch-action: none;
+}
+.drag-asset,
+.drag-asset * {
+  cursor: grabbing !important;
+}
+.drag-label {
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .placing {
+    transform: scale(0.965);
+    opacity: 0.68;
+  }
+  #dropGhost:not([hidden]),
+  .drag-label:not([hidden]) {
+    animation: layer-grab 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes layer-grab {
+    from {
+      opacity: 0;
+      scale: 0.98;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+    }
+  }
+}
+.sr-detail canvas {
+  width: 100%;
+  height: 112px;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+}
+.sr-detail canvas:active {
+  cursor: grabbing;
+}
+.sr-detail nav {
+  justify-content: space-between;
+}
+.sr-detail:has([hidden]) {
+  display: none;
 }
