@@ -98,6 +98,16 @@ class Speech(unittest.TestCase):
         self.assertEqual(len(parts[0].words), 2)
         self.assertEqual(self.engine.aligned.recognize.call_args.kwargs, {})
 
+    def test_live_speech_recovery_with_speaker_detection(self):
+        config = {"source": "fr"}
+        spans = [(1.0, 2.2, 1)]
+        text, words, language = live.recover_speech(self.engine, self.audio, config, spans)
+        self.assertEqual((text, language), ("L'équipe arrive.", "fr"))
+        self.assertAlmostEqual(words[0][0], 0.98)
+        for scores in [None, [-3.0] * 7]:
+            self.engine.aligned.recognize.return_value.logprobs = scores
+            self.assertIsNone(live.recover_speech(self.engine, self.audio, config, spans))
+
     def test_spaces_punctuation_and_unspaced_tokens(self):
         value = example()
         value.tokens[-1] = " ."

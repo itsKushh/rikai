@@ -123,8 +123,13 @@ def recover_speech(engine, data, config, spans):
         part
         for part in parts
         if part.words
-        and part.no_speech_prob < 0.65
-        and part.avg_logprob > -1.0
+        # ONNX has no Whisper silence score. The independent voice spans
+        # and reliable word scores must both support this second attempt.
+        and (
+            isinstance(engine, OnnxSpeech)
+            or (part.no_speech_prob < 0.65 and part.avg_logprob > -1.0)
+        )
+        and all(w.probability is not None for w in part.words)
         and sum(w.probability for w in part.words) / len(part.words) >= 0.5
     ]
     text, words, _ = decoded_text(clear, stop - start, False)
